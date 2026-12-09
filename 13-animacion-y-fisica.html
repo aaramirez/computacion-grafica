@@ -855,7 +855,7 @@ function lectura(){
     m='Pelota que cae 5 m, g = 9,8 m/s², restitución '+nf(rest,2)+', dt = '+DTN[+$('dt').value]+' s. Energía inicial: '+nf(E0,1)+' J/kg. En 10 s simulados, la energía máxima fue: Euler explícito '+f(r.euler.emax)+', semiimplícito '+f(r.semi.emax)+', Verlet '+f(r.verlet.emax)+' J/kg. Tiempo de caída exacto: 1,0102 s; velocidad al tocar el piso: 9,899 m/s.';
   }else{
     const fac=1+W2*dt*dt;
-    m='Resorte con ω = 10 rad/s y dt = '+DTN[+$('dt').value]+' s (ω·dt = '+nf(10*dt,3)+'). Euler explícito multiplica la energía por 1 + ω²·dt² = '+nf(fac,4)+' en cada paso: '+f(Math.pow(fac,Math.round(1/dt)))+' veces en 1 s. A 1 s el semiimplícito está en '+f(r.semi.e1)+' veces la energía inicial y Verlet en '+f(r.verlet.e1)+' (estables mientras ω·dt < 2: '+(10*dt<2?'aquí sí':'aquí no')+').';
+    m='Resorte con ω = 10 rad/s y dt = '+DTN[+$('dt').value]+' s (ω·dt = '+nf(10*dt,3)+'). Euler explícito multiplica la energía por 1 + ω²·dt² = '+nf(fac,4)+' en cada paso: '+f(Math.pow(fac,Math.round(1/dt)))+' veces en 1 s. A 1 s el semiimplícito está en '+f(r.semi.e1)+' veces la energía inicial y Verlet en '+f(r.verlet.e1)+' (el semiimplícito es estable mientras ω·dt < 2: '+(10*dt<2?'aquí sí':'aquí no')+'; en ω·dt = 2 Verlet queda justo en el borde).';
   }
   const ult=hist[hist.length-1].e;
   m+=' Ahora (t = '+nf(tsim,1)+' s), energía relativa: '+ult.map(f).join(' / ')+'.';
