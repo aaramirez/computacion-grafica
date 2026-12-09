@@ -1,0 +1,1675 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trazado de rayos · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="trazado-de-rayos">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 13</span><h1>Trazado de rayos</h1><p class="lede">Hasta aquí el renderizador respondió «qué se ve en cada píxel» proyectando triángulos sobre la pantalla. Este capítulo lo responde al revés: desde cada píxel lanza un rayo hacia la escena y sigue lo que encuentra. Escribe `trazar`, `intersecarEsfera` e `intersecarTriangulo`, agrega rayos de sombra, y con un solo mecanismo recursivo obtiene lo que la rasterización solo imita: espejos, vidrio y reflejos dentro de reflejos. Calcula con la ley de Snell cuánto se tuerce la luz al entrar en el vidrio, con la aproximación de Schlick por qué el agua es un espejo al mirarla de lado y, al final, cómo una jerarquía de cajas (BVH) baja de 173 millones de pruebas a poco más de un millón en la tetera de 2.256 triángulos.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Un rayo por píxel desde la cámara</h2><div class="analogia"><b>Imagínalo así</b><p>Para saber qué ve una persona dentro de una habitación, se puede pintar la habitación sobre un vidrio frente a su ojo (la rasterización, <i>rasterization</i>: proyectar cada objeto sobre la pantalla) o preguntarle, mirada por mirada, qué toca primero. El <b>trazado de rayos</b> (<i>ray tracing</i>) hace lo segundo: para cada píxel sigue una línea desde el ojo, a través del píxel, hasta el primer objeto que toca.</p></div><div class="prose"><p>El capítulo 1 planteó las dos maneras de dibujar. La rasterización recorre los <b>triángulos</b> y pregunta a cuántos píxeles cubre cada uno; el trazado de rayos recorre los <b>píxeles</b> y pregunta qué objeto ve cada uno. La segunda cuesta más en la escena completa, pero responde con naturalidad cosas que la primera tiene que simular: sombras, reflejos, vidrio. Por eso el cine lo fue adoptando: la animación de producción se hizo durante años con rasterización (la de RenderMan), y el trazado de caminos, que es esta idea llevada más lejos, se volvió estándar a mediados de la década de 2010 con los motores nuevos de RenderMan y Arnold. Y por eso las tarjetas gráficas actuales traen hardware específico para acelerarlo (capítulo 11).</p><p>Un <b>rayo</b> (<i>ray</i>) es un origen <span class="math">\mathbf{o}</span> y una dirección unitaria <span class="math">\mathbf{d}</span>; sus puntos son <span class="math">\mathbf{o} + t\,\mathbf{d}</span> con <span class="math">t &gt; 0</span>. El que sale de la cámara por un píxel se llama <b>rayo primario</b> (<i>primary ray</i>); los que nacen después en un choque (de sombra, reflejado, refractado) son los secundarios. Para generar el rayo del píxel <span class="math">(i, j)</span> de una imagen de <span class="math">W \times H</span> con ángulo vertical <span class="math">\theta</span> y aspecto <span class="math">a = W/H</span>, se toma el centro del píxel, <span class="math">(i + 0{,}5;\ j + 0{,}5)</span>, se pasa a coordenadas de pantalla <span class="math">[-1, 1]</span> y se escala por <span class="math">\tan(\theta/2)</span>:</p><div class="math-display">s_x = \left(\frac{i + 0{,}5}{W}\cdot 2 - 1\right) a \tan\tfrac{\theta}{2}, \qquad s_y = \left(1 - \frac{j + 0{,}5}{H}\cdot 2\right) \tan\tfrac{\theta}{2}, \qquad \mathbf{d} = \operatorname{normalizar}(s_x\,\mathbf{x} + s_y\,\mathbf{y} - \mathbf{z})</div><p>donde <span class="math">\mathbf{x}</span>, <span class="math">\mathbf{y}</span> y <span class="math">\mathbf{z}</span> son los ejes de la cámara, los mismos que arma <code>lookAt</code> en el capítulo 3 (recuerda que la cámara mira hacia <span class="math">-\mathbf{z}</span>). En el código del renderizador:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function crearCamara(ojo, objetivo, fovy, ancho, alto) {</span>
+<span class="ln">  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x);</span>
+<span class="ln">  var th = Math.tan(fovy / 2), asp = ancho / alto;</span>
+<span class="ln">  return function (i, j) {                       // el rayo del píxel (i, j)</span>
+<span class="ln">    var sx = ((i + 0.5) / ancho * 2 - 1) * asp * th, sy = (1 - (j + 0.5) / alto * 2) * th;</span>
+<span class="ln">    return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx), escalar(y, sy)), escalar(z, -1))) };</span>
+<span class="ln">  };</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con la cámara del curso (ojo en (0; 4; 9), objetivo (0; 1,5; 0), 45°), el rayo que pasa por el <b>centro exacto</b> de la imagen tiene dirección <span class="math">(0{,}0000;\ -0{,}2676;\ -0{,}9635)</span>: baja unos 15° y avanza casi todo hacia <span class="math">-z</span>.</p></div><figure class="fig fig-esquema" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 436" style="min-width:700px" role="img" aria-label="Esquema de un rayo por píxel. El ojo, en (0; 4; 9), lanza rayos hacia un plano de imagen dividido en una rejilla de píxeles; el rayo del píxel resaltado pasa por el centro del píxel y sigue hasta una esfera, donde está su primer impacto a una distancia t. Abajo, la fórmula del rayo de cada píxel y el rayo del centro de la imagen, con dirección (0; menos 0,2676; menos 0,9635)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d1-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">UN RAYO POR PÍXEL: DE LA CÁMARA A LA ESCENA</text>
+<polygon points="290,100 350,82 350,262 290,280" class="c-red" style="fill-opacity:.35"/>
+<path d="M297.5 97.8L297.5 277.8" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M305 95.5L305 275.5" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M312.5 93.2L312.5 273.2" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M320 91L320 271" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M327.5 88.8L327.5 268.8" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M335 86.5L335 266.5" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M342.5 84.2L342.5 264.2" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M290 130L350 112" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M290 160L350 142" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M290 190L350 172" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M290 220L350 202" class="ln" style="stroke-width:.7;opacity:.6"/>
+<path d="M290 250L350 232" class="ln" style="stroke-width:.7;opacity:.6"/>
+<polygon points="327.5,148.8 335,146.5 335,176.5 327.5,178.8" class="c-fis" style="fill-opacity:.9"/>
+<circle cx="90" cy="190" r="9" class="c-tra"/>
+<text x="90" y="220" class="t t-s t-b" text-anchor="middle">ojo (0; 4; 9)</text>
+<path d="M90 190L290 100" class="ln ln-d" style="opacity:.55"/>
+<path d="M90 190L350 82" class="ln ln-d" style="opacity:.55"/>
+<path d="M90 190L350 262" class="ln ln-d" style="opacity:.55"/>
+<path d="M90 190L290 280" class="ln ln-d" style="opacity:.55"/>
+<path d="M90 190L351.2 160.4" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a10d1-apl)"/>
+<path d="M351.2 160.4L640 127.6" class="ln s-apl" style="stroke-width:2.4"/>
+<path d="M420 193.6L840 193.6" class="ln" style="stroke-width:2"/>
+<circle cx="680" cy="147.6" r="46" class="c-fis"/>
+<text x="680" y="91.6" class="t t-s t-b" text-anchor="middle">esfera</text>
+<circle cx="640" cy="127.6" r="4.5" class="c-apl"/>
+<text x="634" y="167.6" class="t t-s" text-anchor="end">primer impacto (a la distancia t)</text>
+<text x="20" y="56" class="t t-s t-m">El plano de imagen, de 320 × 240 píxeles, está delante del ojo.</text>
+<text x="335.2" y="90" class="t t-s t-b" text-anchor="middle">píxel (i, j)</text>
+<text x="279.2" y="298" class="t t-s" text-anchor="middle">su centro: (i + 0,5; j + 0,5)</text>
+<rect x="20" y="318" width="820" height="108" rx="8" class="caja"/>
+<text x="34" y="338" class="t t-s">Para el píxel (i, j) de una imagen de ancho W y alto H, con aspecto a = W / H y campo vertical θ:</text>
+<text x="34" y="358" class="t t-s t-mono">sx = ((i + 0,5) / W · 2 − 1) · a · tan(θ/2)   y   sy = (1 − (j + 0,5) / H · 2) · tan(θ/2)</text>
+<text x="34" y="376" class="t t-s">d = normalizar(sx · x + sy · y − z), con x, y, z la base de la cámara (la de lookAt). Con θ = 45°, tan(θ/2) = 0,4142.</text>
+<text x="34" y="398" class="t t-s t-b">El rayo del centro exacto de la imagen: origen (0; 4; 9), dirección (0,0000; −0,2676; −0,9635).</text>
+<text x="34" y="416" class="t t-s t-m">Apunta al objetivo (0; 1,5; 0): la cámara mira hacia −z de su propia base.</text>
+
+</svg></div><figcaption><b>Un rayo por píxel.</b> El ojo, en (0; 4; 9), lanza rayos que cruzan un plano de imagen dividido en una rejilla de píxeles. El rayo del píxel resaltado pasa por su centro, <span class="math">(i + 0{,}5;\ j + 0{,}5)</span>, y sigue hasta una esfera, donde está su primer impacto, a la distancia <span class="math">t</span>. Abajo, la fórmula de <span class="math">s_x</span>, <span class="math">s_y</span> y <span class="math">\mathbf{d}</span>, y el rayo del centro de la imagen: origen (0; 4; 9), dirección (0; −0,2676; −0,9635).</figcaption></figure></section>
+<section><h2>Intersecciones: rayo con esfera, plano y triángulo (Möller-Trumbore)</h2><div class="analogia"><b>Imagínalo así</b><p>Un rayo láser en una habitación sale de tu mano; la pregunta es dónde toca la pared, la pelota o la mesa. Cada objeto tiene su propia manera de contestar: para la pelota se resuelve una ecuación de segundo grado; para el piso, una división; para un triángulo, un truco con productos cruz.</p></div><div class="prose"><p>Cada objeto responde a «¿en qué <span class="math">t</span> me toca este rayo?» con una fórmula. La <b>esfera</b> de centro <span class="math">\mathbf{c}</span> y radio <span class="math">r</span> cumple <span class="math">|\mathbf{p} - \mathbf{c}|^2 = r^2</span>; al sustituir <span class="math">\mathbf{p} = \mathbf{o} + t\mathbf{d}</span> queda una ecuación de segundo grado en <span class="math">t</span>. Con <span class="math">\mathbf{oc} = \mathbf{o} - \mathbf{c}</span>, <span class="math">h = \mathbf{oc}\cdot\mathbf{d}</span> y <span class="math">k = \mathbf{oc}\cdot\mathbf{oc} - r^2</span>:</p><div class="math-display">t^2 + 2h\,t + k = 0, \qquad t = -h \mp \sqrt{h^2 - k}</div><p>Si el discriminante <span class="math">h^2 - k</span> es negativo, el rayo falla; si es cero, roza; si es positivo, entra en <span class="math">t_1</span> y sale en <span class="math">t_2</span>. En el ejemplo corto (origen en (0; 0; 0), dirección <span class="math">(0; 0; -1)</span>, esfera de radio 1 centrada en <span class="math">(0; 0; -5)</span>) salen <span class="math">h = -5</span> y <span class="math">k = 24</span>, discriminante 1 y <span class="math">t = 4</span> y <span class="math">t = 6</span>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function intersecarEsfera(rayo, esfera) {          // devuelve [t1, t2] (t1 &lt;= t2) o null</span>
+<span class="ln">  var oc = restar(rayo.o, esfera.c), h = punto(oc, rayo.d), c = punto(oc, oc) - esfera.r * esfera.r;</span>
+<span class="ln">  var disc = h * h - c;</span>
+<span class="ln">  if (disc &lt; 0) return null;</span>
+<span class="ln">  var s = Math.sqrt(disc);</span>
+<span class="ln">  return [-h - s, -h + s];</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El <b>plano</b> <span class="math">y = 0</span> del piso es más simple: <span class="math">t = -o_y / d_y</span> si <span class="math">d_y \neq 0</span> y <span class="math">t</span> es positivo. La textura de ajedrez no hace falta: el color sale del punto de impacto, con casillas de una unidad, par o impar según <span class="math">\lfloor x \rfloor + \lfloor z \rfloor</span>.</p><p>Con la escena del trazador del curso, el rayo del centro de la imagen contra la esfera espejo (centro (0; 1; −1,5), radio 1) da <span class="math">t_1 = 9{,}9231</span> (entra) y <span class="math">t_2 = 11{,}9166</span> (sale). El punto de entrada es <span class="math">(0;\ 1{,}3441;\ -0{,}5611)</span>, la normal es la dirección del centro al punto, <span class="math">(0;\ 0{,}3441;\ 0{,}9389)</span>, y el rayo reflejado, que veremos pronto, <span class="math">(0;\ 0{,}4184;\ 0{,}9083)</span>. El resultado se descarta si <span class="math">t</span> no pasa de un épsilon pequeño (<span class="math">10^{-4}</span>): así un rayo que sale de una superficie no choca consigo mismo, el defecto llamado <b>acné de sombra</b> del capítulo 6.</p></div><figure class="fig fig-esquema" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 422" style="min-width:700px" role="img" aria-label="Tres casos de un rayo contra una esfera. Con dos soluciones, el rayo entra y sale: en el ejemplo, una esfera de radio 1 a distancia 5 da t igual a 4 y 6. Con una solución, el rayo roza la esfera. Sin solución, el discriminante es negativo y el rayo falla. Debajo, la ecuación de segundo grado, el ejemplo y el rayo del centro de la imagen contra la esfera espejo: t igual a 9,9231 y 11,9166." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d2-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">RAYO CON ESFERA: UNA ECUACIÓN DE SEGUNDO GRADO EN t</text>
+<rect x="20" y="44" width="260" height="190" rx="8" class="caja"/>
+<text x="150" y="64" class="t t-s t-b" text-anchor="middle">Dos soluciones: entra y sale</text>
+<circle cx="170" cy="114" r="32" class="c-fis"/>
+<path d="M34 114L266 114" class="ln s-apl" style="stroke-width:2" marker-end="url(#a10d2-apl)"/>
+<circle cx="34" cy="114" r="4" class="c-tra"/>
+<text x="34" y="134" class="t t-s t-b" text-anchor="middle">o</text>
+<circle cx="138" cy="114" r="4" class="c-apl"/><circle cx="202" cy="114" r="4" class="c-apl"/>
+<text x="138" y="102" class="t t-s t-b" text-anchor="middle">t = 4</text>
+<text x="202" y="102" class="t t-s t-b" text-anchor="middle">t = 6</text>
+<text x="150" y="212" class="t t-s t-mono" text-anchor="middle">h² − c = 25 − 24 = 1 &gt; 0</text>
+<text x="150" y="228" class="t t-s t-b" text-anchor="middle">t = 5 ∓ 1 = 4 y 6</text>
+<rect x="300" y="44" width="260" height="190" rx="8" class="caja"/>
+<text x="430" y="64" class="t t-s t-b" text-anchor="middle">Una: el rayo roza la esfera</text>
+<circle cx="450" cy="146" r="32" class="c-fis"/>
+<path d="M314 114L546 114" class="ln s-apl" style="stroke-width:2" marker-end="url(#a10d2-apl)"/>
+<circle cx="314" cy="114" r="4" class="c-tra"/>
+<text x="314" y="134" class="t t-s t-b" text-anchor="middle">o</text>
+<text x="430" y="212" class="t t-s t-mono" text-anchor="middle">h² − c = 0</text>
+<text x="430" y="228" class="t t-s t-b" text-anchor="middle">t = −h (un solo punto)</text>
+<rect x="580" y="44" width="260" height="190" rx="8" class="caja"/>
+<text x="710" y="64" class="t t-s t-b" text-anchor="middle">Ninguna: el rayo falla</text>
+<circle cx="730" cy="165.2" r="32" class="c-fis"/>
+<path d="M594 114L826 114" class="ln s-apl" style="stroke-width:2" marker-end="url(#a10d2-apl)"/>
+<circle cx="594" cy="114" r="4" class="c-tra"/>
+<text x="594" y="134" class="t t-s t-b" text-anchor="middle">o</text>
+<text x="710" y="212" class="t t-s t-mono" text-anchor="middle">h² − c &lt; 0</text>
+<text x="710" y="228" class="t t-s t-b" text-anchor="middle">sin intersección</text>
+<rect x="20" y="250" width="820" height="156" rx="8" class="caja"/>
+<text x="34" y="272" class="t t-s">Rayo: o + t · d, con d unitario. Esfera: |p − c|² = r². Con oc = o − c, h = oc · d y k = oc · oc − r²:</text>
+<text x="34" y="294" class="t t-s t-mono">t² + 2 h t + k = 0        discriminante = h² − k        t = −h ∓ √(h² − k)</text>
+<text x="34" y="318" class="t t-s">Ejemplo: origen (0; 0; 0), d = (0; 0; −1), esfera de centro (0; 0; −5) y radio 1:  oc = (0; 0; 5), h = −5, k = 24, discriminante 1, t = 4 y t = 6.</text>
+<text x="34" y="342" class="t t-s">Se toma el menor t mayor que un épsilon (1·10⁻⁴): así un rayo que sale de la superficie no choca con ella misma. Si el origen está dentro, t1 &lt; 0 y vale t2.</text>
+<text x="34" y="366" class="t t-s t-b">En la escena del curso, el rayo del centro de la imagen contra la esfera espejo da t = 9,9231 (entra) y t = 11,9166 (sale);</text>
+<text x="34" y="386" class="t t-s t-b">el punto de entrada es (0; 1,3441; −0,5611) y su normal, (0; 0,3441; 0,9389).</text>
+
+</svg></div><figcaption><b>Rayo con esfera.</b> Tres casos en una vista lateral. Con dos soluciones, el rayo entra y sale: en el ejemplo, una esfera de radio 1 a distancia 5 da <span class="math">t = 4</span> y <span class="math">t = 6</span> y discriminante 1. Con una, roza la esfera (discriminante 0). Con ninguna, el discriminante es negativo y el rayo falla. Debajo, la ecuación, el ejemplo y el rayo del centro de la imagen contra la esfera espejo: <span class="math">t = 9{,}9231</span> y <span class="math">11{,}9166</span>.</figcaption></figure><div class="prose"><p>Para los <b>triángulos</b> (la tetera tiene 2.256) se usa el algoritmo de <b>Möller-Trumbore</b> (Tomas Möller y Ben Trumbore, 1997). Un punto del triángulo <span class="math">(\mathbf{a}, \mathbf{b}, \mathbf{c})</span> es <span class="math">\mathbf{a} + u\,\mathbf{e}_1 + v\,\mathbf{e}_2</span> con <span class="math">\mathbf{e}_1 = \mathbf{b} - \mathbf{a}</span> y <span class="math">\mathbf{e}_2 = \mathbf{c} - \mathbf{a}</span>; están dentro si <span class="math">u \geq 0</span>, <span class="math">v \geq 0</span> y <span class="math">u + v \leq 1</span> (las coordenadas baricéntricas del capítulo 4, ahora en 3D). Igualar eso con <span class="math">\mathbf{o} + t\mathbf{d}</span> da tres ecuaciones lineales en <span class="math">(t, u, v)</span> que se resuelven con la regla de Cramer, usando dos productos cruz y cuatro productos punto, sin precalcular nada:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function intersecarTriangulo(rayo, a, b, c) {      // devuelve {t, u, v} o null; no descarta caras</span>
+<span class="ln">  var e1 = restar(b, a), e2 = restar(c, a), p = cruz(rayo.d, e2), det = punto(e1, p);</span>
+<span class="ln">  if (Math.abs(det) &lt; 1e-12) return null;          // el rayo es paralelo al triángulo</span>
+<span class="ln">  var inv = 1 / det, s = restar(rayo.o, a), u = punto(s, p) * inv;</span>
+<span class="ln">  if (u &lt; 0 || u &gt; 1) return null;</span>
+<span class="ln">  var q = cruz(s, e1), v = punto(rayo.d, q) * inv;</span>
+<span class="ln">  if (v &lt; 0 || u + v &gt; 1) return null;</span>
+<span class="ln">  var t = punto(e2, q) * inv;</span>
+<span class="ln">  return t &gt; 1e-4 ? { t: t, u: u, v: v } : null;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con el rayo desde <span class="math">(0{,}2;\ 0{,}3;\ 1)</span> hacia <span class="math">(0; 0; -1)</span> y el triángulo <span class="math">(0;0;0)</span>, <span class="math">(1;0;0)</span>, <span class="math">(0;1;0)</span>, da <span class="math">t = 1{,}00</span>, <span class="math">u = 0{,}20</span> y <span class="math">v = 0{,}30</span>: dentro. El resultado <span class="math">u</span> y <span class="math">v</span> sirve para interpolar normales, colores o coordenadas de textura, como en el rasterizador.</p></div></section>
+<section><h2>Sombras con rayos de sombra</h2><div class="analogia"><b>Imagínalo así</b><p>Para saber si un punto del piso está al sol, se estira un hilo desde el punto hasta el sol. Si el hilo choca con algo antes de llegar, hay sombra. Es todo el algoritmo: una pregunta de sí o no.</p></div><div class="prose"><p>En el capítulo 6 las sombras necesitaron un mapa de sombras, una segunda imagen dibujada desde la luz con su sesgo y sus artefactos. Con rayos es directo. Desde el punto de impacto <span class="math">\mathbf{p}</span> se lanza un <b>rayo de sombra</b> (<i>shadow ray</i>) hacia la luz, con dirección <span class="math">\mathbf{L} = \operatorname{normalizar}(\text{luz} - \mathbf{p})</span>; si algún objeto lo corta antes de recorrer la distancia a la luz, el punto no la recibe, y solo queda la luz ambiente. El origen se desplaza un poco a lo largo de la normal para no chocar con la propia superficie.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function luzLocal(p, n, v, kd, ks, brillo, opciones) {</span>
+<span class="ln">  var L = restar(ESCENA.luz, p), dist = largo(L); L = escalar(L, 1 / dist);</span>
+<span class="ln">  var color = escalar(kd, ESCENA.ambiente);                        // ambiente 0,1</span>
+<span class="ln">  var nl = punto(n, L);</span>
+<span class="ln">  if (nl &lt;= 0) return color;                                       // de espaldas a la luz</span>
+<span class="ln">  if (opciones.sombras) {</span>
+<span class="ln">    var h = masCercano({ o: sumar(p, escalar(n, 1e-3)), d: L }, true);</span>
+<span class="ln">    if (h &amp;&amp; h.t &lt; dist) return color;                             // hay algo entre el punto y la luz</span>
+<span class="ln">  }</span>
+<span class="ln">  var H = normalizar(sumar(L, v)), esp = ks * Math.pow(Math.max(punto(n, H), 0), brillo);   // Blinn-Phong del capítulo 6</span>
+<span class="ln">  return [color[0] + kd[0] * nl + esp, color[1] + kd[1] * nl + esp, color[2] + kd[2] * nl + esp];</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Las sombras salen <b>exactas</b> y sin acné de mapa, y con luces puntuales son duras: un punto o ve la luz o no la ve. Las sombras suaves del mundo real (que vienen de luces con tamaño) necesitan varios rayos hacia puntos de la luz, que es Monte Carlo y el tema del capítulo 11. En esta versión el vidrio no tapa la luz (los rayos de sombra lo atraviesan): es una simplificación, porque la luz real que pasa por una esfera de vidrio se enfoca en una mancha brillante llamada <b>cáustica</b> (<i>caustic</i>).</p></div><figure class="fig fig-esquema" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 392" style="min-width:700px" role="img" aria-label="Corte lateral de la escena del trazador con la luz en (5; 8). El punto P1 del piso, detrás de la esfera roja respecto de la luz, lanza un rayo de sombra que choca con la esfera: queda en sombra. El punto P2 lanza su rayo de sombra hacia la luz sin obstáculos y queda iluminado. A la izquierda, la regla del rayo de sombra y la simplificación de que el vidrio no proyecta sombra." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d3-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">RAYOS DE SOMBRA: ¿VE EL PUNTO LA LUZ?</text>
+<path d="M288 335L832 335" class="ln" style="stroke-width:2"/>
+<circle cx="485.2" cy="301" r="34" class="c-apl"/>
+<text x="485.2" y="305" class="t t-s t-b" text-anchor="middle">esfera roja</text>
+<circle cx="634.8" cy="301" r="34" class="c-red" style="fill-opacity:.45"/>
+<text x="634.8" y="305" class="t t-s t-b" text-anchor="middle">vidrio</text>
+<circle cx="730" cy="63" r="9" class="c-fis"/>
+<text x="716" y="67" class="t t-s t-b" text-anchor="end">luz (5; 8; 6)</text>
+<path d="M451.2 335L722 71" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a10d3-apl)"/>
+<circle cx="451.2" cy="335" r="5" class="c-apl"/>
+<text x="451.2" y="355" class="t t-s t-b" text-anchor="middle">P1: en sombra</text>
+<path d="M573.6 335L724 72" class="ln s-enl" style="stroke-width:2" marker-end="url(#a10d3-enl)"/>
+<circle cx="573.6" cy="335" r="5" class="c-enl"/>
+<text x="573.6" y="355" class="t t-s t-b" text-anchor="middle">P2: iluminado</text>
+<rect x="387.8" y="334" width="113.2" height="5" class="c-apl" style="fill-opacity:.8"/>
+<text x="451.2" y="373" class="t t-s t-m" text-anchor="middle">sombra de la esfera roja</text>
+<rect x="20" y="44" width="300" height="122" rx="8" class="caja"/>
+<text x="34" y="66" class="t t-s t-b">Rayo de sombra desde P hacia la luz:</text>
+<text x="34" y="85" class="t t-s">origen P + 0,001 · n (un pequeño empujón</text>
+<text x="34" y="104" class="t t-s">para no chocar con la propia superficie),</text>
+<text x="34" y="123" class="t t-s">dirección L = normalizar(luz − P).</text>
+<text x="34" y="142" class="t t-s">Si algo lo corta con t &lt; |luz − P|, P no recibe luz.</text>
+<rect x="20" y="178" width="300" height="96" rx="8" class="caja"/>
+<text x="34" y="198" class="t t-s">En la escena, el vidrio no tapa la luz: los rayos de sombra</text>
+<text x="34" y="217" class="t t-s">lo atraviesan (una simplificación; la luz real se</text>
+<text x="34" y="236" class="t t-s">enfoca en una cáustica). Si no hay oclusión queda</text>
+<text x="34" y="255" class="t t-s">difuso + especular; si la hay, solo el ambiente 0,1 · kd.</text>
+
+</svg></div><figcaption><b>Rayos de sombra.</b> Un corte lateral de la escena con la luz en (5; 8). El punto P1 del piso, detrás de la esfera roja respecto de la luz, lanza un rayo hacia la luz que choca con la esfera: queda en sombra. El punto P2 lanza el suyo sin obstáculo y queda iluminado. A la izquierda, la regla (origen desplazado, dirección hacia la luz, comparar <span class="math">t</span> con la distancia) y la simplificación del vidrio.</figcaption></figure></section>
+<section><h2>Trazado recursivo de Whitted (1980): reflexión y refracción con la ley de Snell</h2><div class="analogia"><b>Imagínalo así</b><p>En un salón de espejos, lo que ves en un espejo es lo que ve ese espejo; y si mira a otro espejo, lo que ve el otro. Seguir el rayo de tu mirada es repetir la misma pregunta («¿qué veo yo en esta dirección?») desde cada punto donde el rayo rebota. Una pregunta que se contesta con la misma pregunta es una función recursiva.</p></div><div class="prose"><p>En 1980 Turner Whitted publicó el artículo que sentó la forma básica del trazado de rayos: cuando el rayo toca una superficie brillante, el color depende de lo que llegue por <b>otros dos rayos</b> que nacen en ese punto, uno <b>reflejado</b> y otro <b>refractado</b>, y cada uno se traza con la misma función. Es la función que da nombre al capítulo, <code>trazar(rayo, escena, profundidad)</code>: busca el impacto más cercano, calcula la luz local (con rayo de sombra), y si el material es reflectante o transparente y todavía quedan rebotes (<code>profundidad &gt; 0</code>), se llama a sí misma.</p><p>El <b>rayo reflejado</b> es el de la ley de la reflexión: el ángulo de salida iguala al de llegada, <span class="math">\mathbf{r} = \mathbf{d} - 2(\mathbf{d}\cdot\mathbf{n})\mathbf{n}</span> (la función <code>reflejar</code> de <code>mat.js</code>). La <b>refracción</b> (<i>refraction</i>) es el cambio de dirección de la luz al pasar de un medio a otro, de <b>índice de refracción</b> (<i>refractive index</i>) <span class="math">n_1</span> a <span class="math">n_2</span> (1 el aire; 1,5 el vidrio; 1,33 el agua; 2,42 el diamante). Lo rige la <b>ley de Snell</b>:</p><div class="math-display">n_1 \operatorname{sen}\theta_1 = n_2 \operatorname{sen}\theta_2</div><p>Del aire al vidrio con 45° de incidencia: <span class="math">\operatorname{sen}\theta_2 = \operatorname{sen}45°/1{,}5</span>, y <span class="math">\theta_2 = 28{,}13°</span>: el rayo se acerca a la normal. Del aire al agua (1,33), 32,12°. En sentido contrario, del vidrio al aire, hay un ángulo más allá del cual no existe solución: <span class="math">\operatorname{sen}\theta_2 &gt; 1</span>. Es el <b>ángulo crítico</b> (<i>critical angle</i>; 41,81° para el vidrio, 48,75° para el agua, 24,41° para el diamante), y más allá de él la luz no sale: se refleja entera, la <b>reflexión interna total</b> (<i>total internal reflection</i>), que explica el brillo del diamante y la fibra óptica.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// d: dirección unitaria que llega; n: normal unitaria opuesta a d; eta = n1 / n2. null si hay reflexión interna total.</span>
+<span class="ln">function refractar(d, n, eta) {</span>
+<span class="ln">  var ci = -punto(d, n), k = 1 - eta * eta * (1 - ci * ci);</span>
+<span class="ln">  if (k &lt; 0) return null;</span>
+<span class="ln">  return sumar(escalar(d, eta), escalar(n, eta * ci - Math.sqrt(k)));</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function trazar(rayo, escena, profundidad, opciones) {          // opciones: { sombras, reflejos, refraccion, fresnel }</span>
+<span class="ln">  var h = masCercano(rayo, false);</span>
+<span class="ln">  if (!h) return cielo(rayo.d);                                   // el rayo se escapa: degradado del cielo</span>
+<span class="ln">  /* ... luz local con rayo de sombra; n, n1 y n2 según el rayo vaya entrando o saliendo ... */</span>
+<span class="ln">  if (profundidad &lt;= 0) return local;</span>
+<span class="ln">  var dt = refractar(rayo.d, n, n1 / n2);                         // null si hay reflexión interna total</span>
+<span class="ln">  var F = dt ? fresnel(...) : 1;                                  // sin rayo refractado, todo se refleja</span>
+<span class="ln">  var reflejado = trazar({ o: p, d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones);</span>
+<span class="ln">  var color = sumar(local, escalar(reflejado, F));</span>
+<span class="ln">  if (dt) {</span>
+<span class="ln">    var refractado = trazar({ o: p, d: dt }, escena, profundidad - 1, opciones);</span>
+<span class="ln">    color = sumar(color, escalar(refractado, 1 - F));</span>
+<span class="ln">  }</span>
+<span class="ln">  return color;</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 22 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Este <code>trazar</code> es el caso del <b>vidrio</b>. En el laboratorio, el espejo y el piso reflejan una fracción fija del color del reflejo (0,9 y 0,2) mezclada con su propio color, sin Fresnel; solo el vidrio reparte la luz entre reflejado y refractado según el ángulo. El cuarto argumento, <code>opciones</code>, son los interruptores del laboratorio (sombras, reflejos, refracción y Fresnel).</p><p>Un rayo <b>dentro</b> del vidrio vuelve a chocar con la esfera, pero desde dentro: la normal se invierte y <span class="math">n_1</span> y <span class="math">n_2</span> se intercambian. Para que el árbol de rayos no crezca sin límite hay una <b>profundidad máxima</b>: cada rayo nuevo tiene un rebote menos disponible. Un rayo termina cuando se escapa al cielo, toca un objeto difuso o se agota la profundidad. Con profundidad <span class="math">d</span> y dos ramas por impacto, el peor caso por píxel son <span class="math">2(2^{d+1} - 1)</span> rayos contando una sombra por nodo: 126 para <span class="math">d = 5</span>. En la práctica casi nunca se alcanza: en la escena del curso, con <span class="math">d = 5</span>, se lanzan 288.976 rayos para 76.800 píxeles, unos 3,76 por píxel, porque la mayoría de los rayos termina en un objeto difuso o en el cielo.</p></div><figure class="fig fig-flujo" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 452" style="min-width:700px" role="img" aria-label="Árbol de rayos del trazado recursivo de Whitted. El rayo primario del ojo choca con la esfera de vidrio y genera tres rayos: uno de sombra hacia la luz, uno reflejado con peso F de Fresnel y uno refractado con peso uno menos F según la ley de Snell. El reflejado termina en el cielo o el piso. El refractado sale del vidrio, con índice de 1,5 a 1, o se refleja por dentro si el ángulo pasa de 41,81 grados. Un rayo se detiene si no choca con nada, si toca un objeto difuso o si la profundidad llega a cero. La cota con profundidad 5 es de 126 rayos por píxel y el promedio medido, 3,76." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d4-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">TRAZADO RECURSIVO DE WHITTED: UN RAYO SE VUELVE VARIOS</text>
+<rect x="330" y="44" width="200" height="48" rx="8" class="c-tra"/>
+<text x="430" y="66" class="t t-b" text-anchor="middle">Rayo primario</text>
+<text x="430" y="82" class="t t-s t-m" text-anchor="middle">del ojo, por el píxel (i, j)</text>
+<rect x="330" y="124" width="200" height="48" rx="8" class="c-fis"/>
+<text x="430" y="146" class="t t-b" text-anchor="middle">Impacto en el vidrio</text>
+<text x="430" y="162" class="t t-s t-m" text-anchor="middle">color local: solo el brillo</text>
+<path d="M430 92L430 124" class="ln s-tra" style="stroke-width:2" marker-end="url(#a10d4-tra)"/>
+<rect x="40" y="214" width="220" height="48" rx="8" class="c-apl"/>
+<text x="150" y="236" class="t t-b" text-anchor="middle">Rayo de sombra</text>
+<text x="150" y="252" class="t t-s t-m" text-anchor="middle">hacia la luz: ¿hay algo antes?</text>
+<path d="M430 172L150 214" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a10d4-fis)"/>
+<rect x="320" y="214" width="220" height="48" rx="8" class="c-red"/>
+<text x="430" y="236" class="t t-b" text-anchor="middle">Rayo reflejado</text>
+<text x="430" y="252" class="t t-s t-m" text-anchor="middle">peso F (Fresnel)</text>
+<path d="M430 172L430 214" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a10d4-fis)"/>
+<rect x="600" y="214" width="220" height="48" rx="8" class="c-enl"/>
+<text x="710" y="236" class="t t-b" text-anchor="middle">Rayo refractado</text>
+<text x="710" y="252" class="t t-s t-m" text-anchor="middle">peso 1 − F (Snell)</text>
+<path d="M430 172L710 214" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a10d4-fis)"/>
+<rect x="320" y="306" width="220" height="48" rx="8" class="c-tra"/>
+<text x="430" y="328" class="t t-b" text-anchor="middle">Cielo o piso</text>
+<text x="430" y="344" class="t t-s t-m" text-anchor="middle">profundidad − 1</text>
+<path d="M430 262L430 306" class="ln s-red" style="stroke-width:2" marker-end="url(#a10d4-red)"/>
+<rect x="560" y="306" width="150" height="48" rx="8" class="c-enl"/>
+<text x="635" y="328" class="t t-b" text-anchor="middle">Sale del vidrio</text>
+<text x="635" y="344" class="t t-s t-m" text-anchor="middle">n 1,5 → 1</text>
+<path d="M710 262L635 306" class="ln s-enl" style="stroke-width:2" marker-end="url(#a10d4-enl)"/>
+<rect x="724" y="306" width="120" height="48" rx="8" class="c-fis"/>
+<text x="784" y="328" class="t t-b" text-anchor="middle">Reflexión interna</text>
+<text x="784" y="344" class="t t-s t-m" text-anchor="middle">si ángulo &gt; 41,81°</text>
+<path d="M748 262L784 306" class="ln s-enl ln-d" style="stroke-width:1.4" marker-end="url(#a10d4-enl)"/>
+<rect x="560" y="388" width="150" height="48" rx="8" class="c-tra"/>
+<text x="635" y="410" class="t t-b" text-anchor="middle">Piso, cielo…</text>
+<text x="635" y="426" class="t t-s t-m" text-anchor="middle">profundidad − 2</text>
+<path d="M635 354L635 388" class="ln s-enl" style="stroke-width:2" marker-end="url(#a10d4-enl)"/>
+<rect x="20" y="306" width="270" height="130" rx="8" class="caja"/>
+<text x="34" y="328" class="t t-s t-b">Cuándo se detiene un rayo:</text>
+<text x="34" y="347" class="t t-s">· no choca con nada: color del cielo;</text>
+<text x="34" y="366" class="t t-s">· choca con un objeto difuso (no sigue);</text>
+<text x="34" y="385" class="t t-s">· la profundidad llegó a 0.</text>
+<text x="34" y="412" class="t t-s t-b">Cota con profundidad d: 2·(2^(d+1) − 1) rayos</text>
+<text x="34" y="428" class="t t-s t-b">por píxel; con d = 5, 126. El medido: 3,76.</text>
+
+</svg></div><figcaption><b>El árbol de Whitted.</b> El rayo primario choca con la esfera de vidrio y genera tres rayos: uno de sombra hacia la luz, uno reflejado con peso <span class="math">F</span> y uno refractado con peso <span class="math">1 - F</span>. El reflejado termina en el cielo o el piso; el refractado sale del vidrio (índice 1,5 a 1) o se refleja por dentro si pasa de 41,81°, y sigue con la profundidad reducida. Un rayo se detiene si no choca con nada, si toca un objeto difuso o si la profundidad llega a cero. Cota con profundidad 5: 126 rayos por píxel; promedio medido: 3,76.</figcaption></figure><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un trazador de rayos en la página: cambia la profundidad de recursión y mira aparecer los reflejos dentro de los reflejos</h3></div><p class="hint">Mueve la profundidad de 0 a 6. En 0 solo se lanza el rayo primario: el espejo no refleja nada y el vidrio casi no se ve. En 1 aparecen los reflejos del piso y de las esferas en el espejo; en 2, la esfera roja dentro del espejo y el piso a través del vidrio; en 3 y más, los reflejos dentro de los reflejos, cada vez más tenues. Apaga las sombras, los reflejos o la refracción por separado, y cambia a «rayos por píxel» para ver dónde se concentra el costo. La lectura da el rayo del centro de la imagen (dirección y distancia al espejo, t = 9,9231) y cuenta los rayos por tipo.</p><style>
+[id="10-lab-1"] .cg10a-lienzo{width:100%;max-width:640px;margin:0 auto;display:block}
+[id="10-lab-1"] .cg10a-lienzo canvas{width:100%;height:auto;aspect-ratio:4/3;display:block;border-radius:8px;border:1px solid var(--line);image-rendering:pixelated;background:var(--paper)}
+[id="10-lab-1"] .cg10a-chk{display:flex;flex-wrap:wrap;gap:6px 18px}
+[id="10-lab-1"] .cg10a-chk label{display:flex;align-items:center;gap:6px;font:600 .86rem var(--f-display)}
+[id="10-lab-1"] .cg10a-chk input{width:1.05rem;height:1.05rem;accent-color:var(--accent)}
+[id="10-lab-1"] table.cg10a-t{border-collapse:collapse;font:500 .8rem var(--f-mono);width:100%}
+[id="10-lab-1"] table.cg10a-t td,[id="10-lab-1"] table.cg10a-t th{border:1px solid var(--line);padding:3px 6px;text-align:left;white-space:normal}
+[id="10-lab-1"] table.cg10a-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+[id="10-lab-1"] .cg10a-prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+[id="10-lab-1"] .cg10a-prog i{display:block;height:100%;width:0;background:var(--accent)}
+</style>
+<div class="ctls">
+  <label class="ctl">Profundidad de recursión <output id="cg10a-p-o">5</output><input id="cg10a-p" type="range" min="0" max="6" step="1" value="5"></label>
+</div>
+<div class="cg10a-chk">
+  <label><input type="checkbox" id="cg10a-sombras" checked> Rayos de sombra</label>
+  <label><input type="checkbox" id="cg10a-reflejos" checked> Rayos reflejados</label>
+  <label><input type="checkbox" id="cg10a-refraccion" checked> Rayos refractados</label>
+</div>
+<div class="opciones">
+  <label>Qué mirar<select id="cg10a-vista"><option value="0" selected>La imagen</option><option value="1">Rayos lanzados por cada píxel (más claro, más rayos)</option></select></label>
+</div>
+<div class="btns"><button type="button" id="cg10a-p0">Profundidad 0: solo el rayo primario</button><button type="button" class="primary" id="cg10a-p5">Restaurar (profundidad 5)</button></div>
+<div class="cg10a-prog" aria-hidden="true"><i id="cg10a-prog"></i></div>
+<div class="cg10a-lienzo"><canvas id="cg10a-c" width="320" height="240" role="img" aria-label="La escena del trazador: una esfera roja difusa, una esfera espejo y una esfera de vidrio sobre un piso de ajedrez, con el cielo de fondo"></canvas></div>
+<div class="tbl"><table class="cg10a-t" id="cg10a-t"></table></div>
+<div class="readout texto" id="cg10a-out" aria-live="polite"></div></div></section>
+<section><h2>Fresnel: por qué el agua refleja más al mirarla de lado</h2><div class="analogia"><b>Imagínalo así</b><p>Mirando un lago desde un puente, justo hacia abajo, se ve el fondo. Mirando hacia el horizonte, el lago es un espejo con el cielo y los árboles. La misma agua; lo que cambia es el ángulo. Una ventana de noche funciona igual: de frente es transparente, de lado se vuelve un espejo.</p></div><div class="prose"><p>El trazador tiene un detalle que lo vuelve creíble: <b>cuánta luz se refleja y cuánta se refracta</b> no es un capricho, depende del ángulo. Las <b>ecuaciones de Fresnel</b> (<i>Fresnel equations</i>, de Augustin-Jean Fresnel, siglo XIX) dan la fracción <span class="math">R</span> reflejada; es mínima de frente y crece hasta 1 con ángulos rasantes. Son largas, y en gráficos se usa casi siempre la <b>aproximación de Schlick</b> (Christophe Schlick, 1994):</p><div class="math-display">R(\theta) = R_0 + (1 - R_0)(1 - \cos\theta)^5, \qquad R_0 = \left(\frac{n_1 - n_2}{n_1 + n_2}\right)^2</div><p>con <span class="math">\theta</span> el ángulo con la normal. Para el vidrio, <span class="math">R_0 = 0{,}0400</span> (el 4 % de la luz se refleja de frente); para el agua, <span class="math">R_0 = 0{,}0201</span>. Con el agua a 0° y 30° da <span class="math">0{,}0201</span>, a 60° <span class="math">0{,}0507</span>, a 75° <span class="math">0{,}2392</span>, a 85° <span class="math">0{,}6412</span> y a 89° <span class="math">0{,}9174</span>. Los pesos del trazador, en el vidrio, son <span class="math">F = R</span> para el rayo reflejado y <span class="math">1 - R</span> para el refractado. Si hay reflexión interna total, <span class="math">R = 1</span>.</p></div><figure class="fig fig-comparacion" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 388" style="min-width:700px" role="img" aria-label="Curvas de la aproximación de Schlick de la reflectancia de Fresnel en función del ángulo con la normal, para el agua con R0 de 0,0201 y el vidrio con R0 de 0,04: de frente casi no reflejan y a ángulos rasantes reflejan casi todo. Puntos del agua: a 60 grados 0,0507, a 75 grados 0,2392, a 85 grados 0,6412 y a 89 grados 0,9174. A la derecha, la ley de Snell para 45 grados del aire al vidrio, 28,13 grados, y al agua, 32,12 grados, y los ángulos críticos: vidrio 41,81, agua 48,75 y diamante 24,41 grados." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d5-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d5-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d5-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">FRESNEL: POR QUÉ EL AGUA REFLEJA MÁS AL MIRARLA DE LADO</text>
+<rect x="70" y="60" width="460" height="250" rx="2" class="caja"/>
+<path d="M70 310L530 310" class="ln" style="stroke-width:.6;opacity:.5"/>
+<text x="62" y="314" class="t t-s t-m" text-anchor="end">0,00</text>
+<path d="M70 247.5L530 247.5" class="ln" style="stroke-width:.6;opacity:.5"/>
+<text x="62" y="251.5" class="t t-s t-m" text-anchor="end">0,25</text>
+<path d="M70 185L530 185" class="ln" style="stroke-width:.6;opacity:.5"/>
+<text x="62" y="189" class="t t-s t-m" text-anchor="end">0,50</text>
+<path d="M70 122.5L530 122.5" class="ln" style="stroke-width:.6;opacity:.5"/>
+<text x="62" y="126.5" class="t t-s t-m" text-anchor="end">0,75</text>
+<path d="M70 60L530 60" class="ln" style="stroke-width:.6;opacity:.5"/>
+<text x="62" y="64" class="t t-s t-m" text-anchor="end">1,00</text>
+<text x="70" y="328" class="t t-s t-m" text-anchor="middle">0°</text>
+<text x="223.3" y="328" class="t t-s t-m" text-anchor="middle">30°</text>
+<text x="376.7" y="328" class="t t-s t-m" text-anchor="middle">60°</text>
+<text x="530" y="328" class="t t-s t-m" text-anchor="middle">90°</text>
+<text x="300" y="346" class="t t-s t-m" text-anchor="middle">ángulo con la normal (0° = de frente, 90° = rasante)</text>
+<text x="18" y="185" class="t t-b" text-anchor="middle">R</text>
+<polyline points="70,305 75.1,305 80.2,305 85.3,305 90.4,305 95.6,305 100.7,305 105.8,305 110.9,305 116,305 121.1,305 126.2,305 131.3,305 136.4,305 141.6,305 146.7,305 151.8,305 156.9,305 162,305 167.1,305 172.2,305 177.3,305 182.4,305 187.6,305 192.7,305 197.8,305 202.9,305 208,305 213.1,305 218.2,305 223.3,305 228.4,305 233.6,305 238.7,304.9 243.8,304.9 248.9,304.9 254,304.9 259.1,304.9 264.2,304.9 269.3,304.8 274.4,304.8 279.6,304.8 284.7,304.7 289.8,304.6 294.9,304.5 300,304.4 305.1,304.3 310.2,304.2 315.3,304 320.4,303.8 325.6,303.6 330.7,303.3 335.8,302.9 340.9,302.5 346,302.1 351.1,301.5 356.2,300.9 361.3,300.2 366.4,299.4 371.6,298.4 376.7,297.3 381.8,296.1 386.9,294.7 392,293.1 397.1,291.3 402.2,289.3 407.3,287 412.4,284.4 417.6,281.5 422.7,278.3 427.8,274.8 432.9,270.8 438,266.4 443.1,261.5 448.2,256.1 453.3,250.2 458.4,243.6 463.6,236.5 468.7,228.6 473.8,220 478.9,210.6 484,200.3 489.1,189.2 494.2,177.1 499.3,163.9 504.4,149.7 509.6,134.3 514.7,117.7 519.8,99.9 524.9,80.6" class="ln s-red" style="stroke-width:2.6"/>
+<polyline points="70,300 75.1,300 80.2,300 85.3,300 90.4,300 95.6,300 100.7,300 105.8,300 110.9,300 116,300 121.1,300 126.2,300 131.3,300 136.4,300 141.6,300 146.7,300 151.8,300 156.9,300 162,300 167.1,300 172.2,300 177.3,300 182.4,300 187.6,300 192.7,300 197.8,300 202.9,300 208,300 213.1,300 218.2,300 223.3,300 228.4,300 233.6,300 238.7,300 243.8,300 248.9,300 254,299.9 259.1,299.9 264.2,299.9 269.3,299.9 274.4,299.8 279.6,299.8 284.7,299.7 289.8,299.7 294.9,299.6 300,299.5 305.1,299.4 310.2,299.2 315.3,299 320.4,298.8 325.6,298.6 330.7,298.3 335.8,298 340.9,297.6 346,297.1 351.1,296.6 356.2,296 361.3,295.3 366.4,294.5 371.6,293.6 376.7,292.5 381.8,291.3 386.9,289.9 392,288.4 397.1,286.6 402.2,284.6 407.3,282.4 412.4,279.9 417.6,277 422.7,273.9 427.8,270.4 432.9,266.5 438,262.2 443.1,257.4 448.2,252.1 453.3,246.3 458.4,239.9 463.6,232.9 468.7,225.2 473.8,216.7 478.9,207.5 484,197.5 489.1,186.6 494.2,174.7 499.3,161.8 504.4,147.9 509.6,132.8 514.7,116.6 519.8,99.1 524.9,80.2" class="ln s-enl" style="stroke-width:2.6"/>
+<circle cx="376.7" cy="297.3" r="4.5" class="c-red"/>
+<circle cx="453.3" cy="250.2" r="4.5" class="c-red"/>
+<circle cx="504.4" cy="149.7" r="4.5" class="c-red"/>
+<circle cx="524.9" cy="80.7" r="4.5" class="c-red"/>
+<text x="496.4" y="143.7" class="t t-s t-b" text-anchor="end">85°: 0,6412</text>
+<text x="445.3" y="244.2" class="t t-s" text-anchor="end">75°: 0,2392</text>
+<text x="368.7" y="289.3" class="t t-s" text-anchor="end">60°: 0,0507</text>
+<text x="82" y="82" class="t t-s t-b k-red">agua, R0 = 0,0201</text>
+<text x="82" y="100" class="t t-s t-b k-enl">vidrio, R0 = 0,0400</text>
+<rect x="560" y="60" width="280" height="250" rx="8" class="caja"/>
+<text x="574" y="82" class="t t-s t-b">Snell y ángulos críticos</text>
+<text x="574" y="106" class="t t-s">aire → vidrio (1,5), 45°</text>
+<text x="826" y="106" class="t t-s t-b" text-anchor="end">28,13°</text>
+<text x="574" y="128" class="t t-s">aire → agua (1,33), 45°</text>
+<text x="826" y="128" class="t t-s t-b" text-anchor="end">32,12°</text>
+<text x="574" y="150" class="t t-s">vidrio → aire: ángulo crítico</text>
+<text x="826" y="150" class="t t-s t-b" text-anchor="end">41,81°</text>
+<text x="574" y="172" class="t t-s">agua → aire: ángulo crítico</text>
+<text x="826" y="172" class="t t-s t-b" text-anchor="end">48,75°</text>
+<text x="574" y="194" class="t t-s">diamante (2,42) → aire</text>
+<text x="826" y="194" class="t t-s t-b" text-anchor="end">24,41°</text>
+<text x="574" y="236" class="t t-s t-b">Schlick:</text>
+<text x="574" y="254" class="t t-s t-mono">R(θ) = R0 + (1 − R0)(1 − cos θ)⁵</text>
+<text x="574" y="276" class="t t-s t-mono">R0 = ((n1 − n2) / (n1 + n2))²</text>
+<text x="574" y="298" class="t t-s">Más allá del crítico, R = 1.</text>
+<text x="20" y="372" class="t t-s t-b">De frente el agua casi no refleja (2 %), por eso se ve el fondo; a 85° de la normal refleja el 64 % y se ve como un espejo.</text>
+
+</svg></div><figcaption><b>Schlick para el agua y el vidrio.</b> Dos curvas de <span class="math">R</span> frente al ángulo con la normal (0° a 90°), con <span class="math">R_0</span> de 0,0201 y de 0,0400: casi planas hasta unos 60° y subiendo de golpe hasta 1. Puntos del agua: 60° 0,0507; 75° 0,2392; 85° 0,6412; 89° 0,9174. A la derecha, Snell (45° del aire al vidrio, 28,13°, y al agua, 32,12°) y los ángulos críticos: vidrio 41,81°, agua 48,75°, diamante 24,41°.</figcaption></figure><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una esfera de vidrio: mueve el índice de refracción y mira cómo se deforma lo que está detrás</h3></div><p class="hint">Mueve el índice de refracción de 1,00 a 2,50. Con <span class="math">n = 1</span> la esfera desaparece; con 1,5 (vidrio) el piso y el cielo se ven invertidos dentro de la esfera, como en una lupa; con 2,42 (diamante) la imagen se tuerce más y aparecen más reflejos internos. El diagrama de la derecha muestra un rayo que llega a la frontera con el ángulo de incidencia que elijas: el reflejado (más grueso cuanto mayor <span class="math">R</span>), el refractado y, al cambiar a «del material al aire», el ángulo crítico más allá del cual hay reflexión interna total. Desactiva Fresnel para ver el vidrio con un 4 % fijo de reflexión.</p><style>
+[id="10-lab-2"] .cg10b-par{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+[id="10-lab-2"] .cg10b-par figure{margin:0;display:grid;gap:4px}
+[id="10-lab-2"] .cg10b-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="10-lab-2"] .cg10b-par canvas{width:100%;height:auto;aspect-ratio:4/3;display:block;border-radius:8px;border:1px solid var(--line);image-rendering:pixelated;background:var(--paper)}
+[id="10-lab-2"] .cg10b-svg{width:100%;height:auto;display:block;background:var(--paper);border-radius:8px;border:1px solid var(--line)}
+[id="10-lab-2"] .cg10b-svg text{font-family:var(--f-display);fill:var(--ink);font-size:11px}
+[id="10-lab-2"] .cg10b-svg .m{fill:var(--muted)}
+[id="10-lab-2"] .cg10b-chk{display:flex;align-items:center;gap:6px;font:600 .86rem var(--f-display)}
+[id="10-lab-2"] .cg10b-chk input{width:1.05rem;height:1.05rem;accent-color:var(--accent)}
+[id="10-lab-2"] table.cg10b-t{border-collapse:collapse;font:500 .8rem var(--f-mono);width:100%}
+[id="10-lab-2"] table.cg10b-t td,[id="10-lab-2"] table.cg10b-t th{border:1px solid var(--line);padding:3px 6px;text-align:left;white-space:normal}
+[id="10-lab-2"] table.cg10b-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+@media (max-width:640px){[id="10-lab-2"] .cg10b-par{grid-template-columns:1fr}}
+</style>
+<div class="ctls">
+  <label class="ctl">Índice de refracción n <output id="cg10b-n-o">1,50</output><input id="cg10b-n" type="range" min="1" max="2.5" step="0.01" value="1.5"></label>
+  <label class="ctl">Ángulo de incidencia <output id="cg10b-a-o">45°</output><input id="cg10b-a" type="range" min="0" max="89" step="1" value="45"></label>
+</div>
+<div class="opciones">
+  <label>Dirección del rayo en el diagrama<select id="cg10b-dir"><option value="0" selected>del aire al material</option><option value="1">del material al aire</option></select></label>
+  <label>Material (atajo)<select id="cg10b-mat"><option value="1.5" selected>Vidrio (n = 1,5)</option><option value="1.33">Agua (n = 1,33)</option><option value="2.42">Diamante (n = 2,42)</option><option value="1.0">Aire (n = 1)</option></select></label>
+</div>
+<div class="cg10b-chk"><input type="checkbox" id="cg10b-fres" checked><label for="cg10b-fres">Mezclar con Fresnel (si no, el vidrio refleja siempre el 4 %)</label></div>
+<div class="cg10b-par">
+  <figure><canvas id="cg10b-c" width="240" height="180" role="img" aria-label="Una esfera de vidrio de la escena del trazador vista de cerca, con el piso de ajedrez y el cielo deformados por la refracción"></canvas><figcaption id="cg10b-cap">La esfera de vidrio trazada (240 × 180)</figcaption></figure>
+  <figure><svg class="cg10b-svg" id="cg10b-svg" viewBox="0 0 300 240" role="img" aria-label="Un rayo que llega a la frontera entre el aire y el material, con su parte reflejada y su parte refractada"></svg><figcaption>La frontera: rayo incidente, reflejado y refractado</figcaption></figure>
+</div>
+<div class="tbl"><table class="cg10b-t" id="cg10b-t"></table></div>
+<div class="readout texto" id="cg10b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Verifica con Node las cifras del capítulo: intersecciones, Snell y Schlick</h3></div><p>Necesitas Node 18 o más nuevo. Guarda este programa como <code>rayos.js</code>: son las funciones del capítulo en forma corta.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Intersecciones y leyes ópticas del trazador, con los números del capítulo.</span>
+<span class="ln">const restar = (a, b) =&gt; [a[0] - b[0], a[1] - b[1], a[2] - b[2]];</span>
+<span class="ln">const punto = (a, b) =&gt; a[0] * b[0] + a[1] * b[1] + a[2] * b[2];</span>
+<span class="ln">const cruz = (a, b) =&gt; [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];</span>
+<span class="ln">const grados = (r) =&gt; r * 180 / Math.PI;</span>
+<span class="ln"></span>
+<span class="ln">function esfera(o, d, c, r) {                     // devuelve [t1, t2] o null</span>
+<span class="ln">  const oc = restar(o, c), h = punto(oc, d), k = punto(oc, oc) - r * r, disc = h * h - k;</span>
+<span class="ln">  return disc &lt; 0 ? null : [-h - Math.sqrt(disc), -h + Math.sqrt(disc)];</span>
+<span class="ln">}</span>
+<span class="ln">function triangulo(o, d, a, b, c) {               // Möller-Trumbore: {t, u, v} o null</span>
+<span class="ln">  const e1 = restar(b, a), e2 = restar(c, a), p = cruz(d, e2), det = punto(e1, p);</span>
+<span class="ln">  if (Math.abs(det) &lt; 1e-12) return null;</span>
+<span class="ln">  const s = restar(o, a), u = punto(s, p) / det, q = cruz(s, e1), v = punto(d, q) / det;</span>
+<span class="ln">  if (u &lt; 0 || v &lt; 0 || u + v &gt; 1) return null;</span>
+<span class="ln">  return { t: punto(e2, q) / det, u, v };</span>
+<span class="ln">}</span>
+<span class="ln">const snell = (n1, n2, grad) =&gt; grados(Math.asin(n1 / n2 * Math.sin(grad * Math.PI / 180)));</span>
+<span class="ln">const schlick = (n1, n2, grad) =&gt; { const r0 = ((n1 - n2) / (n1 + n2)) ** 2; return r0 + (1 - r0) * (1 - Math.cos(grad * Math.PI / 180)) ** 5; };</span>
+<span class="ln"></span>
+<span class="ln">console.log("esfera de radio 1 a distancia 5:", esfera([0, 0, 0], [0, 0, -1], [0, 0, -5], 1));</span>
+<span class="ln">console.log("Möller-Trumbore:", triangulo([0.2, 0.3, 1], [0, 0, -1], [0, 0, 0], [1, 0, 0], [0, 1, 0]));</span>
+<span class="ln">console.log("Snell aire -&gt; vidrio a 45 grados:", snell(1, 1.5, 45).toFixed(2));</span>
+<span class="ln">console.log("angulo critico vidrio -&gt; aire:", grados(Math.asin(1 / 1.5)).toFixed(2));</span>
+<span class="ln">console.log("Schlick, agua a 85 grados:", schlick(1, 1.33, 85).toFixed(4));</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 25 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node rayos.js</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Ejecuta el programa y compara cada línea con las cifras del capítulo.</span></li><li><span>Cambia el origen del rayo, el primer argumento de la llamada a <code>triangulo(...)</code>, a <code>[0.9, 0.9, 1]</code> y vuelve a ejecutar.</span></li><li><span>Cambia <code>snell(1, 1.5, 45)</code> por <code>snell(1.5, 1, 45)</code> y mira qué devuelve.</span></li></ol><p><b>Qué observar:</b> la primera línea da <code>[ 4, 6 ]</code>, la segunda <code>t: 1, u: 0.2, v: 0.3</code>, la tercera 28,13, la cuarta 41,81 y la última 0,6412. En el paso 2, <span class="math">u + v = 1{,}8 &gt; 1</span> y la función devuelve <code>null</code>: el rayo pasa por fuera del triángulo. En el paso 3 el resultado es <code>NaN</code>, porque 45° está por encima del ángulo crítico de 41,81°: no hay rayo refractado y toda la luz se refleja.</p></div></section>
+<section><h2>Acelerar: cajas envolventes y jerarquías BVH</h2><div class="analogia"><b>Imagínalo así</b><p>Buscar una persona en un edificio probando puerta por puerta tarda días. Si hay un directorio («piso 1, piso 2…») y cada piso tiene el suyo («ala norte, ala sur»), se descarta medio edificio con cada pregunta. Una <b>jerarquía de volúmenes envolventes</b> es ese directorio de cajas dentro de cajas.</p></div><div class="prose"><p>El costo ingenuo es enorme: cada rayo prueba <b>todos</b> los triángulos. La tetera de <span class="math">n = 6</span> tiene 2.256, y los 76.800 rayos primarios de la imagen de 320 × 240 hacen <span class="math">76.800 \times 2.256 = 173.260.800</span> pruebas rayo-triángulo, sin contar los de sombra y los secundarios. Para escenas de millones de triángulos es imposible.</p><p>Un <b>volumen envolvente</b> (<i>bounding volume</i>) es una forma simple que encierra a un grupo de triángulos; si el rayo no toca la caja, no toca a ninguno de ellos. La <b>jerarquía de volúmenes envolventes</b> (<i>BVH</i>, <i>Bounding Volume Hierarchy</i>) es un árbol binario: la raíz es una caja con todos los triángulos; sus dos hijos encierran a la mitad cada uno, y así hasta unas <b>hojas</b> con unos pocos triángulos. Para trazar un rayo se baja por el árbol: se prueba la caja del nodo y solo si el rayo la toca se visitan los hijos; en las hojas se prueban sus pocos triángulos. La prueba rayo-caja alineada con los ejes es muy barata: para cada eje, el intervalo de <span class="math">t</span> en que el rayo está entre los dos planos, y se intersectan los tres intervalos (el método de las «losas», <i>slabs</i>).</p><p>Se construye de arriba abajo: en cada nodo se calcula la caja de sus triángulos, se elige el eje en que se extienden más los centroides, se ordenan por esa coordenada y se parte <b>por la mediana</b>, de modo que las dos mitades tengan la misma cantidad de triángulos. Se repite hasta que quedan pocos.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function construirBVH(T, hojaMax, estrategia) {</span>
+<span class="ln">  /* idx: lista de índices de triángulos; cada nodo cubre un rango idx[ini..fin) */</span>
+<span class="ln">  function construir(ini, fin, prof) {</span>
+<span class="ln">    var caja = cajaDe(ini, fin), nodo = { min: caja[0], max: caja[1], izq: -1, der: -1, ini: ini, fin: fin, prof: prof };</span>
+<span class="ln">    if (fin - ini &lt;= hojaMax) return agregar(nodo);                   // una hoja</span>
+<span class="ln">    var eje = ejeMasLargoDeLosCentroides(ini, fin);</span>
+<span class="ln">    ordenarPorCentroide(ini, fin, eje);</span>
+<span class="ln">    var mitad = (ini + fin) &gt;&gt; 1;                                      // la mediana</span>
+<span class="ln">    nodo.izq = construir(ini, mitad, prof + 1);</span>
+<span class="ln">    nodo.der = construir(mitad, fin, prof + 1);</span>
+<span class="ln">    return agregar(nodo);</span>
+<span class="ln">  }</span>
+<span class="ln">  construir(0, T.n, 0);</span>
+<span class="ln">}</span>
+<span class="ln">function recorrerBVH(B, T, o, d, cont) {                               // el impacto más cercano</span>
+<span class="ln">  var pila = [0], mejor = Infinity;</span>
+<span class="ln">  while (pila.length) {</span>
+<span class="ln">    var nodo = B.nodos[pila.pop()];</span>
+<span class="ln">    if (!rayoTocaCaja(nodo, o, d, mejor)) continue;                    // se descarta todo el subárbol</span>
+<span class="ln">    if (nodo.izq &lt; 0) { /* hoja: probar sus triángulos con Möller-Trumbore */ }</span>
+<span class="ln">    else { pila.push(nodo.der); pila.push(nodo.izq); }</span>
+<span class="ln">  }</span>
+<span class="ln">  return mejor;</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 24 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-flujo" id="10-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:700px" role="img" aria-label="Construcción de una BVH con doce triángulos dibujados como cajas pequeñas en el plano. A la izquierda, la caja de la raíz, el corte por la mediana del eje más largo que parte los doce en dos grupos de seis, y las cajas de cuatro grupos de tres. A la derecha, el árbol: la raíz con doce triángulos, dos hijos de seis y cuatro hojas de tres. Abajo, los cuatro pasos: calcular cajas y centroides, elegir el eje más largo, partir por la mediana y repetir hasta que queden pocos triángulos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d6-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">CONSTRUIR UNA BVH: PARTIR POR LA MEDIANA, DE ARRIBA ABAJO</text>
+<rect x="20" y="44" width="400" height="250" rx="8" class="caja"/>
+<rect x="75" y="97" width="330" height="136" class="s-tra" style="fill:none;stroke-width:2.2;stroke-dasharray:5 4"/>
+<rect x="81" y="113" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="116" y="183" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="151" y="103" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="171" y="163" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="211" y="138" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="226" y="203" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="271" y="113" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="291" y="173" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="321" y="143" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="341" y="213" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="366" y="108" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="381" y="183" width="18" height="14" rx="2" class="c-fis"/>
+<rect x="78" y="100" width="169" height="120" class="s-red" style="fill:none;stroke-width:2"/>
+<rect x="268" y="105" width="134" height="125" class="s-enl" style="fill:none;stroke-width:2"/>
+<rect x="80" y="102" width="90" height="96" class="s-apl" style="fill:none;stroke-width:1.2"/>
+<rect x="170" y="137" width="75" height="81" class="s-fis" style="fill:none;stroke-width:1.2"/>
+<rect x="270" y="112" width="70" height="76" class="s-apl" style="fill:none;stroke-width:1.2"/>
+<rect x="340" y="107" width="60" height="121" class="s-fis" style="fill:none;stroke-width:1.2"/>
+<path d="M257.5 90L257.5 250" class="ln ln-d" style="stroke:var(--accent);stroke-width:1.6"/>
+<text x="263.5" y="88" class="t t-s t-b">corte por la mediana (eje x)</text>
+<text x="220" y="282" class="t t-s t-m" text-anchor="middle">12 triángulos (cajas naranjas) y las cajas de cada nivel</text>
+<rect x="560" y="50" width="160" height="34" rx="8" class="c-tra"/>
+<text x="640" y="71" class="t t-b" text-anchor="middle">raíz: 12 triángulos</text>
+<rect x="450" y="124" width="140" height="34" rx="8" class="c-red"/>
+<text x="520" y="145" class="t t-b" text-anchor="middle">6 triángulos</text>
+<rect x="690" y="124" width="140" height="34" rx="8" class="c-enl"/>
+<text x="760" y="145" class="t t-b" text-anchor="middle">6 triángulos</text>
+<path d="M640 84L540 124" class="ln s-tra" style="stroke-width:1.4" marker-end="url(#a10d6-tra)"/>
+<path d="M640 84L760 124" class="ln s-tra" style="stroke-width:1.4" marker-end="url(#a10d6-tra)"/>
+<rect x="440" y="198" width="80" height="34" rx="8" class="c-apl"/>
+<text x="480" y="219" class="t t-b" text-anchor="middle">3 hojas</text>
+<rect x="530" y="198" width="80" height="34" rx="8" class="c-fis"/>
+<text x="570" y="219" class="t t-b" text-anchor="middle">3 hojas</text>
+<rect x="680" y="198" width="80" height="34" rx="8" class="c-apl"/>
+<text x="720" y="219" class="t t-b" text-anchor="middle">3 hojas</text>
+<rect x="770" y="198" width="80" height="34" rx="8" class="c-fis"/>
+<text x="810" y="219" class="t t-b" text-anchor="middle">3 hojas</text>
+<path d="M520 158L480 198" class="ln s-red" style="stroke-width:1.4" marker-end="url(#a10d6-red)"/>
+<path d="M520 158L570 198" class="ln s-red" style="stroke-width:1.4" marker-end="url(#a10d6-red)"/>
+<path d="M760 158L720 198" class="ln s-enl" style="stroke-width:1.4" marker-end="url(#a10d6-enl)"/>
+<path d="M760 158L810 198" class="ln s-enl" style="stroke-width:1.4" marker-end="url(#a10d6-enl)"/>
+<text x="640" y="260" class="t t-s t-m" text-anchor="middle">Cada nodo guarda su caja, sus dos hijos y, si es hoja,</text>
+<text x="640" y="276" class="t t-s t-m" text-anchor="middle">el rango de triángulos que le tocó.</text>
+<rect x="20" y="312" width="820" height="100" rx="8" class="caja"/>
+<text x="34" y="336" class="t t-s">① Calcular la caja de los triángulos del nodo y el centroide de cada uno.</text>
+<text x="34" y="356" class="t t-s">② Elegir el eje en que los centroides se extienden más (x, y o z).</text>
+<text x="34" y="376" class="t t-s">③ Ordenar por esa coordenada y partir por la mediana: mitades con la misma cantidad de triángulos.</text>
+<text x="34" y="396" class="t t-s">④ Repetir en cada mitad hasta que queden pocos triángulos (la hoja, de 4 en el laboratorio).</text>
+
+</svg></div><figcaption><b>Construir una BVH.</b> A la izquierda, doce triángulos (cajas naranjas) con la caja de la raíz, el corte por la mediana del eje más largo y las cajas de los niveles siguientes. A la derecha, el árbol: la raíz con 12 triángulos, dos hijos de 6 y cuatro hojas de 3. Abajo, los cuatro pasos: calcular la caja y los centroides, elegir el eje más largo, partir por la mediana y repetir hasta que queden pocos triángulos.</figcaption></figure><div class="prose"><p>Con la tetera y hojas de hasta 4 triángulos, el árbol tiene 1.439 nodos, 720 hojas y profundidad 10 (11 niveles contando la raíz). Los 76.800 rayos primarios hacen 1.077.604 pruebas de caja y 300.603 pruebas de triángulo, unas 17,9 por rayo: 576 veces menos pruebas de triángulo que la fuerza bruta, o 126 veces menos contando también las cajas. Es sin pérdida de calidad: la imagen es idéntica. Ayuda que la mayoría de los rayos (11.698 de 76.800 tocan la tetera) fallen en la caja raíz con una sola prueba.</p></div><figure class="fig fig-comparacion" id="10-diagrama-7"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:700px" role="img" aria-label="Barras de pruebas de intersección por rayo sobre la tetera de 2.256 triángulos con 76.800 rayos primarios. La fuerza bruta hace 2.256 pruebas de triángulo por rayo. La BVH hace de 18 a 20 pruebas en total según el tamaño de la hoja: con hojas de 1 triángulo, 18,14 de caja y 1,23 de triángulo; de 2, 15,92 y 2,34; de 4, 14,03 y 3,91; de 8, 12,61 y 5,72; de 16, 10,84 y 9,22. Con hojas de 4, el total es de 1.077.604 pruebas de caja y 300.603 de triángulo, frente a 173.260.800 de la fuerza bruta." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d7-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a10d7-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a10d7-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a10d7-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a10d7-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">CUÁNTAS PRUEBAS POR RAYO: TETERA DE 2.256 TRIÁNGULOS, 76.800 RAYOS</text>
+<text x="20" y="60" class="t t-s t-b">Fuerza bruta</text>
+<rect x="230" y="44" width="560" height="24" rx="3" class="c-apl"/>
+<text x="510" y="61" class="t t-s t-b" text-anchor="middle">2.256 pruebas de triángulo por rayo (barra fuera de escala)</text>
+<text x="20" y="100" class="t t-s t-b k-enl">BVH, a la misma escala:</text>
+<text x="20" y="131" class="t t-s">hasta 1 por hoja</text>
+<rect x="230" y="114" width="76.2" height="24" rx="2" class="c-tra"/>
+<rect x="306.2" y="114" width="5.2" height="24" rx="2" class="c-fis"/>
+<text x="319.4" y="131" class="t t-s">19,37  (18,14 de caja + 1,23 de triángulo)</text>
+<text x="20" y="167" class="t t-s">hasta 2 por hoja</text>
+<rect x="230" y="150" width="66.9" height="24" rx="2" class="c-tra"/>
+<rect x="296.9" y="150" width="9.8" height="24" rx="2" class="c-fis"/>
+<text x="314.7" y="167" class="t t-s">18,26  (15,92 de caja + 2,34 de triángulo)</text>
+<text x="20" y="203" class="t t-s">hasta 4 por hoja</text>
+<rect x="230" y="186" width="58.9" height="24" rx="2" class="c-tra"/>
+<rect x="288.9" y="186" width="16.4" height="24" rx="2" class="c-fis"/>
+<text x="313.3" y="203" class="t t-s">17,94  (14,03 de caja + 3,91 de triángulo)</text>
+<text x="20" y="239" class="t t-s">hasta 8 por hoja</text>
+<rect x="230" y="222" width="53" height="24" rx="2" class="c-tra"/>
+<rect x="283" y="222" width="24" height="24" rx="2" class="c-fis"/>
+<text x="315" y="239" class="t t-s">18,33  (12,61 de caja + 5,72 de triángulo)</text>
+<text x="20" y="275" class="t t-s">hasta 16 por hoja</text>
+<rect x="230" y="258" width="45.5" height="24" rx="2" class="c-tra"/>
+<rect x="275.5" y="258" width="38.7" height="24" rx="2" class="c-fis"/>
+<text x="322.3" y="275" class="t t-s">20,06  (10,84 de caja + 9,22 de triángulo)</text>
+<rect x="230" y="304" width="16" height="14" rx="3" class="c-tra"/>
+<text x="254" y="316" class="t t-s">pruebas de caja</text>
+<rect x="370" y="304" width="16" height="14" rx="3" class="c-fis"/>
+<text x="394" y="316" class="t t-s">pruebas de triángulo</text>
+<rect x="20" y="336" width="820" height="78" rx="8" class="caja"/>
+<text x="34" y="358" class="t t-s">Con hojas de hasta 4 triángulos: 1.077.604 pruebas de caja y 300.603 de triángulo para los 76.800 rayos, contra 173.260.800 de fuerza bruta.</text>
+<text x="34" y="378" class="t t-s">Son 576 veces menos pruebas de triángulo (126 contando las cajas). Hojas más grandes: menos cajas y más triángulos; hojas de uno: lo contrario.</text>
+<text x="34" y="398" class="t t-s t-m">La mayoría de los rayos fallan en la caja raíz (11.698 de 76.800 tocan la tetera): una sola prueba los descarta.</text>
+
+</svg></div><figcaption><b>Cuántas pruebas por rayo.</b> La fuerza bruta hace 2.256 pruebas de triángulo por rayo. La BVH hace de 18 a 20 pruebas en total según el tamaño de la hoja: con hojas de 1 triángulo, 18,14 de caja y 1,23 de triángulo; de 2, 15,92 y 2,34; de 4, 14,03 y 3,91; de 8, 12,61 y 5,72; de 16, 10,84 y 9,22. Hojas grandes: menos cajas y más triángulos; hojas de uno: lo contrario. Con hojas de 4, el total es 1.077.604 pruebas de caja y 300.603 de triángulo, frente a 173.260.800.</figcaption></figure><div class="prose"><p>Así se recorre el árbol para un rayo, con la pila de <code>recorrerBVH</code>: cada nodo se saca, se prueba su caja y, según el resultado, se descarta, se prueba como hoja o se abren sus hijos.</p></div><figure class="fig fig-flujo" id="10-diagrama-8"><div class="lienzo"><svg viewBox="0 0 880 570" style="min-width:760px" role="img" aria-label="Diagrama de flujo del recorrido de una BVH con una pila. Se empieza con la raíz en la pila y el mejor impacto en infinito. Mientras la pila no esté vacía, se saca un nodo. Si el rayo no toca su caja antes del mejor impacto, se descarta el nodo con todo su subárbol. Si la toca y el nodo es una hoja, se prueban sus triángulos y se guarda el menor t. Si no es una hoja, se apilan el hijo derecho y luego el izquierdo. Todas las ramas vuelven a preguntar si la pila está vacía; cuando lo está, el resultado es el mejor impacto." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a10d8-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a10d8-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m">RECORRER UNA BVH CON UNA PILA: UN RAYO</text>
+<rect x="150" y="40" width="300" height="44" rx="6" class="c-red"/>
+<text x="300" y="58" class="t t-s t-b" text-anchor="middle">Empezar: la pila tiene solo la raíz</text>
+<text x="300" y="74" class="t t-s" text-anchor="middle">mejor = infinito (ningún impacto aún)</text>
+<path d="M300 84L300 108" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<path d="M300 109L420 139L300 169L180 139z" class="caja"/>
+<text x="300" y="143" class="t t-s t-b" text-anchor="middle">¿Hay nodos en la pila?</text>
+<path d="M180 139L150 139" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="164" y="130" class="t t-s t-b" text-anchor="end">no</text>
+<rect x="20" y="115" width="130" height="48" rx="6" class="c-fis"/>
+<text x="85" y="135" class="t t-s t-b" text-anchor="middle">Fin: se devuelve</text>
+<text x="85" y="151" class="t t-s t-b" text-anchor="middle">mejor</text>
+<path d="M300 169L300 196" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="308" y="188" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="150" y="196" width="300" height="40" rx="6" class="caja"/>
+<text x="300" y="220" class="t t-s t-b" text-anchor="middle">Sacar el nodo de arriba de la pila</text>
+<path d="M300 236L300 262" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<path d="M300 263L440 307L300 351L160 307z" class="caja"/>
+<text x="300" y="303" class="t t-s t-b" text-anchor="middle">¿El rayo toca la caja del nodo</text>
+<text x="300" y="319" class="t t-s t-b" text-anchor="middle">antes que mejor?</text>
+<path d="M440 307L520 307" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="450" y="298" class="t t-s t-b" text-anchor="start">no</text>
+<rect x="520" y="283" width="300" height="48" rx="6" class="caja"/>
+<text x="670" y="303" class="t t-s t-b" text-anchor="middle">Descartar el nodo y todo</text>
+<text x="670" y="319" class="t t-s t-b" text-anchor="middle">su subárbol (una prueba)</text>
+<path d="M300 351L300 378" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="308" y="370" class="t t-s t-b" text-anchor="start">sí</text>
+<path d="M300 379L400 407L300 435L200 407z" class="caja"/>
+<text x="300" y="411" class="t t-s t-b" text-anchor="middle">¿Es una hoja?</text>
+<path d="M400 407L520 407" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="410" y="398" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="520" y="377" width="300" height="60" rx="6" class="c-fis"/>
+<text x="670" y="396" class="t t-s t-b" text-anchor="middle">Probar sus pocos triángulos</text>
+<text x="670" y="412" class="t t-s" text-anchor="middle">con Möller-Trumbore; si el t es menor,</text>
+<text x="670" y="428" class="t t-s" text-anchor="middle">mejor = ese t</text>
+<path d="M300 435L300 462" class="ln" style="stroke-width:2" marker-end="url(#a10d8-m)"/>
+<text x="308" y="454" class="t t-s t-b" text-anchor="start">no</text>
+<rect x="150" y="462" width="300" height="52" rx="6" class="c-enl"/>
+<text x="300" y="481" class="t t-s t-b" text-anchor="middle">Apilar el hijo derecho y después</text>
+<text x="300" y="497" class="t t-s" text-anchor="middle">el izquierdo (sale primero el izquierdo)</text>
+<path d="M450 488L860 488L860 139L421 139" class="ln s-tra" style="stroke-width:2.5" marker-end="url(#a10d8-tra)"/>
+<path d="M820 307L860 307" class="ln s-tra" style="stroke-width:2.5"/>
+<path d="M820 407L860 407" class="ln s-tra" style="stroke-width:2.5"/>
+<text x="852" y="266" class="t t-s k-tra t-b" text-anchor="end">siguiente nodo</text>
+<text x="20" y="545" class="t t-s t-m">Como mejor baja cada vez que una hoja da un impacto, las cajas más lejanas que ese impacto se descartan cada vez más temprano.</text>
+</svg></div><figcaption><b>Recorrer una BVH para un rayo.</b> El flujo de <code>recorrerBVH</code>: se saca un nodo de la pila y se prueba su caja con el mejor impacto hasta ahora. Si el rayo no la toca antes, se descarta el nodo y todo lo que cuelga de él; si la toca y es una hoja, se prueban sus triángulos y se actualiza el mejor impacto; si no es una hoja, se apilan sus dos hijos. Las tres ramas vuelven a preguntar si quedan nodos, y cuando la pila se vacía el resultado es el mejor impacto.</figcaption></figure><div class="lab" id="10-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Construye la BVH de una escena y cuenta cuántas pruebas de intersección ahorra</h3></div><p class="hint">La página construye la BVH de la tetera (2.256 triángulos) y lanza sus 76.800 rayos primarios. Cambia el tamaño máximo de las hojas (1 a 32), la manera de partir (por la mediana o por la mitad del espacio) y el nivel de cajas que se dibuja sobre la tetera. La tabla da los nodos, la profundidad y las pruebas de caja y de triángulo; la lectura las compara con las 173.260.800 de la fuerza bruta y comprueba, en 792 rayos de muestra, que la BVH y la fuerza bruta dan el mismo impacto. El mapa «pruebas por píxel» muestra dónde se concentra el costo. «Sin BVH» mide una muestra y estima el tiempo de la imagen entera.</p><style>
+[id="10-lab-3"] .cg10c-lienzo{position:relative;width:100%;max-width:640px;margin:0 auto}
+[id="10-lab-3"] .cg10c-lienzo canvas{width:100%;height:auto;aspect-ratio:4/3;display:block;border-radius:8px;border:1px solid var(--line);image-rendering:pixelated;background:var(--paper)}
+[id="10-lab-3"] .cg10c-lienzo canvas+canvas{position:absolute;left:0;top:0;border-color:transparent;background:transparent;pointer-events:none}
+[id="10-lab-3"] table.cg10c-t{border-collapse:collapse;font:500 .8rem var(--f-mono);width:100%}
+[id="10-lab-3"] table.cg10c-t td,[id="10-lab-3"] table.cg10c-t th{border:1px solid var(--line);padding:3px 6px;text-align:left;white-space:normal}
+[id="10-lab-3"] table.cg10c-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Cómo se parte cada nodo<select id="cg10c-est"><option value="mediana" selected>Por la mediana (mitades con los mismos triángulos)</option><option value="espacio">Por la mitad del espacio</option><option value="bruta">Sin BVH (fuerza bruta)</option></select></label>
+  <label>Qué mirar<select id="cg10c-vista"><option value="0" selected>La tetera con las cajas del nivel elegido</option><option value="1">Pruebas de intersección por píxel (más claro, más pruebas)</option></select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Triángulos máximos por hoja <output id="cg10c-h-o">4</output><input id="cg10c-h" type="range" min="1" max="32" step="1" value="4"></label>
+  <label class="ctl">Nivel de cajas que se dibuja <output id="cg10c-k-o">3</output><input id="cg10c-k" type="range" min="0" max="12" step="1" value="3"></label>
+</div>
+<div class="cg10c-lienzo"><canvas id="cg10c-c" width="320" height="240" role="img" aria-label="La tetera vista desde la cámara del curso, con las cajas envolventes de la jerarquía dibujadas encima"></canvas><canvas id="cg10c-o" width="320" height="240" aria-hidden="true"></canvas></div>
+<div class="tbl"><table class="cg10c-t" id="cg10c-t"></table></div>
+<div class="readout texto" id="cg10c-out" aria-live="polite"></div></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Los motores de cine (como RenderMan, de Pixar, o Arnold) y los de código abierto (como Blender Cycles) trazan rayos para casi todo. En tiempo real, desde 2018 las tarjetas gráficas (GPU, <i>graphics processing units</i>) traen unidades dedicadas a recorrer BVH y a probar rayos con triángulos, y los videojuegos las usan para reflejos y sombras que antes se fingían con mapas y trucos de pantalla; las API (<i>Application Programming Interface</i>) de la GPU (DirectX Raytracing, Vulkan y Metal) exponen ese recorrido de BVH como una operación del hardware. El mismo algoritmo de este capítulo, con millones de triángulos y la BVH reconstruida cuadro a cuadro, y con el truco del capítulo 11 para limpiar el ruido.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Trazar rayos es preguntar, para cada píxel, qué objeto ve y de dónde le llega la luz. Un <b>rayo</b> (origen y dirección) se prueba contra cada objeto con una fórmula: una ecuación de segundo grado para la esfera, una división para el plano y <b>Möller-Trumbore</b> para el triángulo. Un <b>rayo de sombra</b> hacia la luz decide si un punto la recibe. El <b>trazado recursivo de Whitted</b> repite la misma pregunta desde cada impacto con rayos reflejados y refractados (ley de Snell), con una profundidad máxima, y la <b>aproximación de Schlick</b> reparte la luz entre ambos según el ángulo: de frente casi todo se refracta, de lado casi todo se refleja. Como cada rayo prueba todos los triángulos, la <b>BVH</b> los organiza en cajas dentro de cajas: en la tetera baja de 173 millones de pruebas a poco más de un millón.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué <span class="math">t</span> salen al intersecar el rayo desde el origen hacia (0; 0; −1) con la esfera de radio 1 centrada en (0; 0; −5)?</summary><p><span class="math">h = -5</span>, <span class="math">k = 24</span>, discriminante <span class="math">25 - 24 = 1</span>, entonces <span class="math">t = 5 \mp 1</span>: 4 (entra) y 6 (sale).</p></details><details><summary>¿Por qué un rayo de sombra desplaza su origen a lo largo de la normal?</summary><p>Para que no choque con la superficie de la que sale (por redondeo, <span class="math">t</span> saldría casi 0), lo que dejaría el punto en sombra con acné.</p></details><details><summary>Un rayo pasa del aire al vidrio (n = 1,5) con 45°, ¿con qué ángulo sigue?</summary><p><span class="math">\operatorname{sen}\theta_2 = \operatorname{sen}45°/1{,}5 = 0{,}4714</span>, <span class="math">\theta_2 = 28{,}13°</span>, más cerca de la normal.</p></details><details><summary>¿Por qué un rayo que va del vidrio al aire a 50° no sale?</summary><p>Porque 50° pasa del ángulo crítico (41,81°): <span class="math">\operatorname{sen}\theta_2 = 1{,}5 \cdot \operatorname{sen}50° = 1{,}149 &gt; 1</span>, no hay solución, y la luz se refleja por dentro (reflexión interna total).</p></details><details><summary>¿Cuántas pruebas rayo-triángulo hace la fuerza bruta con 76.800 rayos y 2.256 triángulos? ¿Y la BVH del laboratorio?</summary><p><span class="math">76.800 \times 2.256 = 173.260.800</span>. La BVH, con hojas de 4: unas 300.603 pruebas de triángulo (3,9 por rayo) y 1.077.604 de caja.</p></details><details><summary>¿Por qué aumentar la profundidad de recursión de 3 a 6 casi no cambia la imagen, pero sí el tiempo?</summary><p>Cada rebote deja pasar menos luz (el peso <span class="math">F</span> o <span class="math">1 - F</span> y el color de los objetos), así que los rayos más profundos aportan casi nada, y aun así hay que lanzarlos: el costo crece con el número de rayos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Por qué el trazado de Whitted, que solo sigue rayos desde el ojo y trata el vidrio como una dirección perfecta, no puede producir cáusticas, y cómo las obtiene el mapeo de fotones?<small>Pista: busca «caustics ray tracing photon mapping».</small></li><li>¿Qué es la <i>surface area heuristic</i> (SAH) para construir una BVH y por qué da mejores árboles que partir por la mediana?<small>Pista: busca «surface area heuristic BVH».</small></li><li>¿Qué diferencia hay entre una BVH y un <i>kd-tree</i> o un <i>octree</i> para acelerar rayos?</li><li>¿Por qué la prueba rayo-caja usa el inverso de la dirección (<span class="math">1/d</span>) y qué pasa cuando una componente de <span class="math">d</span> es cero?</li><li>¿Cómo se maneja un material con absorción, como un vidrio verde, con la ley de Beer-Lambert?</li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://raytracing.github.io/" target="_blank" rel="noopener">Ray Tracing in One Weekend <small>un trazador de rayos de cero con esferas, vidrio y cámara, en inglés</small></a><a class="vid" href="https://www.scratchapixel.com/" target="_blank" rel="noopener">Scratchapixel <small>lecciones de trazado de rayos, intersecciones y aceleración, en inglés</small></a><a class="vid" href="https://www.pbr-book.org/" target="_blank" rel="noopener">Physically Based Rendering: From Theory to Implementation <small>el libro de Pharr, Jakob y Humphreys, gratuito en línea, con las BVH y la integración, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="10-lab-1"]');
+  const $=id=>raiz.querySelector('#cg10a-'+id);
+  const nf=(n,d)=>{const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'\u2212':'')+s.join(',');};
+  const vtxt=(a,d)=>'('+a.map(x=>nf(x,d)).join('; ')+')';
+// Vectores y matrices del renderizador del curso «Computación gráfica».
+// Convenciones (las mismas de WebGL y de todos los capítulos):
+// - Sistema de mano derecha, y hacia arriba; la cámara mira hacia -z en el espacio de vista.
+// - Vectores columna: p' = M · p. Una cadena se lee de derecha a izquierda: P · V · M · p.
+// - Las mat4 se guardan como Float32Array(16) por COLUMNAS (como las pide WebGL): m[col * 4 + fila].
+// - Coordenadas normalizadas (NDC): x, y, z en [-1, 1] (WebGL). WebGPU usa z en [0, 1] (capítulo 9).
+// - Pantalla: origen arriba a la izquierda, y hacia abajo; el centro del píxel (i, j) es (i + 0,5; j + 0,5).
+// Copia lo que necesites dentro de la IIFE del laboratorio; no cambies los nombres.
+
+function v3(x, y, z) { return [x, y, z]; }
+function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+
+function rad(grados) { return grados * Math.PI / 180; }
+
+function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) { // a · b
+  var r = new Float32Array(16);
+  for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+    var s = 0;
+    for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+    r[c * 4 + f] = s;
+  }
+  return r;
+}
+function aplicar(m, p) { // m · (x, y, z, w); p de 4 componentes; devuelve 4
+  var r = [0, 0, 0, 0];
+  for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+  return r;
+}
+function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }
+function escala(sx, sy, sz) { var m = identidad(); m[0] = sx; m[5] = sy; m[10] = sz; return m; }
+function rotacionX(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+function inversa(m) { // Gauss-Jordan; null si es singular
+  var a = [], i, j, k;
+  for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+  for (i = 0; i < 4; i++) {
+    var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+    if (Math.abs(a[p][i]) < 1e-12) return null;
+    var t = a[i]; a[i] = a[p]; a[p] = t;
+    var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+    for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+  }
+  var r = new Float32Array(16);
+  for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+  return r;
+}
+function matrizNormal(m) { return transpuesta(inversa(m)); } // para transformar normales (capítulo 2)
+
+// Cámara (capítulo 3)
+function lookAt(ojo, objetivo, arriba) {
+  var z = normalizar(restar(ojo, objetivo)); // la cámara mira hacia -z
+  var x = normalizar(cruz(arriba, z));
+  var y = cruz(z, x);
+  var m = identidad();
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+  m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+  m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+  return m;
+}
+function perspectiva(fovy, aspecto, cerca, lejos) { // fovy en radianes; z de NDC en [-1, 1] (WebGL)
+  var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = f / aspecto; m[5] = f;
+  m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+  m[14] = 2 * lejos * cerca / (cerca - lejos);
+  return m;
+}
+function ortografica(izq, der, abajo, arriba, cerca, lejos) {
+  var m = identidad();
+  m[0] = 2 / (der - izq); m[5] = 2 / (arriba - abajo); m[10] = -2 / (lejos - cerca);
+  m[12] = -(der + izq) / (der - izq); m[13] = -(arriba + abajo) / (arriba - abajo); m[14] = -(lejos + cerca) / (lejos - cerca);
+  return m;
+}
+// De recorte a píxeles: división por w y viewport. Devuelve [x_px, y_px, z_ndc, w].
+function aPantalla(clip, ancho, alto) {
+  var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+  return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+}
+
+// Color (capítulo 5): sRGB <-> lineal, por canal en [0, 1]
+function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+/* ===== El trazador de rayos del curso (capítulo 10): usa los vectores de mat.js ===== */
+var EPS = 1e-4;
+var PISO_A = [srgbALineal(0.80), srgbALineal(0.80), srgbALineal(0.82)], PISO_B = [srgbALineal(0.32), srgbALineal(0.34), srgbALineal(0.40)];
+var ESCENA = {
+  luz: [5, 8, 6], ambiente: 0.1,
+  esferas: [
+    { nombre: "roja", c: [-2.2, 1, 0], r: 1, tipo: "difuso", kd: [0.70, 0.08, 0.06], ks: 0.4, brillo: 128 },
+    { nombre: "espejo", c: [0, 1, -1.5], r: 1, tipo: "espejo", kd: [0.02, 0.02, 0.02], ks: 0.8, brillo: 128, refl: 0.9 },
+    { nombre: "vidrio", c: [2.2, 1, 0], r: 1, tipo: "vidrio", n: 1.5, ks: 0.8, brillo: 128 }
+  ],
+  piso: { refl: 0.2, ks: 0.1, brillo: 32 }
+};
+/* contadores de rayos y rayos por píxel (los llena trazar) */
+var CUENTA = { primarios: 0, sombra: 0, reflexion: 0, refraccion: 0 };
+var RAYOS_PIXEL = 0;
+
+function cielo(d) { var t = 0.5 * (d[1] + 1); return [(1 - t) + 0.3 * t, (1 - t) + 0.5 * t, (1 - t) + 1.0 * t]; }
+
+/* Rayo con esfera: devuelve [t1, t2] (con t1 <= t2) o null. d unitaria. */
+function intersecarEsfera(rayo, esfera) {
+  var oc = restar(rayo.o, esfera.c), h = punto(oc, rayo.d), c = punto(oc, oc) - esfera.r * esfera.r;
+  var disc = h * h - c;
+  if (disc < 0) return null;
+  var s = Math.sqrt(disc);
+  return [-h - s, -h + s];
+}
+/* Rayo con el plano y = 0: t o Infinity */
+function intersecarPlano(rayo) {
+  if (Math.abs(rayo.d[1]) < 1e-9) return Infinity;
+  var t = -rayo.o[1] / rayo.d[1];
+  return t > EPS ? t : Infinity;
+}
+/* Möller-Trumbore: devuelve {t, u, v} o null. Sin descartar caras (la tetera se ve por dentro). */
+function intersecarTriangulo(rayo, a, b, c) {
+  var e1 = restar(b, a), e2 = restar(c, a), p = cruz(rayo.d, e2), det = punto(e1, p);
+  if (Math.abs(det) < 1e-12) return null;
+  var inv = 1 / det, s = restar(rayo.o, a), u = punto(s, p) * inv;
+  if (u < 0 || u > 1) return null;
+  var q = cruz(s, e1), v = punto(rayo.d, q) * inv;
+  if (v < 0 || u + v > 1) return null;
+  var t = punto(e2, q) * inv;
+  return t > EPS ? { t: t, u: u, v: v } : null;
+}
+/* Ley de Snell en forma vectorial: d unitario que llega, n unitaria opuesta a d, eta = n1 / n2. null si hay reflexión interna total. */
+function refractar(d, n, eta) {
+  var ci = -punto(d, n), k = 1 - eta * eta * (1 - ci * ci);
+  if (k < 0) return null;
+  return sumar(escalar(d, eta), escalar(n, eta * ci - Math.sqrt(k)));
+}
+/* Fresnel con la aproximación de Schlick; cosi = cos del ángulo con la normal en el lado del rayo incidente */
+function schlick(cosi, n1, n2) {
+  var r0 = Math.pow((n1 - n2) / (n1 + n2), 2);
+  return r0 + (1 - r0) * Math.pow(1 - cosi, 5);
+}
+/* El objeto más cercano. ignorarVidrio: los rayos de sombra atraviesan el vidrio (simplificación). */
+function masCercano(rayo, ignorarVidrio) {
+  var mejor = null, tm = Infinity, i;
+  for (i = 0; i < ESCENA.esferas.length; i++) {
+    var e = ESCENA.esferas[i];
+    if (ignorarVidrio && e.tipo === "vidrio") continue;
+    var r = intersecarEsfera(rayo, e);
+    if (!r) continue;
+    var t = r[0] > EPS ? r[0] : (r[1] > EPS ? r[1] : Infinity);
+    if (t < tm) { tm = t; mejor = e; }
+  }
+  var tp = intersecarPlano(rayo);
+  if (tp < tm) return { t: tp, obj: null };
+  return mejor ? { t: tm, obj: mejor } : null;
+}
+function luzLocal(p, n, v, kd, ks, brillo, opciones) {
+  var L = restar(ESCENA.luz, p), dist = largo(L); L = escalar(L, 1 / dist);
+  var color = escalar(kd, ESCENA.ambiente);
+  var nl = punto(n, L);
+  if (nl <= 0) return color;
+  if (opciones.sombras) {
+    CUENTA.sombra++; RAYOS_PIXEL++;
+    var h = masCercano({ o: sumar(p, escalar(n, 1e-3)), d: L }, true);
+    if (h && h.t < dist) return color;
+  }
+  var H = normalizar(sumar(L, v)), esp = ks * Math.pow(Math.max(punto(n, H), 0), brillo);
+  return [color[0] + kd[0] * nl + esp, color[1] + kd[1] * nl + esp, color[2] + kd[2] * nl + esp];
+}
+/* El trazado recursivo de Whitted (1980): profundidad = cuántos rebotes más se permiten */
+function trazar(rayo, escena, profundidad, opciones) {
+  var h = masCercano(rayo, false);
+  if (!h) return cielo(rayo.d);
+  var p = sumar(rayo.o, escalar(rayo.d, h.t)), o = h.obj, v = escalar(rayo.d, -1), n, kd, color;
+  if (!o) { /* el piso */
+    n = [0, 1, 0];
+    kd = ((Math.floor(p[0]) + Math.floor(p[2])) & 1) ? PISO_B : PISO_A;
+    color = luzLocal(p, n, v, kd, ESCENA.piso.ks, ESCENA.piso.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rr = trazar({ o: sumar(p, [0, 1e-3, 0]), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones), k = ESCENA.piso.refl;
+      color = [color[0] * (1 - k) + rr[0] * k, color[1] * (1 - k) + rr[1] * k, color[2] * (1 - k) + rr[2] * k];
+    }
+    return color;
+  }
+  n = normalizar(restar(p, o.c));
+  if (o.tipo === "difuso") return luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+  if (o.tipo === "espejo") {
+    color = luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rm = trazar({ o: sumar(p, escalar(n, 1e-3)), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones);
+      color = [color[0] * (1 - o.refl) + rm[0] * o.refl, color[1] * (1 - o.refl) + rm[1] * o.refl, color[2] * (1 - o.refl) + rm[2] * o.refl];
+    }
+    return color;
+  }
+  /* vidrio: Fresnel reparte la luz entre el rayo reflejado y el refractado */
+  var dentro = punto(rayo.d, n) > 0, n1 = 1, n2 = o.n, nn = n;
+  if (dentro) { nn = escalar(n, -1); n1 = o.n; n2 = 1; }
+  var eta = n1 / n2, dt = refractar(rayo.d, nn, eta), cosi = -punto(rayo.d, nn), F;
+  if (!dt) F = 1;
+  else if (opciones.fresnel) F = schlick(n1 > n2 ? -punto(dt, nn) : cosi, n1, n2);
+  else F = 0.04;
+  var loc = [0, 0, 0];
+  if (!dentro) { var L = normalizar(restar(ESCENA.luz, p)), H = normalizar(sumar(L, v)), sh = 0; if (punto(nn, L) > 0) sh = o.ks * Math.pow(Math.max(punto(nn, H), 0), o.brillo); loc = [sh, sh, sh]; }
+  if (profundidad <= 0) return loc;
+  var res = loc;
+  if (opciones.reflejos) {
+    CUENTA.reflexion++; RAYOS_PIXEL++;
+    var rf = trazar({ o: sumar(p, escalar(nn, 1e-3)), d: reflejar(rayo.d, nn) }, escena, profundidad - 1, opciones);
+    res = [res[0] + F * rf[0], res[1] + F * rf[1], res[2] + F * rf[2]];
+  }
+  if (dt && opciones.refraccion) {
+    CUENTA.refraccion++; RAYOS_PIXEL++;
+    var rt = trazar({ o: sumar(p, escalar(nn, -1e-3)), d: dt }, escena, profundidad - 1, opciones);
+    res = [res[0] + (1 - F) * rt[0] * 0.97, res[1] + (1 - F) * rt[1] * 0.98, res[2] + (1 - F) * rt[2]];
+  }
+  return res;
+}
+
+/* La cámara: un rayo por píxel. Devuelve una función (i, j) -> rayo, con el centro del píxel en (i + 0,5; j + 0,5). */
+function crearCamara(ojo, objetivo, fovy, ancho, alto) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2), asp = ancho / alto;
+  return function (i, j) {
+    var sx = ((i + 0.5) / ancho * 2 - 1) * asp * th, sy = (1 - (j + 0.5) / alto * 2) * th;
+    return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx), escalar(y, sy)), escalar(z, -1))) };
+  };
+}
+/* Un rayo por el punto (sx, sy) de NDC, para el centro exacto de la imagen */
+function rayoNDC(ojo, objetivo, fovy, asp, sx, sy) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2);
+  return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx * asp * th), escalar(y, sy * th)), escalar(z, -1))) };
+}
+function aByte(c) { return Math.round(linealASrgb(c) * 255); }
+
+  const AN=320,AL=240,OJO=[0,4,9],OBJ=[0,1.5,0],FOVY=rad(45);
+  const camara=crearCamara(OJO,OBJ,FOVY,AN,AL);
+  const ctx=$('c').getContext('2d'),img=ctx.createImageData(AN,AL);
+  const rpp=new Uint16Array(AN*AL);
+  let token=0,visible=true,reanudar=null;
+  /* El rayo del centro de la imagen: el que pide el capítulo */
+  function rayoCentro(){
+    const r=rayoNDC(OJO,OBJ,FOVY,AN/AL,0,0),e=ESCENA.esferas[1],ts=intersecarEsfera(r,e);
+    const p=sumar(r.o,escalar(r.d,ts[0])),n=normalizar(restar(p,e.c));
+    return {d:r.d,t1:ts[0],t2:ts[1],p:p,n:n,r:reflejar(r.d,n)};
+  }
+  const centro=rayoCentro();
+  function opciones(){return {sombras:$('sombras').checked,reflejos:$('reflejos').checked,refraccion:$('refraccion').checked,fresnel:true};}
+  function pintarVista(){
+    const v=+$('vista').value,d=img.data;
+    if(v===1){let mx=1;for(let i=0;i<rpp.length;i++)if(rpp[i]>mx)mx=rpp[i];
+      for(let i=0;i<rpp.length;i++){const k=Math.round(255*Math.sqrt(rpp[i]/mx));d[i*4]=k;d[i*4+1]=k;d[i*4+2]=k;d[i*4+3]=255;}}
+    ctx.putImageData(img,0,0);
+  }
+  let colores=new Uint8ClampedArray(AN*AL*4);
+  function lanzar(){
+    const mi=++token,prof=+$('p').value,op=opciones();
+    $('p-o').textContent=prof;
+    CUENTA.primarios=0;CUENTA.sombra=0;CUENTA.reflexion=0;CUENTA.refraccion=0;
+    let y=0;const t0=performance.now();
+    function paso(){
+      if(mi!==token)return;
+      if(!visible){reanudar=paso;return;}
+      const lim=performance.now()+20;
+      while(y<AL&&performance.now()<lim){
+        for(let x=0;x<AN;x++){
+          CUENTA.primarios++;RAYOS_PIXEL=1;
+          const c=trazar(camara(x,y),ESCENA,prof,op),o=(y*AN+x)*4;
+          colores[o]=aByte(c[0]);colores[o+1]=aByte(c[1]);colores[o+2]=aByte(c[2]);colores[o+3]=255;
+          rpp[y*AN+x]=RAYOS_PIXEL;
+        }
+        y++;
+      }
+      img.data.set(colores.subarray(0,y*AN*4),0);
+      if(+$('vista').value===0)ctx.putImageData(img,0,0,0,0,AN,y);
+      $('prog').style.width=(100*y/AL)+'%';
+      if(y<AL){requestAnimationFrame(paso);$('out').innerHTML='<span>Trazando… '+nf(100*y/AL,0)+' % de las filas.</span>';}
+      else{terminar(performance.now()-t0,prof);}
+    }
+    requestAnimationFrame(paso);
+  }
+  function terminar(ms,prof){
+    pintarVista();
+    const C=CUENTA,tot=C.primarios+C.sombra+C.reflexion+C.refraccion,cota=2*(Math.pow(2,prof+1)-1);
+    $('t').innerHTML='<tr><th>Rayos</th><th>Cuántos</th></tr>'+
+      '<tr><td>Primarios (uno por píxel)</td><td>'+nf(C.primarios,0)+'</td></tr><tr><td>De sombra</td><td>'+nf(C.sombra,0)+'</td></tr>'+
+      '<tr><td>Reflejados</td><td>'+nf(C.reflexion,0)+'</td></tr><tr><td>Refractados</td><td>'+nf(C.refraccion,0)+'</td></tr>'+
+      '<tr><th>Total</th><th>'+nf(tot,0)+' ('+nf(tot/C.primarios,2)+' por píxel; la cota con profundidad '+prof+' es '+nf(cota,0)+')</th></tr>';
+    $('out').innerHTML='<span><b>El rayo del centro de la imagen</b> sale de (0; 4; 9) con dirección '+vtxt(centro.d,4)+' y toca la esfera espejo en t = '+nf(centro.t1,4)+' (y la deja en t = '+nf(centro.t2,4)+'), en el punto '+vtxt(centro.p,4)+', con normal '+vtxt(centro.n,4)+' y rayo reflejado '+vtxt(centro.r,4)+'. Con profundidad '+prof+' se lanzaron '+nf(tot,0)+' rayos en total ('+nf(tot/C.primarios,2)+' por píxel) y el cuadro tardó '+nf(ms,0)+' ms en este navegador.'+(prof===0?' Sin rebotes, el espejo no refleja nada y el vidrio casi no se ve: solo queda su brillo.':'')+'</span>';
+  }
+  const iniciar=()=>{lanzar();};
+  ['sombras','reflejos','refraccion'].forEach(i=>$(i).addEventListener('change',iniciar));
+  $('p').addEventListener('input',()=>{$('p-o').textContent=$('p').value;});
+  $('p').addEventListener('change',iniciar);
+  $('vista').addEventListener('change',()=>{if(token&&$('prog').style.width==='100%')pintarVista();});
+  $('p0').addEventListener('click',()=>{$('p').value=0;iniciar();});
+  $('p5').addEventListener('click',()=>{$('p').value=5;['sombras','reflejos','refraccion'].forEach(i=>$(i).checked=true);iniciar();});
+  if('IntersectionObserver' in window){
+    new IntersectionObserver(es=>{visible=es[0].isIntersecting;if(visible&&reanudar){const f=reanudar;reanudar=null;requestAnimationFrame(f);}}).observe(raiz);
+  }
+  iniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="10-lab-2"]');
+  const $=id=>raiz.querySelector('#cg10b-'+id);
+  const nf=(n,d)=>{const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'\u2212':'')+s.join(',');};
+// Vectores y matrices del renderizador del curso «Computación gráfica».
+// Convenciones (las mismas de WebGL y de todos los capítulos):
+// - Sistema de mano derecha, y hacia arriba; la cámara mira hacia -z en el espacio de vista.
+// - Vectores columna: p' = M · p. Una cadena se lee de derecha a izquierda: P · V · M · p.
+// - Las mat4 se guardan como Float32Array(16) por COLUMNAS (como las pide WebGL): m[col * 4 + fila].
+// - Coordenadas normalizadas (NDC): x, y, z en [-1, 1] (WebGL). WebGPU usa z en [0, 1] (capítulo 9).
+// - Pantalla: origen arriba a la izquierda, y hacia abajo; el centro del píxel (i, j) es (i + 0,5; j + 0,5).
+// Copia lo que necesites dentro de la IIFE del laboratorio; no cambies los nombres.
+
+function v3(x, y, z) { return [x, y, z]; }
+function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+
+function rad(grados) { return grados * Math.PI / 180; }
+
+function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) { // a · b
+  var r = new Float32Array(16);
+  for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+    var s = 0;
+    for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+    r[c * 4 + f] = s;
+  }
+  return r;
+}
+function aplicar(m, p) { // m · (x, y, z, w); p de 4 componentes; devuelve 4
+  var r = [0, 0, 0, 0];
+  for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+  return r;
+}
+function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }
+function escala(sx, sy, sz) { var m = identidad(); m[0] = sx; m[5] = sy; m[10] = sz; return m; }
+function rotacionX(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+function inversa(m) { // Gauss-Jordan; null si es singular
+  var a = [], i, j, k;
+  for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+  for (i = 0; i < 4; i++) {
+    var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+    if (Math.abs(a[p][i]) < 1e-12) return null;
+    var t = a[i]; a[i] = a[p]; a[p] = t;
+    var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+    for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+  }
+  var r = new Float32Array(16);
+  for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+  return r;
+}
+function matrizNormal(m) { return transpuesta(inversa(m)); } // para transformar normales (capítulo 2)
+
+// Cámara (capítulo 3)
+function lookAt(ojo, objetivo, arriba) {
+  var z = normalizar(restar(ojo, objetivo)); // la cámara mira hacia -z
+  var x = normalizar(cruz(arriba, z));
+  var y = cruz(z, x);
+  var m = identidad();
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+  m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+  m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+  return m;
+}
+function perspectiva(fovy, aspecto, cerca, lejos) { // fovy en radianes; z de NDC en [-1, 1] (WebGL)
+  var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = f / aspecto; m[5] = f;
+  m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+  m[14] = 2 * lejos * cerca / (cerca - lejos);
+  return m;
+}
+function ortografica(izq, der, abajo, arriba, cerca, lejos) {
+  var m = identidad();
+  m[0] = 2 / (der - izq); m[5] = 2 / (arriba - abajo); m[10] = -2 / (lejos - cerca);
+  m[12] = -(der + izq) / (der - izq); m[13] = -(arriba + abajo) / (arriba - abajo); m[14] = -(lejos + cerca) / (lejos - cerca);
+  return m;
+}
+// De recorte a píxeles: división por w y viewport. Devuelve [x_px, y_px, z_ndc, w].
+function aPantalla(clip, ancho, alto) {
+  var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+  return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+}
+
+// Color (capítulo 5): sRGB <-> lineal, por canal en [0, 1]
+function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+/* ===== El trazador de rayos del curso (capítulo 10): usa los vectores de mat.js ===== */
+var EPS = 1e-4;
+var PISO_A = [srgbALineal(0.80), srgbALineal(0.80), srgbALineal(0.82)], PISO_B = [srgbALineal(0.32), srgbALineal(0.34), srgbALineal(0.40)];
+var ESCENA = {
+  luz: [5, 8, 6], ambiente: 0.1,
+  esferas: [
+    { nombre: "roja", c: [-2.2, 1, 0], r: 1, tipo: "difuso", kd: [0.70, 0.08, 0.06], ks: 0.4, brillo: 128 },
+    { nombre: "espejo", c: [0, 1, -1.5], r: 1, tipo: "espejo", kd: [0.02, 0.02, 0.02], ks: 0.8, brillo: 128, refl: 0.9 },
+    { nombre: "vidrio", c: [2.2, 1, 0], r: 1, tipo: "vidrio", n: 1.5, ks: 0.8, brillo: 128 }
+  ],
+  piso: { refl: 0.2, ks: 0.1, brillo: 32 }
+};
+/* contadores de rayos y rayos por píxel (los llena trazar) */
+var CUENTA = { primarios: 0, sombra: 0, reflexion: 0, refraccion: 0 };
+var RAYOS_PIXEL = 0;
+
+function cielo(d) { var t = 0.5 * (d[1] + 1); return [(1 - t) + 0.3 * t, (1 - t) + 0.5 * t, (1 - t) + 1.0 * t]; }
+
+/* Rayo con esfera: devuelve [t1, t2] (con t1 <= t2) o null. d unitaria. */
+function intersecarEsfera(rayo, esfera) {
+  var oc = restar(rayo.o, esfera.c), h = punto(oc, rayo.d), c = punto(oc, oc) - esfera.r * esfera.r;
+  var disc = h * h - c;
+  if (disc < 0) return null;
+  var s = Math.sqrt(disc);
+  return [-h - s, -h + s];
+}
+/* Rayo con el plano y = 0: t o Infinity */
+function intersecarPlano(rayo) {
+  if (Math.abs(rayo.d[1]) < 1e-9) return Infinity;
+  var t = -rayo.o[1] / rayo.d[1];
+  return t > EPS ? t : Infinity;
+}
+/* Möller-Trumbore: devuelve {t, u, v} o null. Sin descartar caras (la tetera se ve por dentro). */
+function intersecarTriangulo(rayo, a, b, c) {
+  var e1 = restar(b, a), e2 = restar(c, a), p = cruz(rayo.d, e2), det = punto(e1, p);
+  if (Math.abs(det) < 1e-12) return null;
+  var inv = 1 / det, s = restar(rayo.o, a), u = punto(s, p) * inv;
+  if (u < 0 || u > 1) return null;
+  var q = cruz(s, e1), v = punto(rayo.d, q) * inv;
+  if (v < 0 || u + v > 1) return null;
+  var t = punto(e2, q) * inv;
+  return t > EPS ? { t: t, u: u, v: v } : null;
+}
+/* Ley de Snell en forma vectorial: d unitario que llega, n unitaria opuesta a d, eta = n1 / n2. null si hay reflexión interna total. */
+function refractar(d, n, eta) {
+  var ci = -punto(d, n), k = 1 - eta * eta * (1 - ci * ci);
+  if (k < 0) return null;
+  return sumar(escalar(d, eta), escalar(n, eta * ci - Math.sqrt(k)));
+}
+/* Fresnel con la aproximación de Schlick; cosi = cos del ángulo con la normal en el lado del rayo incidente */
+function schlick(cosi, n1, n2) {
+  var r0 = Math.pow((n1 - n2) / (n1 + n2), 2);
+  return r0 + (1 - r0) * Math.pow(1 - cosi, 5);
+}
+/* El objeto más cercano. ignorarVidrio: los rayos de sombra atraviesan el vidrio (simplificación). */
+function masCercano(rayo, ignorarVidrio) {
+  var mejor = null, tm = Infinity, i;
+  for (i = 0; i < ESCENA.esferas.length; i++) {
+    var e = ESCENA.esferas[i];
+    if (ignorarVidrio && e.tipo === "vidrio") continue;
+    var r = intersecarEsfera(rayo, e);
+    if (!r) continue;
+    var t = r[0] > EPS ? r[0] : (r[1] > EPS ? r[1] : Infinity);
+    if (t < tm) { tm = t; mejor = e; }
+  }
+  var tp = intersecarPlano(rayo);
+  if (tp < tm) return { t: tp, obj: null };
+  return mejor ? { t: tm, obj: mejor } : null;
+}
+function luzLocal(p, n, v, kd, ks, brillo, opciones) {
+  var L = restar(ESCENA.luz, p), dist = largo(L); L = escalar(L, 1 / dist);
+  var color = escalar(kd, ESCENA.ambiente);
+  var nl = punto(n, L);
+  if (nl <= 0) return color;
+  if (opciones.sombras) {
+    CUENTA.sombra++; RAYOS_PIXEL++;
+    var h = masCercano({ o: sumar(p, escalar(n, 1e-3)), d: L }, true);
+    if (h && h.t < dist) return color;
+  }
+  var H = normalizar(sumar(L, v)), esp = ks * Math.pow(Math.max(punto(n, H), 0), brillo);
+  return [color[0] + kd[0] * nl + esp, color[1] + kd[1] * nl + esp, color[2] + kd[2] * nl + esp];
+}
+/* El trazado recursivo de Whitted (1980): profundidad = cuántos rebotes más se permiten */
+function trazar(rayo, escena, profundidad, opciones) {
+  var h = masCercano(rayo, false);
+  if (!h) return cielo(rayo.d);
+  var p = sumar(rayo.o, escalar(rayo.d, h.t)), o = h.obj, v = escalar(rayo.d, -1), n, kd, color;
+  if (!o) { /* el piso */
+    n = [0, 1, 0];
+    kd = ((Math.floor(p[0]) + Math.floor(p[2])) & 1) ? PISO_B : PISO_A;
+    color = luzLocal(p, n, v, kd, ESCENA.piso.ks, ESCENA.piso.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rr = trazar({ o: sumar(p, [0, 1e-3, 0]), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones), k = ESCENA.piso.refl;
+      color = [color[0] * (1 - k) + rr[0] * k, color[1] * (1 - k) + rr[1] * k, color[2] * (1 - k) + rr[2] * k];
+    }
+    return color;
+  }
+  n = normalizar(restar(p, o.c));
+  if (o.tipo === "difuso") return luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+  if (o.tipo === "espejo") {
+    color = luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rm = trazar({ o: sumar(p, escalar(n, 1e-3)), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones);
+      color = [color[0] * (1 - o.refl) + rm[0] * o.refl, color[1] * (1 - o.refl) + rm[1] * o.refl, color[2] * (1 - o.refl) + rm[2] * o.refl];
+    }
+    return color;
+  }
+  /* vidrio: Fresnel reparte la luz entre el rayo reflejado y el refractado */
+  var dentro = punto(rayo.d, n) > 0, n1 = 1, n2 = o.n, nn = n;
+  if (dentro) { nn = escalar(n, -1); n1 = o.n; n2 = 1; }
+  var eta = n1 / n2, dt = refractar(rayo.d, nn, eta), cosi = -punto(rayo.d, nn), F;
+  if (!dt) F = 1;
+  else if (opciones.fresnel) F = schlick(n1 > n2 ? -punto(dt, nn) : cosi, n1, n2);
+  else F = 0.04;
+  var loc = [0, 0, 0];
+  if (!dentro) { var L = normalizar(restar(ESCENA.luz, p)), H = normalizar(sumar(L, v)), sh = 0; if (punto(nn, L) > 0) sh = o.ks * Math.pow(Math.max(punto(nn, H), 0), o.brillo); loc = [sh, sh, sh]; }
+  if (profundidad <= 0) return loc;
+  var res = loc;
+  if (opciones.reflejos) {
+    CUENTA.reflexion++; RAYOS_PIXEL++;
+    var rf = trazar({ o: sumar(p, escalar(nn, 1e-3)), d: reflejar(rayo.d, nn) }, escena, profundidad - 1, opciones);
+    res = [res[0] + F * rf[0], res[1] + F * rf[1], res[2] + F * rf[2]];
+  }
+  if (dt && opciones.refraccion) {
+    CUENTA.refraccion++; RAYOS_PIXEL++;
+    var rt = trazar({ o: sumar(p, escalar(nn, -1e-3)), d: dt }, escena, profundidad - 1, opciones);
+    res = [res[0] + (1 - F) * rt[0] * 0.97, res[1] + (1 - F) * rt[1] * 0.98, res[2] + (1 - F) * rt[2]];
+  }
+  return res;
+}
+
+/* La cámara: un rayo por píxel. Devuelve una función (i, j) -> rayo, con el centro del píxel en (i + 0,5; j + 0,5). */
+function crearCamara(ojo, objetivo, fovy, ancho, alto) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2), asp = ancho / alto;
+  return function (i, j) {
+    var sx = ((i + 0.5) / ancho * 2 - 1) * asp * th, sy = (1 - (j + 0.5) / alto * 2) * th;
+    return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx), escalar(y, sy)), escalar(z, -1))) };
+  };
+}
+/* Un rayo por el punto (sx, sy) de NDC, para el centro exacto de la imagen */
+function rayoNDC(ojo, objetivo, fovy, asp, sx, sy) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2);
+  return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx * asp * th), escalar(y, sy * th)), escalar(z, -1))) };
+}
+function aByte(c) { return Math.round(linealASrgb(c) * 255); }
+
+  const AN=240,AL=180,OJO=[2.2,1.15,4.4],OBJ=[2.2,1.0,0],camara=crearCamara(OJO,OBJ,rad(42),AN,AL);
+  const ctx=$('c').getContext('2d'),vidrio=ESCENA.esferas[2];
+  let token=0;
+  function trazarVidrio(){
+    const mi=++token,n=+$('n').value,fres=$('fres').checked;vidrio.n=n;
+    const img=ctx.createImageData(AN,AL);let y=0;
+    const op={sombras:true,reflejos:true,refraccion:true,fresnel:fres};
+    function paso(){
+      if(mi!==token)return;
+      const lim=performance.now()+15;
+      while(y<AL&&performance.now()<lim){
+        for(let x=0;x<AN;x++){const c=trazar(camara(x,y),ESCENA,5,op),o=(y*AN+x)*4;img.data[o]=aByte(c[0]);img.data[o+1]=aByte(c[1]);img.data[o+2]=aByte(c[2]);img.data[o+3]=255;}
+        y++;
+      }
+      ctx.putImageData(img,0,0,0,0,AN,y);
+      if(y<AL)requestAnimationFrame(paso);
+    }
+    requestAnimationFrame(paso);
+  }
+  function diagrama(){
+    const n=+$('n').value,a=+$('a').value,dir=+$('dir').value;
+    const n1=dir===0?1:n,n2=dir===0?n:1,th1=rad(a),s=n1/n2*Math.sin(th1),tir=s>1,th2=tir?null:Math.asin(s);
+    const cr=n1>n2?Math.asin(n2/n1):null;
+    const R=tir?1:schlick(n1>n2?Math.cos(th2):Math.cos(th1),n1,n2);
+    const ox=150,oy=118,L=96,P=(ang,sg,lon)=>[ox+sg*Math.sin(ang)*lon,oy+(sg===0?0:0)];
+    const seg=(x,y,cls,w,d)=>'<line x1="'+ox+'" y1="'+oy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" class="'+cls+'" style="stroke-width:'+w+(d?';stroke-dasharray:'+d:'')+'"/>';
+    let h='';
+    h+='<rect x="0" y="0" width="300" height="'+oy+'" style="fill:var(--c-red-s)"/><rect x="0" y="'+oy+'" width="300" height="'+(240-oy)+'" style="fill:var(--c-enl-s)"/>';
+    h+='<line x1="0" y1="'+oy+'" x2="300" y2="'+oy+'" style="stroke:var(--ink);stroke-width:1.5"/>';
+    h+='<line x1="'+ox+'" y1="12" x2="'+ox+'" y2="228" style="stroke:var(--muted);stroke-dasharray:4 4"/>';
+    /* incidente: llega desde arriba a la izquierda */
+    const ix=ox-L*Math.sin(th1),iy=oy-L*Math.cos(th1);
+    h+='<line x1="'+ix.toFixed(1)+'" y1="'+iy.toFixed(1)+'" x2="'+ox+'" y2="'+oy+'" style="stroke:var(--accent);stroke-width:3"/>';
+    const rx=ox+L*Math.sin(th1),ry=oy-L*Math.cos(th1);
+    h+='<line x1="'+ox+'" y1="'+oy+'" x2="'+rx.toFixed(1)+'" y2="'+ry.toFixed(1)+'" style="stroke:var(--c-apl);stroke-width:'+(1+4*R).toFixed(1)+'"/>';
+    if(!tir){const tx=ox+L*Math.sin(th2),ty=oy+L*Math.cos(th2);h+='<line x1="'+ox+'" y1="'+oy+'" x2="'+tx.toFixed(1)+'" y2="'+ty.toFixed(1)+'" style="stroke:var(--c-enl);stroke-width:'+(1+4*(1-R)).toFixed(1)+'"/>';}
+    h+='<text x="8" y="16">arriba: '+(dir===0?'aire, n = 1':'material, n = '+nf(n,2))+'</text><text x="8" y="232">abajo: '+(dir===0?'material, n = '+nf(n,2):'aire, n = 1')+'</text>';
+    h+='<text x="'+(ox+6)+'" y="26" class="m">normal</text>';
+    h+='<text x="'+(ix-2).toFixed(0)+'" y="'+(iy-6).toFixed(0)+'" text-anchor="middle">incidente '+nf(a,0)+'°</text>';
+    h+='<text x="'+Math.min(rx+2,268).toFixed(0)+'" y="'+(ry-6).toFixed(0)+'" text-anchor="middle">reflejado</text>';
+    h+=tir?'<text x="'+(ox)+'" y="'+(oy+40)+'" text-anchor="middle" style="font-weight:700">reflexión interna total</text>':'<text x="'+(ox+Math.sin(th2)*L+4).toFixed(0)+'" y="'+(oy+Math.cos(th2)*L+14).toFixed(0)+'" text-anchor="middle">refractado '+nf(th2*180/Math.PI,2)+'°</text>';
+    $('svg').innerHTML=h;
+    const nombre=dir===0?'del aire al material':'del material al aire';
+    $('t').innerHTML='<tr><th>Cantidad</th><th>Valor</th></tr>'+
+      '<tr><td>Ángulo incidente / refractado</td><td>'+nf(a,2)+'° / '+(tir?'no hay (reflexión interna total)':nf(th2*180/Math.PI,2)+'°')+'</td></tr>'+
+      '<tr><td>Ángulo crítico ('+nombre+')</td><td>'+(cr?nf(cr*180/Math.PI,2)+'°':'no existe en esta dirección')+'</td></tr>'+
+      '<tr><td>R0 de Schlick, ((n1 − n2)/(n1 + n2))²</td><td>'+nf(Math.pow((n1-n2)/(n1+n2),2),4)+'</td></tr>'+
+      '<tr><td>Fracción reflejada R / transmitida 1 − R</td><td>'+nf(R,4)+' / '+nf(1-R,4)+'</td></tr>';
+    $('out').innerHTML='<span>'+(tir?'A '+nf(a,0)+'° el rayo no puede salir de un material con n = '+nf(n,2)+': pasa del ángulo crítico de '+nf(cr*180/Math.PI,2)+'° y se refleja entero.':'Ley de Snell, '+nf(n1,2)+' · sen '+nf(a,0)+'° = '+nf(n2,2)+' · sen θ2, da θ2 = '+nf(th2*180/Math.PI,2)+'°, '+(th2<th1?'más cerca de la normal':'más lejos de la normal')+'. Schlick reparte la luz: '+nf(100*R,1)+' % reflejada y '+nf(100*(1-R),1)+' % refractada.')+' La esfera trazada usa n = '+nf(n,2)+' y la misma regla en cada impacto'+(+$('fres').checked?'':', pero con el 4 % fijo en vez de Fresnel')+'.</span>';
+  }
+  function todo(){$('n-o').textContent=nf(+$('n').value,2);$('a-o').textContent=$('a').value+'°';diagrama();}
+  $('n').addEventListener('input',()=>{$('n-o').textContent=nf(+$('n').value,2);diagrama();});
+  $('n').addEventListener('change',()=>{trazarVidrio();});
+  $('a').addEventListener('input',()=>{$('a-o').textContent=$('a').value+'°';diagrama();});
+  $('dir').addEventListener('change',diagrama);
+  $('fres').addEventListener('change',()=>{diagrama();trazarVidrio();});
+  $('mat').addEventListener('change',()=>{$('n').value=$('mat').value;todo();trazarVidrio();});
+  todo();trazarVidrio();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="10-lab-3"]');
+  const $=id=>raiz.querySelector('#cg10c-'+id);
+  const nf=(n,d)=>{const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'\u2212':'')+s.join(',');};
+// Vectores y matrices del renderizador del curso «Computación gráfica».
+// Convenciones (las mismas de WebGL y de todos los capítulos):
+// - Sistema de mano derecha, y hacia arriba; la cámara mira hacia -z en el espacio de vista.
+// - Vectores columna: p' = M · p. Una cadena se lee de derecha a izquierda: P · V · M · p.
+// - Las mat4 se guardan como Float32Array(16) por COLUMNAS (como las pide WebGL): m[col * 4 + fila].
+// - Coordenadas normalizadas (NDC): x, y, z en [-1, 1] (WebGL). WebGPU usa z en [0, 1] (capítulo 9).
+// - Pantalla: origen arriba a la izquierda, y hacia abajo; el centro del píxel (i, j) es (i + 0,5; j + 0,5).
+// Copia lo que necesites dentro de la IIFE del laboratorio; no cambies los nombres.
+
+function v3(x, y, z) { return [x, y, z]; }
+function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+
+function rad(grados) { return grados * Math.PI / 180; }
+
+function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) { // a · b
+  var r = new Float32Array(16);
+  for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+    var s = 0;
+    for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+    r[c * 4 + f] = s;
+  }
+  return r;
+}
+function aplicar(m, p) { // m · (x, y, z, w); p de 4 componentes; devuelve 4
+  var r = [0, 0, 0, 0];
+  for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+  return r;
+}
+function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }
+function escala(sx, sy, sz) { var m = identidad(); m[0] = sx; m[5] = sy; m[10] = sz; return m; }
+function rotacionX(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+function inversa(m) { // Gauss-Jordan; null si es singular
+  var a = [], i, j, k;
+  for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+  for (i = 0; i < 4; i++) {
+    var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+    if (Math.abs(a[p][i]) < 1e-12) return null;
+    var t = a[i]; a[i] = a[p]; a[p] = t;
+    var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+    for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+  }
+  var r = new Float32Array(16);
+  for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+  return r;
+}
+function matrizNormal(m) { return transpuesta(inversa(m)); } // para transformar normales (capítulo 2)
+
+// Cámara (capítulo 3)
+function lookAt(ojo, objetivo, arriba) {
+  var z = normalizar(restar(ojo, objetivo)); // la cámara mira hacia -z
+  var x = normalizar(cruz(arriba, z));
+  var y = cruz(z, x);
+  var m = identidad();
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+  m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+  m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+  return m;
+}
+function perspectiva(fovy, aspecto, cerca, lejos) { // fovy en radianes; z de NDC en [-1, 1] (WebGL)
+  var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = f / aspecto; m[5] = f;
+  m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+  m[14] = 2 * lejos * cerca / (cerca - lejos);
+  return m;
+}
+function ortografica(izq, der, abajo, arriba, cerca, lejos) {
+  var m = identidad();
+  m[0] = 2 / (der - izq); m[5] = 2 / (arriba - abajo); m[10] = -2 / (lejos - cerca);
+  m[12] = -(der + izq) / (der - izq); m[13] = -(arriba + abajo) / (arriba - abajo); m[14] = -(lejos + cerca) / (lejos - cerca);
+  return m;
+}
+// De recorte a píxeles: división por w y viewport. Devuelve [x_px, y_px, z_ndc, w].
+function aPantalla(clip, ancho, alto) {
+  var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+  return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+}
+
+// Color (capítulo 5): sRGB <-> lineal, por canal en [0, 1]
+function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+// La tetera de Utah (Martin Newell, 1975): 32 parches de Bézier bicúbicos sobre 290 puntos de control.
+// Datos de dominio público, tomados de TeapotGeometry.js de three.js (licencia MIT), que deja 290 puntos únicos
+// de los 306 originales. Coordenadas de Newell: z hacia arriba; teselarTetera las pasa a y hacia arriba.
+// Copia este archivo tal cual dentro de la IIFE de un laboratorio que necesite la tetera.
+var TETERA_VERTICES = [1.4,0,2.4,1.4,-0.784,2.4,0.784,-1.4,2.4,0,-1.4,2.4,1.3375,0,2.53125,1.3375,-0.749,2.53125,0.749,-1.3375,2.53125,0,-1.3375,2.53125,1.4375,0,2.53125,1.4375,-0.805,2.53125,0.805,-1.4375,2.53125,0,-1.4375,2.53125,1.5,0,2.4,1.5,-0.84,2.4,0.84,-1.5,2.4,0,-1.5,2.4,-0.784,-1.4,2.4,-1.4,-0.784,2.4,-1.4,0,2.4,-0.749,-1.3375,2.53125,-1.3375,-0.749,2.53125,-1.3375,0,2.53125,-0.805,-1.4375,2.53125,-1.4375,-0.805,2.53125,-1.4375,0,2.53125,-0.84,-1.5,2.4,-1.5,-0.84,2.4,-1.5,0,2.4,-1.4,0.784,2.4,-0.784,1.4,2.4,0,1.4,2.4,-1.3375,0.749,2.53125,-0.749,1.3375,2.53125,0,1.3375,2.53125,-1.4375,0.805,2.53125,-0.805,1.4375,2.53125,0,1.4375,2.53125,-1.5,0.84,2.4,-0.84,1.5,2.4,0,1.5,2.4,0.784,1.4,2.4,1.4,0.784,2.4,0.749,1.3375,2.53125,1.3375,0.749,2.53125,0.805,1.4375,2.53125,1.4375,0.805,2.53125,0.84,1.5,2.4,1.5,0.84,2.4,1.75,0,1.875,1.75,-0.98,1.875,0.98,-1.75,1.875,0,-1.75,1.875,2,0,1.35,2,-1.12,1.35,1.12,-2,1.35,0,-2,1.35,2,0,0.9,2,-1.12,0.9,1.12,-2,0.9,0,-2,0.9,-0.98,-1.75,1.875,-1.75,-0.98,1.875,-1.75,0,1.875,-1.12,-2,1.35,-2,-1.12,1.35,-2,0,1.35,-1.12,-2,0.9,-2,-1.12,0.9,-2,0,0.9,-1.75,0.98,1.875,-0.98,1.75,1.875,0,1.75,1.875,-2,1.12,1.35,-1.12,2,1.35,0,2,1.35,-2,1.12,0.9,-1.12,2,0.9,0,2,0.9,0.98,1.75,1.875,1.75,0.98,1.875,1.12,2,1.35,2,1.12,1.35,1.12,2,0.9,2,1.12,0.9,2,0,0.45,2,-1.12,0.45,1.12,-2,0.45,0,-2,0.45,1.5,0,0.225,1.5,-0.84,0.225,0.84,-1.5,0.225,0,-1.5,0.225,1.5,0,0.15,1.5,-0.84,0.15,0.84,-1.5,0.15,0,-1.5,0.15,-1.12,-2,0.45,-2,-1.12,0.45,-2,0,0.45,-0.84,-1.5,0.225,-1.5,-0.84,0.225,-1.5,0,0.225,-0.84,-1.5,0.15,-1.5,-0.84,0.15,-1.5,0,0.15,-2,1.12,0.45,-1.12,2,0.45,0,2,0.45,-1.5,0.84,0.225,-0.84,1.5,0.225,0,1.5,0.225,-1.5,0.84,0.15,-0.84,1.5,0.15,0,1.5,0.15,1.12,2,0.45,2,1.12,0.45,0.84,1.5,0.225,1.5,0.84,0.225,0.84,1.5,0.15,1.5,0.84,0.15,-1.6,0,2.025,-1.6,-0.3,2.025,-1.5,-0.3,2.25,-1.5,0,2.25,-2.3,0,2.025,-2.3,-0.3,2.025,-2.5,-0.3,2.25,-2.5,0,2.25,-2.7,0,2.025,-2.7,-0.3,2.025,-3,-0.3,2.25,-3,0,2.25,-2.7,0,1.8,-2.7,-0.3,1.8,-3,-0.3,1.8,-3,0,1.8,-1.5,0.3,2.25,-1.6,0.3,2.025,-2.5,0.3,2.25,-2.3,0.3,2.025,-3,0.3,2.25,-2.7,0.3,2.025,-3,0.3,1.8,-2.7,0.3,1.8,-2.7,0,1.575,-2.7,-0.3,1.575,-3,-0.3,1.35,-3,0,1.35,-2.5,0,1.125,-2.5,-0.3,1.125,-2.65,-0.3,0.9375,-2.65,0,0.9375,-2,-0.3,0.9,-1.9,-0.3,0.6,-1.9,0,0.6,-3,0.3,1.35,-2.7,0.3,1.575,-2.65,0.3,0.9375,-2.5,0.3,1.125,-1.9,0.3,0.6,-2,0.3,0.9,1.7,0,1.425,1.7,-0.66,1.425,1.7,-0.66,0.6,1.7,0,0.6,2.6,0,1.425,2.6,-0.66,1.425,3.1,-0.66,0.825,3.1,0,0.825,2.3,0,2.1,2.3,-0.25,2.1,2.4,-0.25,2.025,2.4,0,2.025,2.7,0,2.4,2.7,-0.25,2.4,3.3,-0.25,2.4,3.3,0,2.4,1.7,0.66,0.6,1.7,0.66,1.425,3.1,0.66,0.825,2.6,0.66,1.425,2.4,0.25,2.025,2.3,0.25,2.1,3.3,0.25,2.4,2.7,0.25,2.4,2.8,0,2.475,2.8,-0.25,2.475,3.525,-0.25,2.49375,3.525,0,2.49375,2.9,0,2.475,2.9,-0.15,2.475,3.45,-0.15,2.5125,3.45,0,2.5125,2.8,0,2.4,2.8,-0.15,2.4,3.2,-0.15,2.4,3.2,0,2.4,3.525,0.25,2.49375,2.8,0.25,2.475,3.45,0.15,2.5125,2.9,0.15,2.475,3.2,0.15,2.4,2.8,0.15,2.4,0,0,3.15,0.8,0,3.15,0.8,-0.45,3.15,0.45,-0.8,3.15,0,-0.8,3.15,0,0,2.85,0.2,0,2.7,0.2,-0.112,2.7,0.112,-0.2,2.7,0,-0.2,2.7,-0.45,-0.8,3.15,-0.8,-0.45,3.15,-0.8,0,3.15,-0.112,-0.2,2.7,-0.2,-0.112,2.7,-0.2,0,2.7,-0.8,0.45,3.15,-0.45,0.8,3.15,0,0.8,3.15,-0.2,0.112,2.7,-0.112,0.2,2.7,0,0.2,2.7,0.45,0.8,3.15,0.8,0.45,3.15,0.112,0.2,2.7,0.2,0.112,2.7,0.4,0,2.55,0.4,-0.224,2.55,0.224,-0.4,2.55,0,-0.4,2.55,1.3,0,2.55,1.3,-0.728,2.55,0.728,-1.3,2.55,0,-1.3,2.55,1.3,0,2.4,1.3,-0.728,2.4,0.728,-1.3,2.4,0,-1.3,2.4,-0.224,-0.4,2.55,-0.4,-0.224,2.55,-0.4,0,2.55,-0.728,-1.3,2.55,-1.3,-0.728,2.55,-1.3,0,2.55,-0.728,-1.3,2.4,-1.3,-0.728,2.4,-1.3,0,2.4,-0.4,0.224,2.55,-0.224,0.4,2.55,0,0.4,2.55,-1.3,0.728,2.55,-0.728,1.3,2.55,0,1.3,2.55,-1.3,0.728,2.4,-0.728,1.3,2.4,0,1.3,2.4,0.224,0.4,2.55,0.4,0.224,2.55,0.728,1.3,2.55,1.3,0.728,2.55,0.728,1.3,2.4,1.3,0.728,2.4,0,0,0,1.425,0,0,1.425,0.798,0,0.798,1.425,0,0,1.425,0,1.5,0,0.075,1.5,0.84,0.075,0.84,1.5,0.075,0,1.5,0.075,-0.798,1.425,0,-1.425,0.798,0,-1.425,0,0,-0.84,1.5,0.075,-1.5,0.84,0.075,-1.5,0,0.075,-1.425,-0.798,0,-0.798,-1.425,0,0,-1.425,0,-1.5,-0.84,0.075,-0.84,-1.5,0.075,0,-1.5,0.075,0.798,-1.425,0,1.425,-0.798,0,0.84,-1.5,0.075,1.5,-0.84,0.075];
+var TETERA_PARCHES = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,3,16,17,18,7,19,20,21,11,22,23,24,15,25,26,27,18,28,29,30,21,31,32,33,24,34,35,36,27,37,38,39,30,40,41,0,33,42,43,4,36,44,45,8,39,46,47,12,12,13,14,15,48,49,50,51,52,53,54,55,56,57,58,59,15,25,26,27,51,60,61,62,55,63,64,65,59,66,67,68,27,37,38,39,62,69,70,71,65,72,73,74,68,75,76,77,39,46,47,12,71,78,79,48,74,80,81,52,77,82,83,56,56,57,58,59,84,85,86,87,88,89,90,91,92,93,94,95,59,66,67,68,87,96,97,98,91,99,100,101,95,102,103,104,68,75,76,77,98,105,106,107,101,108,109,110,104,111,112,113,77,82,83,56,107,114,115,84,110,116,117,88,113,118,119,92,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,123,136,137,120,127,138,139,124,131,140,141,128,135,142,143,132,132,133,134,135,144,145,146,147,148,149,150,151,68,152,153,154,135,142,143,132,147,155,156,144,151,157,158,148,154,159,160,68,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,164,177,178,161,168,179,180,165,172,181,182,169,176,183,184,173,173,174,175,176,185,186,187,188,189,190,191,192,193,194,195,196,176,183,184,173,188,197,198,185,192,199,200,189,196,201,202,193,203,203,203,203,204,205,206,207,208,208,208,208,209,210,211,212,203,203,203,203,207,213,214,215,208,208,208,208,212,216,217,218,203,203,203,203,215,219,220,221,208,208,208,208,218,222,223,224,203,203,203,203,221,225,226,204,208,208,208,208,224,227,228,209,209,210,211,212,229,230,231,232,233,234,235,236,237,238,239,240,212,216,217,218,232,241,242,243,236,244,245,246,240,247,248,249,218,222,223,224,243,250,251,252,246,253,254,255,249,256,257,258,224,227,228,209,252,259,260,229,255,261,262,233,258,263,264,237,265,265,265,265,266,267,268,269,270,271,272,273,92,119,118,113,265,265,265,265,269,274,275,276,273,277,278,279,113,112,111,104,265,265,265,265,276,280,281,282,279,283,284,285,104,103,102,95,265,265,265,265,282,286,287,266,285,288,289,270,95,94,93,92];
+
+// Teselado: n segmentos por lado de cada parche (n = 6 por omisión en el curso).
+// Devuelve {posiciones: Float32Array (x,y,z), normales: Float32Array, indices: Uint32Array} con y hacia arriba
+// (x, y, z)_mundo = (x, z, -y)_Newell. Quita los triángulos degenerados de las cúspides (tapa y fondo).
+function teselarTetera(n) {
+  n = n || 6;
+  var B = function (t) { var s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
+  var dB = function (t) { var s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
+  var pos = [], nor = [], idx = [];
+  for (var p = 0; p < 32; p++) {
+    var base = pos.length / 3;
+    var P = [];
+    for (var k = 0; k < 16; k++) {
+      var i3 = TETERA_PARCHES[p * 16 + k] * 3;
+      P.push([TETERA_VERTICES[i3], TETERA_VERTICES[i3 + 2], -TETERA_VERTICES[i3 + 1]]);
+    }
+    for (var a = 0; a <= n; a++) {
+      var u = a / n, bu = B(u), dbu = dB(u);
+      for (var b = 0; b <= n; b++) {
+        var w = b / n, bw = B(w), dbw = dB(w);
+        var q = [0, 0, 0], du = [0, 0, 0], dw = [0, 0, 0];
+        for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+          var cp = P[r * 4 + c];
+          for (var e = 0; e < 3; e++) {
+            q[e] += bu[r] * bw[c] * cp[e];
+            du[e] += dbu[r] * bw[c] * cp[e];
+            dw[e] += bu[r] * dbw[c] * cp[e];
+          }
+        }
+        // normal hacia afuera = dw × du (con el orden de los parches de Newell, du × dw apunta hacia adentro)
+        var nx = dw[1] * du[2] - dw[2] * du[1], ny = dw[2] * du[0] - dw[0] * du[2], nz = dw[0] * du[1] - dw[1] * du[0];
+        var L = Math.hypot(nx, ny, nz);
+        if (L < 1e-9) { // cúspide (centro de la tapa o del fondo): la normal apunta hacia arriba o hacia abajo
+          nx = 0; nz = 0; ny = q[1] > 1.5 ? 1 : -1; L = 1;
+        }
+        pos.push(q[0], q[1], q[2]);
+        nor.push(nx / L, ny / L, nz / L);
+      }
+    }
+    for (var a2 = 0; a2 < n; a2++) for (var b2 = 0; b2 < n; b2++) {
+      var i0 = base + a2 * (n + 1) + b2, i1 = i0 + 1, i2 = i0 + n + 1, i3b = i2 + 1;
+      var tris = [[i0, i1, i2], [i1, i3b, i2]]; // antihorario visto desde afuera (cara frontal de WebGL)
+      for (var t = 0; t < 2; t++) {
+        var T = tris[t];
+        var x0 = pos.slice(T[0] * 3, T[0] * 3 + 3), x1 = pos.slice(T[1] * 3, T[1] * 3 + 3), x2 = pos.slice(T[2] * 3, T[2] * 3 + 3);
+        var ux = x1[0] - x0[0], uy = x1[1] - x0[1], uz = x1[2] - x0[2], vx = x2[0] - x0[0], vy = x2[1] - x0[1], vz = x2[2] - x0[2];
+        var area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        if (area > 1e-12) idx.push(T[0], T[1], T[2]);
+      }
+    }
+  }
+  return { posiciones: new Float32Array(pos), normales: new Float32Array(nor), indices: new Uint32Array(idx) };
+}
+/* ===== El trazador de rayos del curso (capítulo 10): usa los vectores de mat.js ===== */
+var EPS = 1e-4;
+var PISO_A = [srgbALineal(0.80), srgbALineal(0.80), srgbALineal(0.82)], PISO_B = [srgbALineal(0.32), srgbALineal(0.34), srgbALineal(0.40)];
+var ESCENA = {
+  luz: [5, 8, 6], ambiente: 0.1,
+  esferas: [
+    { nombre: "roja", c: [-2.2, 1, 0], r: 1, tipo: "difuso", kd: [0.70, 0.08, 0.06], ks: 0.4, brillo: 128 },
+    { nombre: "espejo", c: [0, 1, -1.5], r: 1, tipo: "espejo", kd: [0.02, 0.02, 0.02], ks: 0.8, brillo: 128, refl: 0.9 },
+    { nombre: "vidrio", c: [2.2, 1, 0], r: 1, tipo: "vidrio", n: 1.5, ks: 0.8, brillo: 128 }
+  ],
+  piso: { refl: 0.2, ks: 0.1, brillo: 32 }
+};
+/* contadores de rayos y rayos por píxel (los llena trazar) */
+var CUENTA = { primarios: 0, sombra: 0, reflexion: 0, refraccion: 0 };
+var RAYOS_PIXEL = 0;
+
+function cielo(d) { var t = 0.5 * (d[1] + 1); return [(1 - t) + 0.3 * t, (1 - t) + 0.5 * t, (1 - t) + 1.0 * t]; }
+
+/* Rayo con esfera: devuelve [t1, t2] (con t1 <= t2) o null. d unitaria. */
+function intersecarEsfera(rayo, esfera) {
+  var oc = restar(rayo.o, esfera.c), h = punto(oc, rayo.d), c = punto(oc, oc) - esfera.r * esfera.r;
+  var disc = h * h - c;
+  if (disc < 0) return null;
+  var s = Math.sqrt(disc);
+  return [-h - s, -h + s];
+}
+/* Rayo con el plano y = 0: t o Infinity */
+function intersecarPlano(rayo) {
+  if (Math.abs(rayo.d[1]) < 1e-9) return Infinity;
+  var t = -rayo.o[1] / rayo.d[1];
+  return t > EPS ? t : Infinity;
+}
+/* Möller-Trumbore: devuelve {t, u, v} o null. Sin descartar caras (la tetera se ve por dentro). */
+function intersecarTriangulo(rayo, a, b, c) {
+  var e1 = restar(b, a), e2 = restar(c, a), p = cruz(rayo.d, e2), det = punto(e1, p);
+  if (Math.abs(det) < 1e-12) return null;
+  var inv = 1 / det, s = restar(rayo.o, a), u = punto(s, p) * inv;
+  if (u < 0 || u > 1) return null;
+  var q = cruz(s, e1), v = punto(rayo.d, q) * inv;
+  if (v < 0 || u + v > 1) return null;
+  var t = punto(e2, q) * inv;
+  return t > EPS ? { t: t, u: u, v: v } : null;
+}
+/* Ley de Snell en forma vectorial: d unitario que llega, n unitaria opuesta a d, eta = n1 / n2. null si hay reflexión interna total. */
+function refractar(d, n, eta) {
+  var ci = -punto(d, n), k = 1 - eta * eta * (1 - ci * ci);
+  if (k < 0) return null;
+  return sumar(escalar(d, eta), escalar(n, eta * ci - Math.sqrt(k)));
+}
+/* Fresnel con la aproximación de Schlick; cosi = cos del ángulo con la normal en el lado del rayo incidente */
+function schlick(cosi, n1, n2) {
+  var r0 = Math.pow((n1 - n2) / (n1 + n2), 2);
+  return r0 + (1 - r0) * Math.pow(1 - cosi, 5);
+}
+/* El objeto más cercano. ignorarVidrio: los rayos de sombra atraviesan el vidrio (simplificación). */
+function masCercano(rayo, ignorarVidrio) {
+  var mejor = null, tm = Infinity, i;
+  for (i = 0; i < ESCENA.esferas.length; i++) {
+    var e = ESCENA.esferas[i];
+    if (ignorarVidrio && e.tipo === "vidrio") continue;
+    var r = intersecarEsfera(rayo, e);
+    if (!r) continue;
+    var t = r[0] > EPS ? r[0] : (r[1] > EPS ? r[1] : Infinity);
+    if (t < tm) { tm = t; mejor = e; }
+  }
+  var tp = intersecarPlano(rayo);
+  if (tp < tm) return { t: tp, obj: null };
+  return mejor ? { t: tm, obj: mejor } : null;
+}
+function luzLocal(p, n, v, kd, ks, brillo, opciones) {
+  var L = restar(ESCENA.luz, p), dist = largo(L); L = escalar(L, 1 / dist);
+  var color = escalar(kd, ESCENA.ambiente);
+  var nl = punto(n, L);
+  if (nl <= 0) return color;
+  if (opciones.sombras) {
+    CUENTA.sombra++; RAYOS_PIXEL++;
+    var h = masCercano({ o: sumar(p, escalar(n, 1e-3)), d: L }, true);
+    if (h && h.t < dist) return color;
+  }
+  var H = normalizar(sumar(L, v)), esp = ks * Math.pow(Math.max(punto(n, H), 0), brillo);
+  return [color[0] + kd[0] * nl + esp, color[1] + kd[1] * nl + esp, color[2] + kd[2] * nl + esp];
+}
+/* El trazado recursivo de Whitted (1980): profundidad = cuántos rebotes más se permiten */
+function trazar(rayo, escena, profundidad, opciones) {
+  var h = masCercano(rayo, false);
+  if (!h) return cielo(rayo.d);
+  var p = sumar(rayo.o, escalar(rayo.d, h.t)), o = h.obj, v = escalar(rayo.d, -1), n, kd, color;
+  if (!o) { /* el piso */
+    n = [0, 1, 0];
+    kd = ((Math.floor(p[0]) + Math.floor(p[2])) & 1) ? PISO_B : PISO_A;
+    color = luzLocal(p, n, v, kd, ESCENA.piso.ks, ESCENA.piso.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rr = trazar({ o: sumar(p, [0, 1e-3, 0]), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones), k = ESCENA.piso.refl;
+      color = [color[0] * (1 - k) + rr[0] * k, color[1] * (1 - k) + rr[1] * k, color[2] * (1 - k) + rr[2] * k];
+    }
+    return color;
+  }
+  n = normalizar(restar(p, o.c));
+  if (o.tipo === "difuso") return luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+  if (o.tipo === "espejo") {
+    color = luzLocal(p, n, v, o.kd, o.ks, o.brillo, opciones);
+    if (profundidad > 0 && opciones.reflejos) {
+      CUENTA.reflexion++; RAYOS_PIXEL++;
+      var rm = trazar({ o: sumar(p, escalar(n, 1e-3)), d: reflejar(rayo.d, n) }, escena, profundidad - 1, opciones);
+      color = [color[0] * (1 - o.refl) + rm[0] * o.refl, color[1] * (1 - o.refl) + rm[1] * o.refl, color[2] * (1 - o.refl) + rm[2] * o.refl];
+    }
+    return color;
+  }
+  /* vidrio: Fresnel reparte la luz entre el rayo reflejado y el refractado */
+  var dentro = punto(rayo.d, n) > 0, n1 = 1, n2 = o.n, nn = n;
+  if (dentro) { nn = escalar(n, -1); n1 = o.n; n2 = 1; }
+  var eta = n1 / n2, dt = refractar(rayo.d, nn, eta), cosi = -punto(rayo.d, nn), F;
+  if (!dt) F = 1;
+  else if (opciones.fresnel) F = schlick(n1 > n2 ? -punto(dt, nn) : cosi, n1, n2);
+  else F = 0.04;
+  var loc = [0, 0, 0];
+  if (!dentro) { var L = normalizar(restar(ESCENA.luz, p)), H = normalizar(sumar(L, v)), sh = 0; if (punto(nn, L) > 0) sh = o.ks * Math.pow(Math.max(punto(nn, H), 0), o.brillo); loc = [sh, sh, sh]; }
+  if (profundidad <= 0) return loc;
+  var res = loc;
+  if (opciones.reflejos) {
+    CUENTA.reflexion++; RAYOS_PIXEL++;
+    var rf = trazar({ o: sumar(p, escalar(nn, 1e-3)), d: reflejar(rayo.d, nn) }, escena, profundidad - 1, opciones);
+    res = [res[0] + F * rf[0], res[1] + F * rf[1], res[2] + F * rf[2]];
+  }
+  if (dt && opciones.refraccion) {
+    CUENTA.refraccion++; RAYOS_PIXEL++;
+    var rt = trazar({ o: sumar(p, escalar(nn, -1e-3)), d: dt }, escena, profundidad - 1, opciones);
+    res = [res[0] + (1 - F) * rt[0] * 0.97, res[1] + (1 - F) * rt[1] * 0.98, res[2] + (1 - F) * rt[2]];
+  }
+  return res;
+}
+
+/* La cámara: un rayo por píxel. Devuelve una función (i, j) -> rayo, con el centro del píxel en (i + 0,5; j + 0,5). */
+function crearCamara(ojo, objetivo, fovy, ancho, alto) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2), asp = ancho / alto;
+  return function (i, j) {
+    var sx = ((i + 0.5) / ancho * 2 - 1) * asp * th, sy = (1 - (j + 0.5) / alto * 2) * th;
+    return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx), escalar(y, sy)), escalar(z, -1))) };
+  };
+}
+/* Un rayo por el punto (sx, sy) de NDC, para el centro exacto de la imagen */
+function rayoNDC(ojo, objetivo, fovy, asp, sx, sy) {
+  var z = normalizar(restar(ojo, objetivo)), x = normalizar(cruz([0, 1, 0], z)), y = cruz(z, x), th = Math.tan(fovy / 2);
+  return { o: ojo, d: normalizar(sumar(sumar(escalar(x, sx * asp * th), escalar(y, sy * th)), escalar(z, -1))) };
+}
+function aByte(c) { return Math.round(linealASrgb(c) * 255); }
+
+/* ===== BVH sobre la tetera: triángulos en el mundo, construcción y recorrido ===== */
+function triangulosDelMundo(malla, modelo) {
+  var P = malla.posiciones, I = malla.indices, n = I.length / 3, V = new Float64Array(P.length);
+  for (var i = 0; i < P.length / 3; i++) {
+    var q = aplicar(modelo, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2], 1]);
+    V[i * 3] = q[0]; V[i * 3 + 1] = q[1]; V[i * 3 + 2] = q[2];
+  }
+  var T = { n: n, v: new Float64Array(n * 9), cen: new Float64Array(n * 3) };
+  for (var t = 0; t < n; t++) for (var k = 0; k < 3; k++) for (var e = 0; e < 3; e++) {
+    var x = V[I[t * 3 + k] * 3 + e];
+    T.v[t * 9 + k * 3 + e] = x; T.cen[t * 3 + e] += x / 3;
+  }
+  return T;
+}
+/* estrategia: "mediana" (mitades con el mismo número de triángulos) o "espacio" (mitad del espacio de los centroides) */
+function construirBVH(T, hojaMax, estrategia) {
+  var idx = new Array(T.n), nodos = [], maxProf = 0, i;
+  for (i = 0; i < T.n; i++) idx[i] = i;
+  function cajaDe(ini, fin) {
+    var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (var s = ini; s < fin; s++) { var t = idx[s]; for (var k = 0; k < 3; k++) for (var e = 0; e < 3; e++) { var x = T.v[t * 9 + k * 3 + e]; if (x < mn[e]) mn[e] = x; if (x > mx[e]) mx[e] = x; } }
+    return [mn, mx];
+  }
+  function construir(ini, fin, prof) {
+    var c = cajaDe(ini, fin), nodo = { min: c[0], max: c[1], izq: -1, der: -1, ini: ini, fin: fin, prof: prof }, id = nodos.length;
+    nodos.push(nodo);
+    if (prof > maxProf) maxProf = prof;
+    if (fin - ini <= hojaMax || prof >= 40) return id;
+    var cmn = [Infinity, Infinity, Infinity], cmx = [-Infinity, -Infinity, -Infinity], s, e;
+    for (s = ini; s < fin; s++) for (e = 0; e < 3; e++) { var x = T.cen[idx[s] * 3 + e]; if (x < cmn[e]) cmn[e] = x; if (x > cmx[e]) cmx[e] = x; }
+    var eje = 0; for (e = 1; e < 3; e++) if (cmx[e] - cmn[e] > cmx[eje] - cmn[eje]) eje = e;
+    if (cmx[eje] - cmn[eje] < 1e-12) return id;
+    var mid;
+    var sub = idx.slice(ini, fin).sort(function (a, b) { return T.cen[a * 3 + eje] - T.cen[b * 3 + eje]; });
+    for (s = 0; s < sub.length; s++) idx[ini + s] = sub[s];
+    if (estrategia === "espacio") {
+      var corte = (cmn[eje] + cmx[eje]) / 2;
+      mid = ini; while (mid < fin && T.cen[idx[mid] * 3 + eje] < corte) mid++;
+      if (mid === ini || mid === fin) mid = (ini + fin) >> 1;
+    } else mid = (ini + fin) >> 1;
+    nodo.izq = construir(ini, mid, prof + 1);
+    nodo.der = construir(mid, fin, prof + 1);
+    return id;
+  }
+  construir(0, T.n, 0);
+  var hojas = 0; nodos.forEach(function (n) { if (n.izq < 0) hojas++; });
+  return { nodos: nodos, idx: idx, profundidad: maxProf, hojas: hojas };
+}
+/* Un rayo contra la BVH: devuelve {t, tri} del impacto más cercano (tri = -1 si falla) y suma las pruebas en cont */
+function recorrerBVH(B, T, o, d, cont) {
+  var inv = [1 / d[0], 1 / d[1], 1 / d[2]], pila = [0], mejor = Infinity, tri = -1, nodos = B.nodos;
+  while (pila.length) {
+    var nd = nodos[pila.pop()];
+    cont.cajas++;
+    var t0 = 0, t1 = mejor, ok = true;
+    for (var e = 0; e < 3; e++) {
+      var a = (nd.min[e] - o[e]) * inv[e], b = (nd.max[e] - o[e]) * inv[e];
+      if (a > b) { var tmp = a; a = b; b = tmp; }
+      if (a > t0) t0 = a; if (b < t1) t1 = b;
+      if (t0 > t1) { ok = false; break; }
+    }
+    if (!ok) continue;
+    if (nd.izq < 0) {
+      for (var s = nd.ini; s < nd.fin; s++) {
+        var ti = B.idx[s]; cont.tris++;
+        var r = triRayo(T.v, ti * 9, o, d);
+        if (r > 0 && r < mejor) { mejor = r; tri = ti; }
+      }
+    } else { pila.push(nd.der); pila.push(nd.izq); }
+  }
+  return { t: mejor, tri: tri };
+}
+/* Möller-Trumbore sobre el arreglo plano de triángulos; devuelve t o -1 */
+function triRayo(v, k, o, d) {
+  var e1x = v[k + 3] - v[k], e1y = v[k + 4] - v[k + 1], e1z = v[k + 5] - v[k + 2];
+  var e2x = v[k + 6] - v[k], e2y = v[k + 7] - v[k + 1], e2z = v[k + 8] - v[k + 2];
+  var px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+  var det = e1x * px + e1y * py + e1z * pz;
+  if (det > -1e-12 && det < 1e-12) return -1;
+  var inv = 1 / det, sx = o[0] - v[k], sy = o[1] - v[k + 1], sz = o[2] - v[k + 2];
+  var u = (sx * px + sy * py + sz * pz) * inv;
+  if (u < 0 || u > 1) return -1;
+  var qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+  var w = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+  if (w < 0 || u + w > 1) return -1;
+  var t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+  return t > 1e-6 ? t : -1;
+}
+function fuerzaBruta(T, o, d) {
+  var mejor = Infinity, tri = -1;
+  for (var t = 0; t < T.n; t++) { var r = triRayo(T.v, t * 9, o, d); if (r > 0 && r < mejor) { mejor = r; tri = t; } }
+  return { t: mejor, tri: tri };
+}
+
+  const AN=320,AL=240,OJO=[0,4,9],OBJ=[0,1.5,0];
+  const camara=crearCamara(OJO,OBJ,rad(45),AN,AL);
+  const PV=mul(perspectiva(rad(45),AN/AL,0.5,50),lookAt(OJO,OBJ,[0,1,0]));
+  const T=triangulosDelMundo(teselarTetera(6),rotacionY(rad(30)));
+  const BRUTA=AN*AL*T.n;
+  const c1=$('c').getContext('2d'),c2=$('o').getContext('2d'),img=c1.createImageData(AN,AL);
+  const KD=[srgbALineal(217/255),srgbALineal(119/255),srgbALineal(59/255)];
+  const pruebas=new Uint16Array(AN*AL),sombra=new Uint8ClampedArray(AN*AL*4);
+  let B=null,token=0,listo=false,info=null;
+  function normalTri(t){const v=T.v,k=t*9,e1=[v[k+3]-v[k],v[k+4]-v[k+1],v[k+5]-v[k+2]],e2=[v[k+6]-v[k],v[k+7]-v[k+1],v[k+8]-v[k+2]];return normalizar(cruz(e1,e2));}
+  function leerCfg(){return {est:$('est').value,hoja:+$('h').value,vista:+$('vista').value,nivel:+$('k').value};}
+  function pintar(){
+    const cfg=leerCfg(),d=img.data;
+    if(cfg.vista===1){let mx=1;for(let i=0;i<pruebas.length;i++)if(pruebas[i]>mx)mx=pruebas[i];
+      for(let i=0;i<pruebas.length;i++){const k=Math.round(255*Math.sqrt(pruebas[i]/mx));d[i*4]=k;d[i*4+1]=k;d[i*4+2]=k;d[i*4+3]=255;}}
+    else d.set(sombra);
+    c1.putImageData(img,0,0);
+    c2.clearRect(0,0,AN,AL);
+    if(cfg.vista===0&&B){
+      c2.lineWidth=1;
+      B.nodos.forEach((n,id)=>{
+        if(!(n.prof===cfg.nivel||(n.izq<0&&n.prof<cfg.nivel)))return;
+        let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+        for(let c=0;c<8;c++){const p=aplicar(PV,[c&1?n.max[0]:n.min[0],c&2?n.max[1]:n.min[1],c&4?n.max[2]:n.min[2],1]),s=aPantalla(p,AN,AL);
+          x0=Math.min(x0,s[0]);x1=Math.max(x1,s[0]);y0=Math.min(y0,s[1]);y1=Math.max(y1,s[1]);}
+        c2.strokeStyle='hsl('+((id*47)%360)+',85%,'+(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'65%':'38%')+')';
+        c2.strokeRect(x0+0.5,y0+0.5,x1-x0,y1-y0);
+      });
+    }
+  }
+  function lanzar(){
+    const mi=++token,cfg=leerCfg();
+    $('h-o').textContent=cfg.hoja;$('k-o').textContent=cfg.nivel;
+    listo=false;
+    const t0=performance.now();
+    B=cfg.est==='bruta'?null:construirBVH(T,cfg.hoja,cfg.est);
+    const tBuild=performance.now()-t0;
+    if(B){$('k').max=B.profundidad;if(+$('k').value>B.profundidad){$('k').value=B.profundidad;$('k-o').textContent=B.profundidad;}}
+    const cont={cajas:0,tris:0};let y=0,aciertos=0;const t1=performance.now();
+    if(cfg.est==='bruta'){
+      /* 173 millones de pruebas son demasiadas para la página: se mide una muestra y se extrapola */
+      let n=0,h=0;const tm=performance.now();
+      for(let k=0;k<AN*AL;k+=64){const r=camara(k%AN,(k/AN)|0),f=fuerzaBruta(T,r.o,r.d);n++;if(f.tri>=0)h++;}
+      const ms=performance.now()-tm;
+      img.data.fill(0);sombra.fill(0);pruebas.fill(0);listo=true;
+      $('t').innerHTML='<tr><th>Fuerza bruta</th><th>Valor</th></tr><tr><td>Pruebas rayo-triángulo (76.800 rayos × '+nf(T.n,0)+')</td><td>'+nf(BRUTA,0)+'</td></tr><tr><td>Pruebas por rayo</td><td>'+nf(T.n,0)+'</td></tr><tr><td>Muestra medida</td><td>'+nf(n,0)+' rayos ('+nf(n*T.n,0)+' pruebas) en '+nf(ms,1)+' ms</td></tr><tr><td>Tiempo estimado de la imagen entera</td><td>'+nf(ms*64/1000,2)+' s en este navegador</td></tr>';
+      $('out').innerHTML='<span><b>Sin BVH, cada rayo prueba los '+nf(T.n,0)+' triángulos:</b> '+nf(BRUTA,0)+' pruebas para los 76.800 rayos primarios. La página no los hace todos: midió '+nf(n,0)+' rayos en '+nf(ms,1)+' ms y estima '+nf(ms*64/1000,2)+' s para la imagen entera. Elige «Por la mediana» para ver cuántas pruebas se ahorran.</span>';
+      pintar();return;
+    }
+    function paso(){
+      if(mi!==token)return;
+      const lim=performance.now()+20;
+      while(y<AL&&performance.now()<lim){
+        for(let x=0;x<AN;x++){
+          const r=camara(x,y),c0=cont.cajas+cont.tris,h=recorrerBVH(B,T,r.o,r.d,cont),i=y*AN+x,o=i*4;
+          pruebas[i]=cont.cajas+cont.tris-c0;
+          if(h.tri>=0){aciertos++;const n=normalTri(h.tri),k=0.15+0.85*Math.abs(punto(n,r.d));sombra[o]=aByte(KD[0]*k);sombra[o+1]=aByte(KD[1]*k);sombra[o+2]=aByte(KD[2]*k);}
+          else{sombra[o]=22;sombra[o+1]=28;sombra[o+2]=44;}
+          sombra[o+3]=255;
+        }
+        y++;
+      }
+      if(y<AL){requestAnimationFrame(paso);return;}
+      terminar(cfg,tBuild,performance.now()-t1,cont,aciertos);
+    }
+    requestAnimationFrame(paso);
+  }
+  function terminar(cfg,tBuild,tRecorrer,cont,aciertos){
+    listo=true;
+    /* comprobación: la BVH y la fuerza bruta dan el mismo impacto en una muestra de rayos */
+    let n=0,bien=0;
+    for(let k=0;k<AN*AL;k+=97){const r=camara(k%AN,(k/AN)|0),a=recorrerBVH(B,T,r.o,r.d,{cajas:0,tris:0}),b=fuerzaBruta(T,r.o,r.d);n++;if((a.tri<0&&b.tri<0)||Math.abs(a.t-b.t)<1e-9)bien++;}
+    const rayos=AN*AL,pr=cont.cajas+cont.tris;
+    $('t').innerHTML='<tr><th>BVH ('+(cfg.est==='mediana'?'mediana':'mitad del espacio')+', hasta '+cfg.hoja+' por hoja)</th><th>Valor</th></tr>'+
+      '<tr><td>Nodos / hojas / profundidad</td><td>'+nf(B.nodos.length,0)+' / '+nf(B.hojas,0)+' / '+B.profundidad+'</td></tr>'+
+      '<tr><td>Construcción</td><td>'+nf(tBuild,1)+' ms</td></tr>'+
+      '<tr><td>Pruebas de caja</td><td>'+nf(cont.cajas,0)+' ('+nf(cont.cajas/rayos,2)+' por rayo)</td></tr>'+
+      '<tr><td>Pruebas rayo-triángulo</td><td>'+nf(cont.tris,0)+' ('+nf(cont.tris/rayos,2)+' por rayo)</td></tr>'+
+      '<tr><td>Fuerza bruta (referencia)</td><td>'+nf(BRUTA,0)+' pruebas rayo-triángulo</td></tr>'+
+      '<tr><td>Rayos que tocan la tetera</td><td>'+nf(aciertos,0)+' de '+nf(rayos,0)+'</td></tr>';
+    $('out').innerHTML='<span><b>La BVH de la tetera ('+nf(T.n,0)+' triángulos) tiene '+nf(B.nodos.length,0)+' nodos y '+B.profundidad+' niveles</b> y se construyó en '+nf(tBuild,1)+' ms. Los '+nf(rayos,0)+' rayos primarios hicieron '+nf(cont.cajas,0)+' pruebas de caja y '+nf(cont.tris,0)+' de triángulo ('+nf(pr/rayos,1)+' por rayo en total) frente a '+nf(BRUTA,0)+' de la fuerza bruta: '+nf(BRUTA/cont.tris,0)+' veces menos pruebas de triángulo, o '+nf(BRUTA/pr,0)+' veces menos contando también las cajas. Recorrerla tardó '+nf(tRecorrer,0)+' ms. Comprobación: en '+nf(n,0)+' rayos de muestra, la BVH y la fuerza bruta dieron el mismo impacto en '+nf(bien,0)+'.</span>';
+    pintar();
+  }
+  ['est','h'].forEach(i=>$(i).addEventListener('change',lanzar));
+  $('h').addEventListener('input',()=>{$('h-o').textContent=$('h').value;});
+  $('vista').addEventListener('change',()=>{if(listo)pintar();});
+  $('k').addEventListener('input',()=>{$('k-o').textContent=$('k').value;if(listo)pintar();});
+  lanzar();
+})();
+</script>
+</body>
+</html>

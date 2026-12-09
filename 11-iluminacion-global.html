@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Iluminación global · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="iluminacion-global">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 11 DE 13</span><h1>Iluminación global y materiales físicos</h1><p class="lede">El trazador del capítulo anterior sigue la luz por dos caminos perfectos, el espejo y el vidrio. Pero en una habitación la luz rebota por todas partes: una pared roja tiñe de rosa la pared blanca que tiene al lado. Este capítulo escribe la ecuación que lo describe todo, la de Kajiya (1986), y la resuelve con azar: el trazado de caminos de Monte Carlo refina en la página una caja de Cornell, con su luz de radiancia 12, hasta que el color sangra de pared a pared. Después cambia Blinn-Phong por un material basado en física, con rugosidad y metalizado.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>La ecuación de renderizado (Kajiya, 1986)</h2><div class="analogia"><b>Imagínalo así</b><p>Entras a una sala de paredes pintadas con una sola lámpara. Lo que ves sobre la mesa es la lámpara, más la luz que rebotó en la pared roja, más la que rebotó en el techo después de rebotar en el piso, y así sin fin. Cada superficie es a la vez espectadora y fuente para todas las demás. Para saber cuánta luz sale de un punto hay que preguntarles a todos los demás puntos cuánta le mandan, y cada uno de ellos, para responder, tiene que preguntarles a todos los demás. Esa pregunta que se muerde la cola es la <b>iluminación global</b>.</p></div><div class="prose"><p>Hasta aquí la luz se calculó con trucos. En el <a href="06-sombreado.html">capítulo 6</a>, cada punto sumaba las luces puntuales y un ambiente constante, 0,1, parche para todo lo que rebota. En el <a href="10-trazado-de-rayos.html">capítulo 10</a>, el trazador de Whitted seguía solo dos direcciones, la del espejo y la del vidrio. En ambos, la luz que llega de las paredes difusas simplemente no existe. La <b>iluminación global</b> (<i>global illumination</i>) es calcular la luz que llega a cada punto desde toda la escena, incluida la que ya rebotó.</p><p>La ecuación que lo resume todo la introdujeron a la vez, en 1986, James Kajiya, en «The Rendering Equation», y David Immel y colaboradores, en otro artículo del mismo congreso, SIGGRAPH (<i>Special Interest Group on Graphics</i>, el encuentro anual de gráficos por computador); el nombre y la forma que se usan hoy son los de Kajiya. Con la radiancia que se definió en el <a href="05-color-y-luz.html">capítulo 5</a> (potencia por unidad de área proyectada y de <b>ángulo sólido</b>, <i>solid angle</i>), dice:</p><div class="math-display">L_o(\mathbf{x}, \omega_o) = L_e(\mathbf{x}, \omega_o) + \int_{\Omega} f_r(\mathbf{x}, \omega_i, \omega_o)\, L_i(\mathbf{x}, \omega_i)\, \cos\theta_i \, d\omega_i</div><p>Se lee de izquierda a derecha como una cuenta de la luz de un punto <span class="math">\mathbf{x}</span> hacia la dirección <span class="math">\omega_o</span> (la de la cámara):</p><ul><li><span class="math">L_o</span> es la <b>radiancia que sale</b> (<i>outgoing radiance</i>) de <span class="math">\mathbf{x}</span> hacia <span class="math">\omega_o</span>: lo que mide el píxel.</li><li><span class="math">L_e</span> es la que el punto <b>emite</b> por sí mismo. Es cero salvo en las luces: en la caja de Cornell del curso, 12 en el cuadrado del techo.</li><li>La integral suma, sobre el hemisferio <span class="math">\Omega</span> de direcciones por encima de la superficie, la luz que <b>llega</b> desde cada <span class="math">\omega_i</span>.</li><li><span class="math">L_i</span> es la <b>radiancia que llega</b> desde esa dirección.</li><li><span class="math">\cos\theta_i</span> es la ley del coseno de Lambert del capítulo 6: la luz rasante reparte su energía en más superficie.</li><li><span class="math">f_r</span> es la <b>BRDF</b> (la sección siguiente): cuánta de la luz que llega desde <span class="math">\omega_i</span> sale hacia <span class="math">\omega_o</span>.</li></ul></div><figure class="fig fig-esquema" id="11-diagrama-1"><div class="lienzo"><svg viewBox="0 0 880 450" style="min-width:760px" role="img" aria-label="Esquema de la ecuación de renderizado. Un punto x sobre una superficie horizontal con su normal n y el hemisferio de direcciones por encima. Llegan tres rayos con luz: desde una luz, desde el techo blanco y desde una pared roja; cada uno forma un ángulo theta i con la normal. Un cuarto rayo sale del punto hacia la cámara, en la dirección omega o. A la derecha, la ecuación Lo igual a Le más la integral de fr por Li por coseno de theta i sobre el hemisferio, con cada término explicado: Lo es la luz que sale hacia la cámara, Le la que el punto emite (12 en la luz de la caja de Cornell, 0 en las demás), fr la BRDF, Li la luz que llega desde cada dirección y coseno de theta i la ley del coseno. Abajo, la nota de que la luz que llega a x es la que sale de otro punto y." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d1-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">LA LUZ DE UN PUNTO ES LA SUMA DE LA QUE LE LLEGA DE TODAS LAS DIRECCIONES</text>
+<path d="M30.0 360.0L430.0 360.0" class="ln" style="stroke-width:3"/>
+<path d="M90 360 A140 140 0 0 1 370 360" class="ln ln-d"/>
+<circle cx="230" cy="360" r="5" class="k-red"/>
+<text x="240.0" y="380.0" class="t t-s t-b" text-anchor="start">punto x</text>
+<path d="M230.0 356.0L230.0 205.0" class="ln" style="stroke-width:2" marker-end="url(#a11d1-m)"/>
+<text x="222.0" y="215.0" class="t t-s t-m" text-anchor="end">normal n</text>
+<rect x="30.0" y="62.0" width="96.0" height="34.0" rx="6" class="c-fis"/>
+<text x="78.0" y="84.0" class="t t-s t-b" text-anchor="middle">Luz (Le = 12)</text>
+<path d="M80.0 98.0L221.0 351.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d1-fis)"/>
+<text x="78.0" y="180.0" class="t t-s k-fis t-b" text-anchor="middle">Li de la luz</text>
+<rect x="210.0" y="50.0" width="112.0" height="34.0" rx="6" class="caja"/>
+<text x="266.0" y="72.0" class="t t-s t-b" text-anchor="middle">Techo blanco</text>
+<path d="M290.0 88.0L235.0 351.0" class="ln s-red" style="stroke-width:2" marker-end="url(#a11d1-red)"/>
+<text x="300.0" y="118.0" class="t t-s k-red t-b" text-anchor="start">Li del techo</text>
+<rect x="350.0" y="135.0" width="110.0" height="34.0" rx="6" class="c-apl"/>
+<text x="405.0" y="157.0" class="t t-s t-b" text-anchor="middle">Pared roja</text>
+<path d="M380.0 172.0L239.0 353.0" class="ln s-apl" style="stroke-width:2.5" marker-end="url(#a11d1-apl)"/>
+<text x="396.0" y="214.0" class="t t-s k-apl t-b" text-anchor="middle">Li de la pared</text>
+<text x="396.0" y="228.0" class="t t-s k-apl t-b" text-anchor="middle">roja</text>
+<path d="M238.0 352.0L408.0 285.0" class="ln s-enl" style="stroke-width:3" marker-end="url(#a11d1-enl)"/>
+<rect x="392.0" y="262.0" width="62.0" height="22.0" rx="6" class="c-enl"/>
+<text x="423.0" y="277.0" class="t t-s t-b" text-anchor="middle">cámara</text>
+<text x="423.0" y="304.0" class="t t-b k-enl" text-anchor="middle">ωo</text>
+<path d="M230 300 A60 60 0 0 0 201 308" class="ln" style="stroke-width:1.2"/>
+<text x="212.0" y="294.0" class="t t-s t-b" text-anchor="end">θi</text>
+<rect x="480.0" y="46.0" width="390.0" height="40.0" rx="6" class="caja"/>
+<text x="675.0" y="72.0" class="t t-b t-mono" text-anchor="middle">Lo(x, ωo) = Le(x, ωo) + ∫ fr · Li · cos θi dωi</text>
+<rect x="480.0" y="100.0" width="80.0" height="38.0" rx="6" class="c-red"/>
+<text x="520.0" y="124.0" class="t t-b t-mono" text-anchor="middle">Lo</text>
+<rect x="480.0" y="146.0" width="80.0" height="38.0" rx="6" class="c-fis"/>
+<text x="520.0" y="170.0" class="t t-b t-mono" text-anchor="middle">Le</text>
+<rect x="480.0" y="192.0" width="80.0" height="38.0" rx="6" class="c-tra"/>
+<text x="520.0" y="216.0" class="t t-b t-mono" text-anchor="middle">fr</text>
+<rect x="480.0" y="238.0" width="80.0" height="38.0" rx="6" class="c-apl"/>
+<text x="520.0" y="262.0" class="t t-b t-mono" text-anchor="middle">Li</text>
+<rect x="480.0" y="284.0" width="80.0" height="38.0" rx="6" class="c-enl"/>
+<text x="520.0" y="308.0" class="t t-b t-mono" text-anchor="middle">cos θi</text>
+<rect x="480.0" y="330.0" width="80.0" height="38.0" rx="6" class="caja"/>
+<text x="520.0" y="354.0" class="t t-b t-mono" text-anchor="middle">∫</text>
+<text x="572.0" y="116.0" class="t t-s" text-anchor="start">la luz que sale de x hacia la</text>
+<text x="572.0" y="131.0" class="t t-s" text-anchor="start">cámara: lo que mide el píxel</text>
+<text x="572.0" y="162.0" class="t t-s" text-anchor="start">la que x emite por sí mismo; 0 salvo</text>
+<text x="572.0" y="177.0" class="t t-s" text-anchor="start">en la luz</text>
+<text x="572.0" y="208.0" class="t t-s" text-anchor="start">la BRDF: cuánta luz de ωi sale hacia</text>
+<text x="572.0" y="223.0" class="t t-s" text-anchor="start">ωo</text>
+<text x="572.0" y="254.0" class="t t-s" text-anchor="start">la luz que llega desde ωi; sale de</text>
+<text x="572.0" y="269.0" class="t t-s" text-anchor="start">otro punto</text>
+<text x="572.0" y="300.0" class="t t-s" text-anchor="start">la ley del coseno: la luz rasante</text>
+<text x="572.0" y="315.0" class="t t-s" text-anchor="start">pesa menos</text>
+<text x="572.0" y="346.0" class="t t-s" text-anchor="start">la suma sobre todas las direcciones</text>
+<text x="572.0" y="361.0" class="t t-s" text-anchor="start">del hemisferio</text>
+<rect x="480.0" y="384.0" width="390.0" height="50.0" rx="6" class="caja"/>
+<text x="492.0" y="404.0" class="t t-s t-b" text-anchor="start">Li(x, ωi) = Lo(y, −ωi), con y el primer choque del rayo.</text>
+<text x="492.0" y="421.0" class="t t-s t-m" text-anchor="start">Lo aparece a los dos lados: la ecuación se muerde la cola.</text>
+</svg></div><figcaption><b>Los términos de la ecuación de renderizado.</b> Un punto sobre una superficie con su normal y el hemisferio de direcciones de donde le llega luz. Llegan tres rayos: de la luz, de una pared roja y del piso. Cada uno se pondera con la BRDF y con el coseno de su ángulo, y la suma, junto con lo que el punto emite, es la luz que sale hacia la cámara. A la derecha, la ecuación con cada término rotulado.</figcaption></figure><div class="prose"><p>La ecuación esconde un círculo. La luz que llega a <span class="math">\mathbf{x}</span> desde la dirección <span class="math">\omega_i</span> es la que <b>sale</b> del primer punto <span class="math">\mathbf{y}</span> que ese rayo encuentra, en dirección contraria:</p><div class="math-display">L_i(\mathbf{x}, \omega_i) = L_o(\mathbf{y}, -\omega_i), \qquad \mathbf{y} = \text{el primer choque del rayo desde } \mathbf{x} \text{ hacia } \omega_i</div><p>Encontrar <span class="math">\mathbf{y}</span> es lo que hace el trazador de rayos del capítulo 10 con <code>masCercano</code>; en la caja de Cornell se usa <code>intersectar(o, d)</code>, su versión para esta escena, que además del choque devuelve la normal y el albedo. Así, <span class="math">L_o</span> aparece a los dos lados de la ecuación: se llama <b>ecuación integral</b> (<i>integral equation</i>) porque lo que se busca está dentro de la integral. Si se desarrolla, cada vuelta del círculo agrega un rebote:</p><div class="math-display">L = \underbrace{L_e}_{\text{emitida}} + \underbrace{T\, L_e}_{\text{directa}} + \underbrace{T^2 L_e}_{\text{un rebote}} + \underbrace{T^3 L_e}_{\text{dos rebotes}} + \cdots</div><p>donde <span class="math">T</span> es la operación «una vez de reflexión». La luz directa, la de un rebote, la de dos: cada término es más débil que el anterior (cada reflexión pierde algo, porque ninguna pared devuelve el 100 %), y por eso la suma converge.</p><div class="tbl"><table><thead><tr><th>Método del curso</th><th>Qué parte de la ecuación resuelve</th></tr></thead><tbody><tr><td>Blinn-Phong (capítulo 6)</td><td><span class="math">L_e</span> y la luz directa de luces puntuales; la integral se reemplaza por una suma sobre las luces, y lo indirecto por un ambiente constante</td></tr><tr><td>Trazador de Whitted (capítulo 10)</td><td>Lo anterior más la luz que llega por el espejo o el vidrio, una sola dirección por superficie</td></tr><tr><td>Trazado de caminos (este capítulo)</td><td>Toda la integral, en todas las direcciones y todos los rebotes</td></tr></tbody></table></div><p>El problema es obvio: una integral sobre infinitas direcciones, dentro de otra integral, dentro de otra. No hay fórmula cerrada para una escena con geometría. Lo que sí hay es una manera de estimarla con números al azar, y es el centro del capítulo.</p></div></section>
+<section><h2>La BRDF y sus propiedades: reciprocidad y conservación de energía</h2><div class="analogia"><b>Imagínalo así</b><p>Un espejo, una pared mate y un metal cepillado reciben exactamente la misma luz y la devuelven muy distinto: el espejo, hacia un solo lado; la pared, parejo hacia todos; el metal cepillado, en una mancha alargada. Si se pudiera medir, para cada dirección de entrada, hacia dónde y cuánto sale, se tendría la «personalidad» de la superficie. Esa tabla es la BRDF.</p></div><div class="prose"><p>La <b>función de distribución de reflectancia bidireccional</b> (<i>bidirectional reflectance distribution function</i>, BRDF) <span class="math">f_r(\omega_i, \omega_o)</span> es la razón entre la radiancia que sale hacia <span class="math">\omega_o</span> y la <b>irradiancia</b> (<i>irradiance</i>, la potencia que llega por unidad de área) que llega desde <span class="math">\omega_i</span>:</p><div class="math-display">f_r(\omega_i, \omega_o) = \frac{dL_o(\omega_o)}{L_i(\omega_i)\,\cos\theta_i\, d\omega_i} \qquad [\text{sr}^{-1}]</div><p>Se mide en estereorradianes (<i>steradians</i>) a la menos uno. Fred Nicodemus la definió así en 1965.</p><p>El caso más simple es el difuso de Lambert, que devuelve la luz igual hacia todas las direcciones. Su BRDF es una constante, <span class="math">f_r = \rho/\pi</span>, donde <span class="math">\rho</span> es el <b>albedo</b> (la fracción de la luz que se refleja, entre 0 y 1). El <span class="math">\pi</span> no es arbitrario: sale de exigir que la superficie no regale energía, y se ve en la cuenta:</p><div class="math-display">\int_{\Omega} \frac{\rho}{\pi} \cos\theta \, d\omega = \frac{\rho}{\pi} \cdot \pi = \rho</div><p>La integral de <span class="math">\cos\theta</span> sobre el hemisferio vale <span class="math">\pi</span>. Con el canal rojo del blanco de la caja de Cornell, <span class="math">\rho = 0{,}725</span>, así que <span class="math">f_r = 0{,}725/\pi = 0{,}2308\ \text{sr}^{-1}</span>.</p><p>Para que una BRDF sea física tiene que cumplir tres propiedades.</p><ul><li><b>Positividad.</b> <span class="math">f_r \ge 0</span>: ninguna superficie devuelve luz negativa.</li><li><b>Reciprocidad de Helmholtz</b> (<i>Helmholtz reciprocity</i>). Si se intercambian la dirección de entrada y la de salida, el valor es el mismo: <span class="math">f_r(\omega_i, \omega_o) = f_r(\omega_o, \omega_i)</span>. Por eso el trazador puede lanzar rayos desde la cámara hacia la luz, al revés de como viaja la luz.</li><li><b>Conservación de energía</b> (<i>energy conservation</i>). Para cada dirección de salida, la superficie no puede reflejar más luz que la que recibe: <span class="math">\int_\Omega f_r \cos\theta_i\, d\omega_i \le 1</span>. Esa integral es el <b>albedo direccional</b>.</li></ul><p>Las dos últimas se pueden comprobar con el código. Para la BRDF de Cook-Torrance que se verá en la sección 5, con 1.000 pares de direcciones al azar, la diferencia relativa entre <span class="math">f_r(\omega_i, \omega_o)</span> y <span class="math">f_r(\omega_o, \omega_i)</span> es de <span class="math">10^{-15}</span>, el error del punto flotante: cumple la reciprocidad.</p><p>La energía es menos amable con Blinn-Phong. Con la luz de intensidad <span class="math">\pi</span>, el término <span class="math">k_s (N \cdot H)^n</span> del capítulo 6 equivale a una BRDF, y su albedo mirando de frente, con <span class="math">k_s = 0{,}5</span>, es:</p><div class="tbl"><table><thead><tr><th>Exponente <span class="math">n</span></th><th>8</th><th>32</th><th>128</th><th>512</th></tr></thead><tbody><tr><td>Albedo del brillo</td><td>0,3875</td><td>0,1176</td><td>0,0308</td><td>0,0078</td></tr></tbody></table></div><p>Cada vez que <span class="math">n</span> se multiplica por 4, el brillo <b>pierde cuatro veces su energía</b>: se vuelve más estrecho pero no más intenso, y una superficie brillante parece más apagada que una mate. Ninguna superficie real hace eso: es un truco que se ve bien, no una BRDF física.</p></div><figure class="fig fig-comparacion" id="11-diagrama-2"><div class="lienzo"><svg viewBox="0 0 880 330" style="min-width:780px" role="img" aria-label="Cinco cortes polares de la BRDF en el plano de incidencia, para una luz que llega a 45 grados desde la izquierda. Difuso de Lambert: un semicírculo, igual hacia todas las direcciones, con valor constante rho sobre pi. GGX con rugosidad 0,8: un lóbulo ancho y bajo hacia la dirección del espejo. GGX con rugosidad 0,35: un lóbulo más estrecho. GGX con rugosidad 0,1: un lóbulo muy estrecho y alto. Espejo perfecto: un solo rayo reflejado a 45 grados al otro lado. El lóbulo se estrecha y crece a medida que baja la rugosidad." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d2-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">LA BRDF COMO UN LÓBULO: EL VALOR DE fr EN CADA DIRECCIÓN DE SALIDA, PARA UNA LUZ A 45°</text>
+<text x="104.0" y="58.0" class="t t-b" text-anchor="middle">Difuso (Lambert)</text>
+<text x="104.0" y="76.0" class="t t-s t-m" text-anchor="middle">rugosidad: no aplica</text>
+<path d="M26.0 210.0L182.0 210.0" class="ln"/>
+<path d="M104.0 210.0L104.0 126.0" class="ln ln-d"/>
+<path d="M32.0 210.0 A72 72 0 0 1 176.0 210.0 Z" class="c-red" style="fill-opacity:.55"/>
+<text x="104.0" y="232.0" class="t t-s" text-anchor="middle">fr = ρ/π, constante</text>
+<text x="104.0" y="248.0" class="t t-s t-m" text-anchor="middle">(0,2308 con ρ = 0,725)</text>
+<path d="M34.0 140.0L99.0 205.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d2-fis)"/>
+<text x="276.0" y="58.0" class="t t-b" text-anchor="middle">Rugoso</text>
+<text x="276.0" y="76.0" class="t t-s t-m" text-anchor="middle">GGX, rugosidad 0,80</text>
+<path d="M198.0 210.0L354.0 210.0" class="ln"/>
+<path d="M276.0 210.0L276.0 126.0" class="ln ln-d"/>
+<path d="M276.0 210.0L269.0 209.9L269.1 209.8L269.2 209.6L269.3 209.5L269.4 209.4L269.5 209.3L269.6 209.2L269.7 209.1L269.8 209.0L269.9 208.9L270.0 208.8L270.1 208.7L270.1 208.6L270.2 208.6L270.3 208.5L270.3 208.4L270.4 208.3L270.5 208.2L270.5 208.1L270.6 208.0L270.7 208.0L270.7 207.9L270.8 207.8L270.8 207.7L270.9 207.6L270.9 207.5L271.0 207.4L271.0 207.4L271.1 207.3L271.1 207.2L271.2 207.1L271.2 207.0L271.3 206.9L271.3 206.9L271.4 206.8L271.4 206.7L271.5 206.6L271.5 206.5L271.6 206.4L271.6 206.3L271.7 206.2L271.7 206.1L271.8 206.0L271.8 205.9L271.9 205.9L271.9 205.8L272.0 205.7L272.0 205.6L272.1 205.5L272.1 205.4L272.2 205.3L272.2 205.2L272.3 205.0L272.3 204.9L272.4 204.8L272.4 204.7L272.5 204.6L272.6 204.5L272.6 204.4L272.7 204.3L272.8 204.2L272.8 204.0L272.9 203.9L273.0 203.8L273.0 203.7L273.1 203.5L273.2 203.4L273.3 203.3L273.4 203.2L273.5 203.0L273.6 202.9L273.6 202.8L273.7 202.6L273.8 202.5L274.0 202.4L274.1 202.2L274.2 202.1L274.3 201.9L274.4 201.8L274.5 201.7L274.7 201.5L274.8 201.4L274.9 201.2L275.1 201.1L275.2 200.9L275.4 200.8L275.5 200.7L275.7 200.5L275.8 200.4L276.0 200.2L276.2 200.1L276.4 199.9L276.5 199.8L276.7 199.7L276.9 199.5L277.1 199.4L277.3 199.2L277.5 199.1L277.7 199.0L278.0 198.8L278.2 198.7L278.4 198.6L278.7 198.5L278.9 198.3L279.2 198.2L279.4 198.1L279.7 198.0L279.9 197.9L280.2 197.8L280.5 197.7L280.8 197.6L281.0 197.5L281.3 197.4L281.6 197.4L281.9 197.3L282.2 197.2L282.5 197.2L282.8 197.1L283.2 197.1L283.5 197.0L283.8 197.0L284.1 197.0L284.5 196.9L284.8 196.9L285.2 196.9L285.5 196.9L285.9 196.9L286.2 196.9L286.6 196.9L287.0 196.9L287.3 196.9L287.7 197.0L288.1 197.0L288.5 197.0L288.9 197.1L289.3 197.1L289.7 197.2L290.2 197.2L290.6 197.3L291.1 197.4L291.5 197.4L292.0 197.5L292.5 197.6L293.0 197.6L293.5 197.7L294.1 197.8L294.7 197.9L295.3 198.0L295.9 198.0L296.5 198.1L297.2 198.2L297.9 198.3L298.7 198.4L299.5 198.5L300.3 198.7L301.2 198.8L302.2 198.9L303.2 199.0L304.2 199.2L305.3 199.3L306.5 199.5L307.8 199.7L309.1 199.9L310.5 200.1L312.1 200.3L313.7 200.6L315.4 200.9L317.3 201.2L319.2 201.6L321.3 202.0L323.6 202.5L326.0 203.0L328.5 203.6L331.2 204.2L334.2 204.9L337.3 205.7L340.6 206.6L344.2 207.6L348.0 208.7Z" class="c-red" style="fill-opacity:.55"/>
+<text x="276.0" y="232.0" class="t t-s" text-anchor="middle">máximo fr = 0,05 sr⁻¹</text>
+<text x="276.0" y="248.0" class="t t-s t-m" text-anchor="middle">solo el brillo, F0 = 0,04</text>
+<path d="M206.0 140.0L271.0 205.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d2-fis)"/>
+<text x="448.0" y="58.0" class="t t-b" text-anchor="middle">Brillante</text>
+<text x="448.0" y="76.0" class="t t-s t-m" text-anchor="middle">GGX, rugosidad 0,35</text>
+<path d="M370.0 210.0L526.0 210.0" class="ln"/>
+<path d="M448.0 210.0L448.0 126.0" class="ln ln-d"/>
+<path d="M448.0 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L447.9 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 210.0L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.9L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.8L448.0 209.7L448.0 209.7L448.0 209.7L448.0 209.7L448.0 209.7L448.0 209.6L448.0 209.6L448.0 209.6L448.0 209.5L448.0 209.5L448.0 209.5L448.0 209.4L448.0 209.4L448.1 209.3L448.1 209.2L448.1 209.2L448.1 209.1L448.2 209.0L448.2 208.9L448.2 208.8L448.3 208.7L448.3 208.5L448.4 208.4L448.5 208.2L448.6 208.0L448.7 207.8L448.8 207.5L449.0 207.2L449.1 206.9L449.4 206.5L449.6 206.0L449.9 205.5L450.3 204.9L450.7 204.2L451.2 203.4L451.9 202.4L452.6 201.3L453.5 200.1L454.6 198.6L455.9 196.9L457.4 194.9L459.2 192.7L461.4 190.2L463.9 187.3L466.7 184.2L470.0 180.8L473.6 177.3L477.5 173.6L481.6 170.0L485.7 166.6L489.7 163.7L493.3 161.4L496.3 160.0L498.5 159.5L499.8 160.0L500.1 161.4L499.4 163.7L497.9 166.6L495.7 170.0L493.0 173.5L490.0 177.2L486.8 180.7L483.7 184.1L480.6 187.2L477.6 190.0L474.9 192.5L472.4 194.7L470.2 196.7L468.2 198.4L466.4 199.8L464.7 201.1L463.3 202.2L462.1 203.1L461.0 204.0L460.0 204.7L459.1 205.3L458.4 205.8L457.7 206.3L457.1 206.7L456.6 207.0L456.2 207.3L455.8 207.6L455.4 207.9L455.1 208.1L454.9 208.3L454.7 208.5L454.5 208.6L454.3 208.8L454.2 208.9L454.1 209.0L454.0 209.2L454.0 209.3L454.0 209.4L454.0 209.5L454.0 209.6L454.1 209.7L454.2 209.8L454.3 209.9Z" class="c-red" style="fill-opacity:.55"/>
+<text x="448.0" y="232.0" class="t t-s" text-anchor="middle">máximo fr = 0,38 sr⁻¹</text>
+<text x="448.0" y="248.0" class="t t-s t-m" text-anchor="middle">solo el brillo, F0 = 0,04</text>
+<path d="M378.0 140.0L443.0 205.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d2-fis)"/>
+<text x="620.0" y="58.0" class="t t-b" text-anchor="middle">Pulido</text>
+<text x="620.0" y="76.0" class="t t-s t-m" text-anchor="middle">GGX, rugosidad 0,1</text>
+<path d="M542.0 210.0L698.0 210.0" class="ln"/>
+<path d="M620.0 210.0L620.0 126.0" class="ln ln-d"/>
+<path d="M620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.1 209.9L620.1 209.9L620.3 209.7L620.7 209.2L622.9 206.9L635.8 193.6L670.9 159.1L637.0 193.6L623.3 206.9L620.9 209.2L620.3 209.7L620.2 209.9L620.1 209.9L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0L620.0 210.0Z" class="c-red" style="fill-opacity:.55"/>
+<text x="620.0" y="232.0" class="t t-s" text-anchor="middle">máximo fr = 59,29 sr⁻¹</text>
+<text x="620.0" y="248.0" class="t t-s t-m" text-anchor="middle">solo el brillo, F0 = 0,04</text>
+<path d="M550.0 140.0L615.0 205.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d2-fis)"/>
+<text x="792.0" y="58.0" class="t t-b" text-anchor="middle">Espejo</text>
+<text x="792.0" y="76.0" class="t t-s t-m" text-anchor="middle">rugosidad 0</text>
+<path d="M714.0 210.0L870.0 210.0" class="ln"/>
+<path d="M792.0 210.0L792.0 126.0" class="ln ln-d"/>
+<path d="M796.0 206.0L862.0 140.0" class="ln s-enl" style="stroke-width:3" marker-end="url(#a11d2-enl)"/>
+<text x="792.0" y="232.0" class="t t-s" text-anchor="middle">un solo rayo reflejado</text>
+<text x="792.0" y="248.0" class="t t-s t-m" text-anchor="middle">(delta de Dirac)</text>
+<path d="M722.0 140.0L787.0 205.0" class="ln s-fis" style="stroke-width:2.5" marker-end="url(#a11d2-fis)"/>
+<text x="20.0" y="310.0" class="t t-s t-m" text-anchor="start">Cada panel está normalizado por su propio máximo: el área del lóbulo no es comparable entre paneles, solo su forma.</text>
+</svg></div><figcaption><b>Lóbulos de reflexión.</b> Cada panel es un corte, en el plano de incidencia, de la BRDF para una luz que llega a 45° desde la izquierda. La distancia desde el centro es el valor de <span class="math">f_r</span> en esa dirección de salida, normalizado en cada panel por su máximo (indicado debajo). El difuso reparte igual hacia todas partes. Al bajar la rugosidad, el lóbulo de GGX se estrecha y crece alrededor de la dirección del espejo; con rugosidad alta es ancho, bajo y se inclina hacia el rasante, por el Fresnel. El espejo perfecto es un solo rayo.</figcaption></figure></section>
+<section><h2>Integrar con Monte Carlo: trazado de caminos</h2><div class="analogia"><b>Imagínalo así</b><p>Quieres saber la estatura promedio de una ciudad de dos millones de personas. No las mides todas: eliges mil al azar y promedias. El resultado no será exacto, pero cada persona que agregas lo mejora, y sabes cuánto: con cuatro veces más personas, el error baja a la mitad. Así se estima una integral que no se puede resolver: se evalúa la función en puntos al azar y se promedia.</p></div><div class="prose"><p>El <b>método de Monte Carlo</b> (<i>Monte Carlo method</i>) estima una integral con puntos al azar. Para <span class="math">\int f(x)\,dx</span>, se eligen <span class="math">N</span> puntos <span class="math">X_i</span> con una densidad <span class="math">p</span> y se promedia el cociente:</p><div class="math-display">F_N = \frac{1}{N} \sum_{i=1}^{N} \frac{f(X_i)}{p(X_i)}, \qquad E[F_N] = \int f(x)\,dx</div><p>El valor esperado de <span class="math">F_N</span> es exactamente la integral: el estimador no tiene <b>sesgo</b> (<i>bias</i>) y, cuando se promedian muchas muestras, el resultado se acerca a la respuesta correcta. Lo que sí tiene es <b>varianza</b> (<i>variance</i>): una estimación aislada se aleja de la verdad, y esa distancia es <b>ruido</b>. Para <span class="math">\sigma^2</span> la varianza de una muestra, el error típico de <span class="math">F_N</span> es <span class="math">\sigma/\sqrt{N}</span>. Es decir, proporcional a <span class="math">1/\sqrt{N}</span>:</p><div class="tbl"><table><thead><tr><th>Muestras por píxel <span class="math">N</span></th><th>1</th><th>4</th><th>16</th><th>64</th><th>256</th><th>1.024</th></tr></thead><tbody><tr><td>Error relativo <span class="math">\propto 1/\sqrt{N}</span></td><td>1,0000</td><td>0,5000</td><td>0,2500</td><td>0,1250</td><td>0,0625</td><td>0,0313</td></tr></tbody></table></div><p>La mitad del ruido cuesta cuatro veces más trabajo. Monte Carlo a fondo, con sus demostraciones, está en <a href="https://aaramirez.github.io/mate-simulacion/temario.html" target="_blank" rel="noopener">Matemáticas de la simulación</a>; aquí solo hace falta esa regla.</p><p>Aplicado a la ecuación de renderizado, el <b>trazado de caminos</b> (<i>path tracing</i>), que Kajiya propuso en el mismo artículo de 1986, es muy directo. Para cada píxel, se lanza un rayo por un punto al azar dentro del píxel. Cuando choca con una superficie, no se calcula la luz de todas las direcciones: se elige <b>una sola</b> dirección al azar, se lanza otro rayo, y se repite. Esa cadena de rayos es un <b>camino</b> (<i>path</i>) de luz, al revés de como viaja: de la cámara a la luz. El resultado del píxel es el promedio de muchos caminos.</p><p>Con un material difuso, la elección de la dirección es lo único nuevo. Si la dirección se elige con densidad <span class="math">p(\omega) = \cos\theta/\pi</span> (el <b>muestreo por coseno</b>, <i>cosine-weighted sampling</i>, que se verá en la sección siguiente), el cociente <span class="math">f_r \cos\theta / p</span> se simplifica a <span class="math">\rho</span>: cada rebote multiplica el «rendimiento» del camino por el albedo de la superficie. Y el camino acaba con éxito cuando llega a la luz, donde suma lo que ella emite:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Forma corta de la radianciaCamino(o, d, op, azar, sal) del laboratorio: sin sus opciones op ni la parte indirecta sal.</span>
+<span class="ln">// Una muestra de la radiancia que llega por el rayo (o, d). Solo luz difusa y rebotes por coseno.</span>
+<span class="ln">function radianciaCamino(o, d, profMax, azar) {</span>
+<span class="ln">  var rad = [0, 0, 0], T = [1, 1, 1];                  // T: el rendimiento del camino hasta aquí</span>
+<span class="ln">  for (var k = 0; k &lt;= profMax; k++) {</span>
+<span class="ln">    var h = intersectar(o, d);                         // el choque más cercano, o null (con h.n y h.albedo)</span>
+<span class="ln">    if (!h) break;                                     // el rayo se fue por la abertura</span>
+<span class="ln">    if (h.luz) {                                       // llegó a la luz: suma lo que emite</span>
+<span class="ln">      rad = [T[0] * LE, T[1] * LE, T[2] * LE];</span>
+<span class="ln">      break;</span>
+<span class="ln">    }</span>
+<span class="ln">    if (k === profMax) break;                          // demasiados rebotes: se descarta</span>
+<span class="ln">    var n = punto(h.n, d) &lt; 0 ? h.n : escalar(h.n, -1); // la normal que mira hacia el rayo</span>
+<span class="ln">    T = [T[0] * h.albedo[0], T[1] * h.albedo[1], T[2] * h.albedo[2]]; // cada rebote pierde color</span>
+<span class="ln">    o = sumar(h.p, escalar(n, 1e-4));                  // un poco afuera, para no chocar consigo mismo</span>
+<span class="ln">    d = direccionPorCoseno(n, azar(), azar());         // una dirección al azar</span>
+<span class="ln">  }</span>
+<span class="ln">  return rad;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La dirección por coseno se obtiene de dos números al azar <span class="math">u_1</span>, <span class="math">u_2</span> entre 0 y 1: <span class="math">\cos\theta = \sqrt{u_1}</span> y <span class="math">\varphi = 2\pi u_2</span>, alrededor de la normal:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function baseOrtonormal(n) {                           // dos vectores perpendiculares a n y entre sí</span>
+<span class="ln">  var a = Math.abs(n[0]) &gt; 0.9 ? [0, 1, 0] : [1, 0, 0];</span>
+<span class="ln">  var t = normalizar(cruz(a, n));</span>
+<span class="ln">  return [t, cruz(n, t)];</span>
+<span class="ln">}</span>
+<span class="ln">function direccionPorCoseno(n, u1, u2) {</span>
+<span class="ln">  var cosT = Math.sqrt(u1), sinT = Math.sqrt(1 - u1), fi = 2 * Math.PI * u2, b = baseOrtonormal(n);</span>
+<span class="ln">  return sumar(sumar(escalar(b[0], sinT * Math.cos(fi)), escalar(b[1], sinT * Math.sin(fi))), escalar(n, cosT));</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La escena es <b>la caja de Cornell del curso</b> (<i>Cornell box</i>), el banco de pruebas de la iluminación global desde que el Programa de Gráficos de la Universidad de Cornell la construyó en 1984. Mide 1 por 1 por 1: la pared izquierda es roja (albedo lineal 0,63; 0,065; 0,05), la derecha verde (0,14; 0,45; 0,091) y el piso, el techo y el fondo blancos (0,725; 0,71; 0,68). En el techo, centrada, hay una luz cuadrada de 0,3 × 0,3 con radiancia 12, y en el piso, dos esferas blancas, de radio 0,2 y 0,15. La cámara está en (0,5; 0,5; 1,4), mira hacia (0,5; 0,5; −0,5) con 40° de campo de visión, y el frente de la caja está abierto.</p></div><figure class="fig fig-esquema" id="11-diagrama-3"><div class="lienzo"><svg viewBox="0 0 880 560" style="min-width:780px" role="img" aria-label="Vista desde arriba de la caja de Cornell del curso, de 1 por 1 unidades, con la pared izquierda roja, la derecha verde, el fondo blanco, el frente abierto, dos esferas y la luz cuadrada del techo en línea punteada. Un camino de luz sale de la cámara, en z igual a 1,4, toca el piso blanco, rebota hacia la pared roja y de ahí llega a la luz. A la derecha, el rendimiento del camino: tras el piso blanco, 0,725; 0,710; 0,680; tras la pared roja, 0,457; 0,046; 0,034; al llegar a la luz, el aporte es 5,48; 0,55; 0,41, un color rojizo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d3-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">UN CAMINO DE LUZ EN LA CAJA DE CORNELL, VISTO DESDE ARRIBA</text>
+<path d="M60.0 60.0L60.0 420.0" class="ln s-apl" style="stroke-width:7"/>
+<path d="M420.0 60.0L420.0 420.0" class="ln s-enl" style="stroke-width:7"/>
+<path d="M60.0 60.0L420.0 60.0" class="ln" style="stroke-width:7"/>
+<path d="M60.0 420.0L420.0 420.0" class="ln ln-d"/>
+<text x="72.0" y="82.0" class="t t-s k-apl t-b" text-anchor="start">pared roja</text>
+<text x="408.0" y="82.0" class="t t-s k-enl t-b" text-anchor="end">pared verde</text>
+<text x="240.0" y="50.0" class="t t-s t-b" text-anchor="middle">fondo blanco (z = −1)</text>
+<text x="416.0" y="436.0" class="t t-s t-m" text-anchor="end">frente abierto (z = 0)</text>
+<rect x="186.0" y="186.0" width="108.0" height="108.0" rx="2" class="c-fis" style="fill-opacity:.35;stroke-dasharray:4 3"/>
+<text x="292.0" y="180.0" class="t t-s t-b k-fis" text-anchor="end">luz</text>
+<circle cx="175.2" cy="204.0" r="72.0" class="caja"/>
+<circle cx="312.0" cy="294.0" r="54.0" class="caja"/>
+<rect x="200.0" y="501.0" width="80.0" height="26.0" rx="6" class="c-red"/>
+<text x="240.0" y="519.0" class="t t-s t-b" text-anchor="middle">cámara</text>
+<path d="M240.0 499.0L224.0 380.8" class="ln s-tra" style="stroke-width:2.5" marker-end="url(#a11d3-tra)"/>
+<text x="258.0" y="470.0" class="t t-b k-tra" text-anchor="start">①</text>
+<path d="M222.0 376.8L64.0 340.8" class="ln s-tra" style="stroke-width:2.5" marker-end="url(#a11d3-tra)"/>
+<text x="141.0" y="396.8" class="t t-b k-tra" text-anchor="middle">②</text>
+<path d="M60.0 340.8L204.0 250.8" class="ln s-tra" style="stroke-width:2.5" marker-end="url(#a11d3-tra)"/>
+<text x="126.0" y="285.8" class="t t-b k-tra" text-anchor="middle">③</text>
+<circle cx="222.0" cy="376.8" r="4" class="k-tra"/>
+<circle cx="60.0" cy="340.8" r="4" class="k-tra"/>
+<text x="470.0" y="70.0" class="t t-s t-b" text-anchor="start">Rendimiento T del camino (por canal rojo; verde; azul)</text>
+<rect x="470.0" y="84.0" width="400.0" height="72.0" rx="6" class="caja"/>
+<text x="482.0" y="106.0" class="t t-b" text-anchor="start">① piso blanco</text>
+<text x="482.0" y="126.0" class="t t-s t-m" text-anchor="start">albedo (0,725; 0,710; 0,680)</text>
+<text x="482.0" y="144.0" class="t t-s t-b t-mono" text-anchor="start">T = (0,725; 0,710; 0,680)</text>
+<rect x="470.0" y="168.0" width="400.0" height="72.0" rx="6" class="c-apl"/>
+<text x="482.0" y="190.0" class="t t-b" text-anchor="start">② pared roja</text>
+<text x="482.0" y="210.0" class="t t-s t-m" text-anchor="start">albedo (0,630; 0,065; 0,050)</text>
+<text x="482.0" y="228.0" class="t t-s t-b t-mono" text-anchor="start">T = (0,457; 0,046; 0,034)</text>
+<rect x="470.0" y="252.0" width="400.0" height="72.0" rx="6" class="c-fis"/>
+<text x="482.0" y="274.0" class="t t-b" text-anchor="start">③ luz, Le = 12</text>
+<text x="482.0" y="294.0" class="t t-s t-m" text-anchor="start">T × 12</text>
+<text x="482.0" y="312.0" class="t t-s t-b t-mono" text-anchor="start">aporte = (5,48; 0,55; 0,41)</text>
+<path d="M670.0 156.0L670.0 168.0" class="ln" style="stroke-width:1.5" marker-end="url(#a11d3-m)"/>
+<path d="M670.0 240.0L670.0 252.0" class="ln" style="stroke-width:1.5" marker-end="url(#a11d3-m)"/>
+<rect x="470.0" y="346.0" width="400.0" height="96.0" rx="6" class="caja"/>
+<text x="482.0" y="368.0" class="t t-s" text-anchor="start">El camino llega a un punto del piso que la cámara ve</text>
+<text x="482.0" y="384.0" class="t t-s" text-anchor="start">blanco, pero la muestra es casi roja pura: la luz rebotó</text>
+<text x="482.0" y="400.0" class="t t-s" text-anchor="start">en la pared roja. Promediados miles de caminos así,</text>
+<text x="482.0" y="416.0" class="t t-s" text-anchor="start">el piso junto a la pared roja se tiñe de rojo: es el</text>
+<text x="482.0" y="432.0" class="t t-s t-b" text-anchor="start">sangrado de color.</text>
+<text x="470.0" y="470.0" class="t t-s t-m" text-anchor="start">Vista desde arriba: el camino sube y baja entre el piso, la pared y el techo.</text>
+</svg></div><figcaption><b>Un camino de luz en la caja de Cornell, visto desde arriba.</b> El camino sale de la cámara y toca el piso blanco, rebota hacia la pared roja y de ahí hacia la luz. Cada rebote multiplica el rendimiento por el albedo de la superficie: al llegar a la luz, la muestra es rojiza. Promediados miles de caminos así, la pared blanca del fondo y el piso cercanos a la pared roja se vuelven rosados.</figcaption></figure><div class="prose"><p>El rendimiento de ese camino se ve con números: tras el piso, <span class="math">T = (0{,}725;\ 0{,}710;\ 0{,}680)</span>; tras la pared roja, <span class="math">T = (0{,}457;\ 0{,}046;\ 0{,}034)</span>; y al llegar a la luz suma <span class="math">T \times 12 = (5{,}48;\ 0{,}55;\ 0{,}41)</span>. Una muestra casi roja pura desde un punto del piso que la cámara ve blanco. Eso es el <b>sangrado de color</b> (<i>color bleeding</i>), y ninguno de los métodos anteriores del curso puede producirlo.</p></div><figure class="fig fig-flujo" id="11-diagrama-4"><div class="lienzo"><svg viewBox="0 0 880 690" style="min-width:760px" role="img" aria-label="Diagrama de flujo del trazado de caminos. Para cada píxel y cada muestra se lanza un rayo por un punto al azar del píxel. Se intersecta con la escena. Si no choca, el camino termina y aporta cero. Si choca con la luz, suma T por Le y termina. Si choca con una superficie: muestrea la luz directa con un rayo de sombra y suma T por albedo por el aporte; pregunta si se alcanzó el máximo de rebotes, y si sí termina; aplica la ruleta rusa, que termina el camino con probabilidad uno menos q o divide T entre q; elige una dirección por coseno, multiplica T por el albedo y vuelve a lanzar un rayo desde el choque, repitiendo el bucle." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d4-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">EL BUCLE DEL TRAZADO DE CAMINOS: UNA MUESTRA DE UN PÍXEL</text>
+<rect x="150.0" y="40.0" width="300.0" height="44.0" rx="6" class="c-red"/>
+<text x="300.0" y="58.0" class="t t-s t-b" text-anchor="middle">Rayo de la cámara por un punto</text>
+<text x="300.0" y="74.0" class="t t-s" text-anchor="middle">al azar del píxel; T = (1; 1; 1)</text>
+<path d="M300.0 84.0L300.0 108.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<rect x="150.0" y="108.0" width="300.0" height="40.0" rx="6" class="caja"/>
+<text x="300.0" y="124.0" class="t t-s t-b" text-anchor="middle">Intersectar con la escena:</text>
+<text x="300.0" y="140.0" class="t t-s" text-anchor="middle">el choque más cercano</text>
+<path d="M300.0 148.0L300.0 168.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<path d="M300.0 169.0L400.0 198.0L300.0 227.0L200.0 198.0z" class="caja"/>
+<text x="300.0" y="202.0" class="t t-s t-b" text-anchor="middle">¿Chocó?</text>
+<path d="M400.0 198.0L520.0 198.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="410.0" y="190.0" class="t t-s t-b" text-anchor="start">no</text>
+<rect x="520.0" y="176.0" width="300.0" height="44.0" rx="6" class="caja"/>
+<text x="670.0" y="196.0" class="t t-s t-b" text-anchor="middle">Fin: aporta 0</text>
+<text x="670.0" y="211.0" class="t t-s t-m" text-anchor="middle">(el rayo se fue por la abertura)</text>
+<path d="M300.0 227.0L300.0 252.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="308.0" y="244.0" class="t t-s t-b" text-anchor="start">sí</text>
+<path d="M300.0 253.0L400.0 282.0L300.0 311.0L200.0 282.0z" class="caja"/>
+<text x="300.0" y="286.0" class="t t-s t-b" text-anchor="middle">¿Es la luz?</text>
+<path d="M400.0 282.0L520.0 282.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="410.0" y="274.0" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="520.0" y="254.0" width="340.0" height="56.0" rx="6" class="c-fis"/>
+<text x="690.0" y="272.0" class="t t-s t-b" text-anchor="middle">Suma T × Le y termina</text>
+<text x="690.0" y="288.0" class="t t-s t-m" text-anchor="middle">Le = 12 en la luz de la caja; con luz directa,</text>
+<text x="690.0" y="302.0" class="t t-s t-m" text-anchor="middle">solo si el rayo viene de la cámara</text>
+<path d="M300.0 311.0L300.0 336.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="308.0" y="328.0" class="t t-s t-b" text-anchor="start">no</text>
+<rect x="150.0" y="336.0" width="300.0" height="54.0" rx="6" class="c-enl"/>
+<text x="300.0" y="351.0" class="t t-s t-b" text-anchor="middle">Luz directa: un punto al azar de la luz,</text>
+<text x="300.0" y="367.0" class="t t-s" text-anchor="middle">un rayo de sombra; si no hay nada en medio,</text>
+<text x="300.0" y="383.0" class="t t-s" text-anchor="middle">suma T × albedo × aporte</text>
+<path d="M300.0 390.0L300.0 414.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<path d="M300.0 415.0L410.0 444.0L300.0 473.0L190.0 444.0z" class="caja"/>
+<text x="300.0" y="448.0" class="t t-s t-b" text-anchor="middle">¿Quedan rebotes?</text>
+<path d="M410.0 444.0L520.0 444.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="420.0" y="436.0" class="t t-s t-b" text-anchor="start">no</text>
+<rect x="520.0" y="422.0" width="300.0" height="44.0" rx="6" class="caja"/>
+<text x="670.0" y="449.0" class="t t-s t-b" text-anchor="middle">Fin: se descarta el resto</text>
+<path d="M300.0 473.0L300.0 498.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<text x="308.0" y="490.0" class="t t-s t-b" text-anchor="start">sí</text>
+<rect x="150.0" y="498.0" width="300.0" height="54.0" rx="6" class="c-enl"/>
+<text x="300.0" y="513.0" class="t t-s t-b" text-anchor="middle">Ruleta rusa: continuar con probabilidad q,</text>
+<text x="300.0" y="529.0" class="t t-s" text-anchor="middle">y si continúa, T = T / q</text>
+<text x="300.0" y="545.0" class="t t-s" text-anchor="middle">(si no, el camino termina)</text>
+<path d="M300.0 552.0L300.0 576.0" class="ln" style="stroke-width:2" marker-end="url(#a11d4-m)"/>
+<rect x="150.0" y="576.0" width="300.0" height="54.0" rx="6" class="caja"/>
+<text x="300.0" y="591.0" class="t t-s t-b" text-anchor="middle">Elegir una dirección al azar (por coseno)</text>
+<text x="300.0" y="607.0" class="t t-s" text-anchor="middle">T = T × albedo</text>
+<text x="300.0" y="623.0" class="t t-s" text-anchor="middle">nuevo rayo desde el choque</text>
+<path d="M150 603 L60 603 L60 128 L148 128" class="ln s-tra" style="stroke-width:2.5" marker-end="url(#a11d4-tra)"/>
+<text x="70.0" y="370.0" class="t t-s k-tra t-b" text-anchor="start">otro rebote</text>
+<text x="520.0" y="520.0" class="t t-s t-m" text-anchor="start">Los dos recuadros verdes son las mejoras de la sección</text>
+<text x="520.0" y="536.0" class="t t-s t-m" text-anchor="start">siguiente: sin ellos, el bucle es el del código de arriba.</text>
+<text x="520.0" y="580.0" class="t t-s" text-anchor="start">Al final, el aporte de la muestra se promedia</text>
+<text x="520.0" y="596.0" class="t t-s" text-anchor="start">con el de las demás muestras del mismo píxel.</text>
+</svg></div><figcaption><b>El bucle del trazado de caminos.</b> Cada muestra de cada píxel recorre este diagrama. Los rombos son las decisiones. Los recuadros en verde son la luz directa y la ruleta rusa, que se explican en la sección siguiente; sin ellos el bucle es el del código de arriba. La flecha de la izquierda es lo que vuelve a lanzar: un nuevo rayo desde el último choque.</figcaption></figure><div class="prose"><p>Los rebotes máximos no pueden ser infinitos, y cortar tiene un costo. En la caja de Cornell, midiendo con el motor del laboratorio la radiancia lineal promedio de la imagen (160 × 120 píxeles, 16 muestras cada uno, muestreo de la luz y sin ruleta rusa, semilla 2024), cada rebote agrega menos:</p><div class="tbl"><table><thead><tr><th>Rebotes máximos</th><th>1 (solo directa)</th><th>2</th><th>3</th><th>5</th><th>8</th><th>20</th></tr></thead><tbody><tr><td>Rojo</td><td>0,1805</td><td>0,2070</td><td>0,2200</td><td>0,2282</td><td>0,2327</td><td>0,2327</td></tr><tr><td>Verde</td><td>0,1735</td><td>0,1941</td><td>0,2035</td><td>0,2085</td><td>0,2118</td><td>0,2115</td></tr><tr><td>Azul</td><td>0,1625</td><td>0,1751</td><td>0,1799</td><td>0,1813</td><td>0,1833</td><td>0,1829</td></tr></tbody></table></div><p>La luz indirecta es entre el 11 % (azul) y el 22 % (rojo) de la imagen, y el primer rebote ya trae la mitad: pasar de 1 a 2 suma 0,0265 de los 0,0522 que suma pasar de 1 a 20, en rojo. El rojo sube más que el azul: ese tinte es el sangrado. (Las diferencias en el último dígito entre 8 y 20 rebotes son ruido de muestreo.)</p></div><div class="lab" id="11-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una caja de Cornell con trazado de caminos que se refina en vivo: mira el color sangrar de las paredes rojas y verdes</h3></div><p class="hint">Deja correr el laboratorio con los valores por omisión y mira cómo la imagen pasa del ruido a la caja. Cambia «Qué se ve» a «Solo la indirecta»: es lo que ningún método anterior del curso puede dibujar, y es rojizo junto a la pared roja y verdoso junto a la verde. Con «Rebotes máximos» en 1 desaparece. Pasa a «Uniforme» y a «Solo por azar» y compara el ruido con el mismo número de muestras.</p><style>
+[id="11-lab-1"] .c11a-fig{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+[id="11-lab-1"] .c11a-fig canvas{width:100%;height:auto;aspect-ratio:4/3;border:1px solid var(--line);border-radius:8px;background:#000;image-rendering:auto}
+[id="11-lab-1"] .c11a-lado{display:grid;gap:8px}
+[id="11-lab-1"] .c11a-barra{height:10px;border-radius:5px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+[id="11-lab-1"] .c11a-barra i{display:block;height:100%;width:0;background:var(--accent)}
+[id="11-lab-1"] .c11a-par{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font:500 .82rem var(--f-mono);align-items:center}
+[id="11-lab-1"] .c11a-par i{display:inline-block;width:46px;height:16px;border-radius:4px;border:1px solid var(--line)}
+@media (max-width:640px){[id="11-lab-1"] .c11a-fig{grid-template-columns:1fr}}
+</style>
+<div class="opciones">
+  <label>Rebotes máximos (1 = solo luz directa)
+    <select id="c11a-prof">
+      <option value="1">1: solo luz directa</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="5" selected>5</option>
+      <option value="8">8</option>
+      <option value="20">20</option>
+    </select>
+  </label>
+  <label>Dirección de cada rebote
+    <select id="c11a-dir">
+      <option value="coseno" selected>Por coseno</option>
+      <option value="uniforme">Uniforme</option>
+    </select>
+  </label>
+  <label>Luz directa
+    <select id="c11a-luz">
+      <option value="si" selected>Muestreando la luz</option>
+      <option value="no">Solo por azar</option>
+    </select>
+  </label>
+  <label>Ruleta rusa
+    <select id="c11a-rr">
+      <option value="si" selected>Activada</option>
+      <option value="no">Apagada</option>
+    </select>
+  </label>
+  <label>Qué se ve
+    <select id="c11a-ver">
+      <option value="todo" selected>La imagen completa</option>
+      <option value="dir">Solo la luz directa</option>
+      <option value="ind">Solo la indirecta (×4)</option>
+    </select>
+  </label>
+  <label>Meta de muestras por píxel
+    <select id="c11a-meta">
+      <option value="16">16</option>
+      <option value="64">64</option>
+      <option value="256" selected>256</option>
+      <option value="1024">1.024</option>
+    </select>
+  </label>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="c11a-pausa" aria-pressed="false">Pausar</button>
+  <button type="button" id="c11a-reinicia">Reiniciar</button>
+</div>
+<div class="c11a-fig">
+  <canvas id="c11a-lienzo" width="160" height="120" role="img" aria-label="La caja de Cornell del curso vista con trazado de caminos, que se refina con cada muestra: pared izquierda roja, derecha verde, luz en el techo y dos esferas blancas"></canvas>
+  <div class="c11a-lado">
+    <div class="c11a-barra" aria-hidden="true"><i id="c11a-prog"></i></div>
+    <div class="c11a-par" id="c11a-par"></div>
+  </div>
+</div>
+<div class="readout texto" id="c11a-out" aria-live="polite"></div>
+<p class="hint">Cada píxel promedia muestras: cada una es un camino de luz al azar. El laboratorio calcula 160 × 120 píxeles por tramos de unos 12 ms, se detiene solo en la meta y se pausa cuando sale de la pantalla. Los dos cuadros de la derecha muestran la parte <em>indirecta</em> (la que rebotó antes de llegar a la luz) de dos tiras de la pared del fondo, pegadas a la pared roja y a la verde.</p></div></section>
+<section><h2>Ruido, muestreo por importancia y ruleta rusa</h2><div class="prose"><p>El ruido es el precio del método, y casi todo el arte del trazado de caminos es bajarlo sin sesgar el resultado. Hay tres herramientas, y las tres están en el laboratorio de arriba.</p><h3>Muestreo por importancia</h3></div><div class="analogia"><b>Imagínalo así</b><p>Para promediar las estaturas de una ciudad que tiene un barrio de jugadores de baloncesto, no te conviene visitar los barrios con la misma frecuencia: si sabes que en ese barrio la estatura varía mucho, visítalo más. Pero al promediar corrige por la frecuencia de visita, para no pensar que toda la ciudad es de gigantes.</p></div><div class="prose"><p>El <b>muestreo por importancia</b> (<i>importance sampling</i>) elige los puntos con una densidad <span class="math">p</span> parecida a la función que se integra. El estimador es el mismo, <span class="math">f/p</span>, pero si <span class="math">p</span> sigue a <span class="math">f</span> el cociente casi no varía y la varianza baja. En el caso perfecto, <span class="math">p \propto f</span>, el cociente es una constante y la varianza es cero.</p><p>El ejemplo más claro está en el hemisferio: se quiere estimar <span class="math">\int_\Omega \cos\theta\, d\omega = \pi</span>.</p><ul><li><b>Muestreo uniforme.</b> Con <span class="math">p = 1/(2\pi)</span> cada muestra vale <span class="math">X = f/p = 2\pi\cos\theta</span>, y como <span class="math">\cos\theta</span> es uniforme en <span class="math">[0, 1]</span>, la media es <span class="math">\pi</span> y la varianza por muestra es <span class="math">\pi^2/3 = 3{,}29</span> (desvío 1,8138).</li><li><b>Muestreo por coseno.</b> Con <span class="math">p = \cos\theta/\pi</span> cada muestra vale <span class="math">X = \cos\theta / (\cos\theta/\pi) = \pi</span>, siempre. La varianza es 0.</li></ul><p>Con <span class="math">N = 16</span> muestras, el desvío del uniforme es <span class="math">1{,}8138/\sqrt{16} = 0{,}4535</span> y el del coseno, 0. Con la luz real la función ya no es solo el coseno y la varianza no llega a cero, pero el principio es el mismo.</p></div><div class="lab" id="11-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Muestreo uniforme frente a muestreo por importancia con el mismo número de muestras</h3></div><p class="hint">Con N = 16 y «cos θ», el muestreo uniforme reparte 200 estimaciones alrededor de π con un desvío de 0,45, y el de coseno las pone todas sobre la línea. Sube N a 1.024: el desvío uniforme baja a 0,057, es decir, 8 veces menos con 64 veces más muestras (1/√64). Cambia a la ventana brillante: el coseno ya no es perfecto, y el desvío del uniforme sigue siendo mayor.</p><style>
+[id="11-lab-3"] .c11c-svg{width:100%;height:auto;display:block;background:var(--paper);border-radius:8px}
+[id="11-lab-3"] .c11c-svg text{font-family:var(--f-display);fill:var(--ink)}
+[id="11-lab-3"] .c11c-svg .m{fill:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Lo que se integra
+    <select id="c11c-f">
+      <option value="cos" selected>cos θ (la integral vale π)</option>
+      <option value="vent">cos θ × luz que llega (una ventana brillante)</option>
+    </select>
+  </label>
+  <label>Muestras por estimación (N)
+    <select id="c11c-n">
+      <option value="1">1</option>
+      <option value="4">4</option>
+      <option value="16" selected>16</option>
+      <option value="64">64</option>
+      <option value="256">256</option>
+      <option value="1024">1.024</option>
+    </select>
+  </label>
+</div>
+<div class="btns"><button type="button" class="primary" id="c11c-otra">Otra tanda de 200 estimaciones</button></div>
+<svg class="c11c-svg" id="c11c-svg" viewBox="0 0 700 350" role="img" aria-label="Dos filas de 200 estimaciones de una integral sobre el hemisferio, una con muestreo uniforme y otra con muestreo por coseno, con el valor verdadero marcado, y a la derecha las direcciones de las primeras muestras vistas desde arriba"></svg>
+<div class="readout texto" id="c11c-out" aria-live="polite"></div>
+<p class="hint">Cada punto es el resultado de una estimación completa con N muestras. Cuanto más se juntan alrededor de la línea del valor verdadero, menos ruido. A la derecha, las direcciones de las primeras muestras vistas desde arriba (el centro es la normal): el muestreo uniforme las reparte parejo en el hemisferio y el de coseno las junta cerca de la normal, donde pesa más cos θ. La ventana brillante es un cono de 15° de radio a 35° de la normal con luz 8; el resto del cielo tiene luz 0,4. El valor verdadero y los desvíos teóricos se calculan con una cuadrícula fina.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide cómo baja el ruido de una integral de Monte Carlo con y sin muestreo por importancia</h3></div><p>Vas a guardar un programa de Node.js de unas 40 líneas que estima <span class="math">\int \cos\theta\, d\omega = \pi</span> de las dos maneras de la sección, repite cada estimación 2.000 veces y mide cuánto se dispersan los resultados. Guárdalo como <code>monte_carlo.js</code>. Solo hace cuentas; no toca archivos. Necesitas Node.js 18 o posterior.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// monte_carlo.js: estima la integral de cos θ sobre el hemisferio (vale π) con dos densidades distintas</span>
+<span class="ln">function crearAzar(semilla) {</span>
+<span class="ln">  var s = semilla &gt;&gt;&gt; 0;</span>
+<span class="ln">  return function () {</span>
+<span class="ln">    s = (s + 0x6D2B79F5) &gt;&gt;&gt; 0;</span>
+<span class="ln">    var t = s;</span>
+<span class="ln">    t = Math.imul(t ^ (t &gt;&gt;&gt; 15), t | 1);</span>
+<span class="ln">    t ^= t + Math.imul(t ^ (t &gt;&gt;&gt; 7), t | 61);</span>
+<span class="ln">    return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;</span>
+<span class="ln">  };</span>
+<span class="ln">}</span>
+<span class="ln">var azar = crearAzar(42);</span>
+<span class="ln"></span>
+<span class="ln">// Una estimación con N muestras. coseno = true: p = cos θ / π; false: p = 1 / (2π)</span>
+<span class="ln">function estimar(N, coseno) {</span>
+<span class="ln">  var suma = 0;</span>
+<span class="ln">  for (var i = 0; i &lt; N; i++) {</span>
+<span class="ln">    var c = coseno ? Math.sqrt(1 - azar()) : 1 - azar();  // cos θ de la dirección elegida</span>
+<span class="ln">    var p = coseno ? c / Math.PI : 1 / (2 * Math.PI);      // su densidad</span>
+<span class="ln">    suma += c / p;                                         // f / p, con f = cos θ</span>
+<span class="ln">  }</span>
+<span class="ln">  return suma / N;</span>
+<span class="ln">}</span>
+<span class="ln">function desvio(N, coseno, repeticiones) {</span>
+<span class="ln">  var v = [], media = 0, i;</span>
+<span class="ln">  for (i = 0; i &lt; repeticiones; i++) { v.push(estimar(N, coseno)); media += v[i]; }</span>
+<span class="ln">  media /= repeticiones;</span>
+<span class="ln">  var s = 0;</span>
+<span class="ln">  v.forEach(function (x) { s += (x - media) * (x - media); });</span>
+<span class="ln">  return Math.sqrt(s / (repeticiones - 1));</span>
+<span class="ln">}</span>
+<span class="ln">console.log("N       uniforme (medido)  teoría 1,8138/√N   por coseno");</span>
+<span class="ln">[1, 4, 16, 64, 256, 1024].forEach(function (N) {</span>
+<span class="ln">  console.log(String(N).padEnd(7), desvio(N, false, 2000).toFixed(4).padEnd(18), (1.8138 / Math.sqrt(N)).toFixed(4).padEnd(18), desvio(N, true, 2000).toFixed(4));</span>
+<span class="ln">});</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 35 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node monte_carlo.js</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> que el desvío del muestreo uniforme sigue la columna de la teoría, <span class="math">1{,}8138/\sqrt{N}</span>, y se divide por 2 cada vez que <span class="math">N</span> se multiplica por 4 (1,8150 con <span class="math">N = 1</span>, 0,4505 con 16, 0,0564 con 1.024); y que el desvío del muestreo por coseno es 0 en todas las filas, porque cada muestra vale exactamente <span class="math">\pi</span>.</p></div><div class="prose"><h3>Muestrear la luz</h3><p>El otro gran pedazo de ruido está en la luz misma. En la caja de Cornell la luz mide 0,09 de un techo de área 1: desde el centro del piso, solo el 2,8 % de los rayos por coseno le atina (<span class="math">1{,}05/(12\pi)</span>), y cuando le atina, aporta 12, mucho más que cualquier otra cosa. El resultado son píxeles negros y píxeles muy brillantes, las <b>luciérnagas</b> (<i>fireflies</i>).</p><p>La solución es no esperar a atinarle: en cada choque se elige un punto al azar <b>sobre la luz</b> y se lanza un <b>rayo de sombra</b> hacia él. Si no hay nada en medio, se suma su aporte. A este muestreo de la luz se le dice <b>luz directa explícita</b> (<i>next event estimation</i>). Se elige un punto con densidad uniforme sobre el área (<span class="math">p_A = 1/A</span>, con <span class="math">A = 0{,}09</span>) y se pasa a ángulo sólido con <span class="math">d\omega = \cos\theta_l\, dA / d^2</span>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// La luz directa que llega a p con normal n: un punto al azar de la luz y un rayo de sombra.</span>
+<span class="ln">// Se multiplica después por T y por el albedo.</span>
+<span class="ln">function luzDirecta(p, n, azar) {</span>
+<span class="ln">  var q = [0.35 + 0.3 * azar(), 0.999, -0.65 + 0.3 * azar()];        // punto al azar en el cuadrado de la luz</span>
+<span class="ln">  var w = restar(q, p), d2 = punto(w, w), dist = Math.sqrt(d2);</span>
+<span class="ln">  w = escalar(w, 1 / dist);</span>
+<span class="ln">  var cs = punto(n, w), cl = w[1];                                   // cosenos en la superficie y en la luz</span>
+<span class="ln">  if (cs &lt;= 0 || cl &lt;= 0) return 0;</span>
+<span class="ln">  var s = intersectar(sumar(p, escalar(n, 1e-4)), w);                // el rayo de sombra</span>
+<span class="ln">  if (s &amp;&amp; !s.luz &amp;&amp; s.t &lt; dist - 1e-3) return 0;                    // algo tapa la luz</span>
+<span class="ln">  return LE * cs * cl * AREA / (Math.PI * d2);                       // (albedo/π) · Le · cos · cos / (d² · p_A)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con esta función, el bucle cambia un poco. En cada choque suma <code>T · albedo · luzDirecta(...)</code>, y un rayo que cae en la luz por azar ya no suma nada (si no, la contaría dos veces), excepto el que sale directo de la cámara. Es la mejora que más rinde en la imagen. En el píxel (80, 100), sobre el piso delante de las esferas (160 × 120, canal verde, 400 repeticiones por cada columna), el ruido relativo medido es:</p><div class="tbl"><table><thead><tr><th>Muestras <span class="math">N</span></th><th>1</th><th>4</th><th>16</th><th>64</th><th>256</th></tr></thead><tbody><tr><td>Solo por azar</td><td>4,654</td><td>2,757</td><td>1,450</td><td>0,722</td><td>0,358</td></tr><tr><td>Muestreando la luz</td><td>0,818</td><td>0,384</td><td>0,200</td><td>0,097</td><td>0,048</td></tr></tbody></table></div></div><figure class="fig fig-comparacion" id="11-diagrama-5"><div class="lienzo"><svg viewBox="0 0 880 460" style="min-width:760px" role="img" aria-label="Gráfica de barras horizontales en escala logarítmica del ruido relativo de un píxel de la caja de Cornell según las muestras por píxel. Solo por azar: 4,654 con 1 muestra, 2,757 con 4, 1,450 con 16, 0,722 con 64 y 0,358 con 256. Muestreando la luz: 0,818, 0,384, 0,200, 0,097 y 0,048. Una marca punteada en cada fila indica 0,818 dividido por la raíz de N. Con 256 muestras, muestrear la luz reduce el ruido 7,5 veces." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d5-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d5-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d5-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">RUIDO RELATIVO DE UN PÍXEL SEGÚN LAS MUESTRAS POR PÍXEL (ESCALA LOGARÍTMICA)</text>
+<path d="M150.0 70.0L150.0 390.0" class="ln ln-d" style="stroke-opacity:.5"/>
+<text x="150.0" y="62.0" class="t t-s t-m" text-anchor="middle">0,03</text>
+<path d="M297.7 70.0L297.7 390.0" class="ln ln-d" style="stroke-opacity:.5"/>
+<text x="297.7" y="62.0" class="t t-s t-m" text-anchor="middle">0,1</text>
+<path d="M432.5 70.0L432.5 390.0" class="ln ln-d" style="stroke-opacity:.5"/>
+<text x="432.5" y="62.0" class="t t-s t-m" text-anchor="middle">0,3</text>
+<path d="M580.2 70.0L580.2 390.0" class="ln ln-d" style="stroke-opacity:.5"/>
+<text x="580.2" y="62.0" class="t t-s t-m" text-anchor="middle">1</text>
+<path d="M715.0 70.0L715.0 390.0" class="ln ln-d" style="stroke-opacity:.5"/>
+<text x="715.0" y="62.0" class="t t-s t-m" text-anchor="middle">3</text>
+<text x="20.0" y="114.0" class="t t-b" text-anchor="start">N = 1</text>
+<rect x="150.0" y="84.0" width="618.8" height="22.0" rx="3" class="c-apl"/>
+<text x="776.8" y="100.0" class="t t-s t-b" text-anchor="start">4,654</text>
+<rect x="150.0" y="110.0" width="405.5" height="22.0" rx="3" class="c-enl"/>
+<text x="563.5" y="126.0" class="t t-s t-b" text-anchor="start">0,818</text>
+<path d="M555.5 81.0L555.5 135.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<text x="20.0" y="176.0" class="t t-b" text-anchor="start">N = 4</text>
+<rect x="150.0" y="146.0" width="554.6" height="22.0" rx="3" class="c-apl"/>
+<text x="712.6" y="162.0" class="t t-s t-b" text-anchor="start">2,757</text>
+<rect x="150.0" y="172.0" width="312.8" height="22.0" rx="3" class="c-enl"/>
+<text x="470.8" y="188.0" class="t t-s t-b" text-anchor="start">0,384</text>
+<path d="M470.5 143.0L470.5 197.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<text x="20.0" y="238.0" class="t t-b" text-anchor="start">N = 16</text>
+<rect x="150.0" y="208.0" width="475.8" height="22.0" rx="3" class="c-apl"/>
+<text x="633.8" y="224.0" class="t t-s t-b" text-anchor="start">1,450</text>
+<rect x="150.0" y="234.0" width="232.7" height="22.0" rx="3" class="c-enl"/>
+<text x="390.7" y="250.0" class="t t-s t-b" text-anchor="start">0,200</text>
+<path d="M385.5 205.0L385.5 259.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<text x="20.0" y="300.0" class="t t-b" text-anchor="start">N = 64</text>
+<rect x="150.0" y="270.0" width="390.2" height="22.0" rx="3" class="c-apl"/>
+<text x="548.2" y="286.0" class="t t-s t-b" text-anchor="start">0,722</text>
+<rect x="150.0" y="296.0" width="144.0" height="22.0" rx="3" class="c-enl"/>
+<text x="302.0" y="312.0" class="t t-s t-b" text-anchor="start">0,097</text>
+<path d="M300.4 267.0L300.4 321.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<text x="20.0" y="362.0" class="t t-b" text-anchor="start">N = 256</text>
+<rect x="150.0" y="332.0" width="304.2" height="22.0" rx="3" class="c-apl"/>
+<text x="462.2" y="348.0" class="t t-s t-b" text-anchor="start">0,358</text>
+<rect x="150.0" y="358.0" width="57.7" height="22.0" rx="3" class="c-enl"/>
+<text x="215.7" y="374.0" class="t t-s t-b" text-anchor="start">0,048</text>
+<path d="M215.4 329.0L215.4 383.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<rect x="20.0" y="405.0" width="12.0" height="12.0" rx="2" class="c-apl"/>
+<text x="38.0" y="416.0" class="t t-s" text-anchor="start">solo por azar</text>
+<rect x="150.0" y="405.0" width="12.0" height="12.0" rx="2" class="c-enl"/>
+<text x="168.0" y="416.0" class="t t-s" text-anchor="start">muestreando la luz</text>
+<path d="M300.0 400.0L300.0 422.0" class="ln" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3"/>
+<text x="310.0" y="416.0" class="t t-s" text-anchor="start">0,818/√N, la raíz ideal desde la primera muestra</text>
+<text x="20.0" y="446.0" class="t t-s t-m" text-anchor="start">Medido: píxel (80, 100) de una imagen de 160 × 120, canal verde, 400 repeticiones por cada N, con 8 rebotes máximos.</text>
+</svg></div><figcaption><b>El ruido baja con la raíz de <span class="math">N</span>, y la luz muestreada lo baja de golpe.</b> Desvío relativo de un píxel (canal verde) en la caja de Cornell, en escala logarítmica, según las muestras por píxel, con dos estrategias. La marca punteada es <span class="math">0{,}818/\sqrt{N}</span>, la raíz perfecta a partir de la primera muestra. El muestreo de la luz queda sobre esa marca; el azar puro está muy arriba.</figcaption></figure><div class="prose"><p>Con 256 muestras el ruido es 7,5 veces menor, es decir, equivale a unas 55 veces más muestras (<span class="math">7{,}46^2</span>). Y de 1 a 256 muestras baja 17 veces en la columna de la luz muestreada, casi los 16 que predice <span class="math">\sqrt{256}</span>. En la de solo azar baja 13 veces: con pocas muestras, unas pocas luciérnagas dominan la media.</p><p>Las dos estrategias se pueden <b>combinar</b> con pesos para quedarse con lo mejor de cada una: es el <b>muestreo múltiple por importancia</b> (<i>multiple importance sampling</i>, MIS) de Veach y Guibas (1995), que usan los renderizadores de producción.</p><h3>Ruleta rusa</h3><p>Un camino tiene que parar, y cortarlo en el rebote <span class="math">k</span> descarta todo lo que aportaría después, lo que sesga el resultado hacia abajo (la tabla de arriba: con 5 rebotes se pierde el 1,9 % del rojo frente a 20). Se puede cortar sin sesgo con la <b>ruleta rusa</b> (<i>Russian roulette</i>): en cada rebote, el camino continúa con probabilidad <span class="math">q</span> y, si continúa, se divide su rendimiento entre <span class="math">q</span>:</p><div class="math-display">E\left[\text{aporte}\right] = q \cdot \frac{x}{q} + (1 - q) \cdot 0 = x</div><p>El promedio es el mismo <span class="math">x</span> del camino que no se corta, y los caminos que ya no pesan casi nada, los que tienen rendimiento bajo, se matan con más frecuencia. Se elige <span class="math">q</span> igual al mayor componente del rendimiento, con tope en 0,95. En la caja de Cornell (160 × 120, 16 muestras, 20 rebotes y la luz muestreada), el número medio de intersecciones por camino (rayos de sombra incluidos) baja de 7,66 a 4,09, un 47 % menos, con la misma radiancia roja media, 0,2327 en ambos casos. En el laboratorio la ruleta empieza en el tercer rebote (<code>k &gt;= 2</code>): los dos primeros siempre continúan. El costo es algo más de ruido, porque cada división entre <span class="math">q</span> amplifica los caminos que sobreviven. A cambio, el costo por muestra baja casi a la mitad.</p></div></section>
+<section><h2>Materiales basados en física: microfacetas y el modelo de Cook-Torrance</h2><div class="analogia"><b>Imagínalo así</b><p>Una pared pintada, vista de cerca, no es lisa: está llena de granos, cada uno con su inclinación. Cada grano es un espejito diminuto. Si todos apuntan casi igual, la pared se ve como un espejo; si apuntan para todos lados, difusa. La luz que ves en una dirección es la de los espejitos que, por casualidad, están inclinados justo para mandártela, menos los que otros granos tapan.</p></div><div class="prose"><p>Los materiales <b>PBR</b> (<i>physically based rendering</i>, «render basado en física») parten de esa idea, la <b>teoría de microfacetas</b> (<i>microfacet theory</i>): la superficie es un conjunto de microfacetas, cada una un espejo perfecto. Robert Cook y Kenneth Torrance la llevaron a los gráficos en 1982, sobre el trabajo de Torrance y Sparrow (1967). Para que una microfaceta mande luz de <span class="math">\omega_i</span> hacia <span class="math">\omega_o</span> su normal tiene que ser el <b>vector medio</b> (<i>half vector</i>) <span class="math">\mathbf{h}</span>, el que está a mitad de camino entre ambos, el mismo <span class="math">H</span> de Blinn-Phong. La BRDF tiene tres factores y un denominador:</p><div class="math-display">f_r(\omega_i, \omega_o) = \frac{D(\mathbf{h})\; F(\omega_o \cdot \mathbf{h})\; G(\omega_i, \omega_o)}{4\,(\mathbf{n}\cdot\omega_i)\,(\mathbf{n}\cdot\omega_o)}</div><ul><li><span class="math">D</span> es la <b>distribución de normales</b> (<i>normal distribution function</i>): qué fracción de las microfacetas tiene la normal <span class="math">\mathbf{h}</span>. Controla qué tan ancho es el brillo.</li><li><span class="math">F</span> es el <b>Fresnel</b> del capítulo 10: cuánta luz refleja cada microfaceta según el ángulo.</li><li><span class="math">G</span> es el <b>término de geometría</b> (<i>geometry term</i>) o de sombra y enmascaramiento: qué fracción de las microfacetas orientadas hacia <span class="math">\mathbf{h}</span> no están tapadas por otras, ni para la luz ni para el ojo.</li><li>El denominador <span class="math">4(\mathbf{n}\cdot\omega_i)(\mathbf{n}\cdot\omega_o)</span> viene de cambiar la densidad de microfacetas por la de direcciones de salida.</li></ul></div><figure class="fig fig-esquema" id="11-diagrama-6"><div class="lienzo"><svg viewBox="0 0 880 520" style="min-width:780px" role="img" aria-label="Esquema de las microfacetas. Arriba, el perfil de una superficie rugosa ampliada, hecha de pequeñas facetas con distintas inclinaciones. La luz llega desde la izquierda y el ojo está a la derecha. Las microfacetas cuya normal coincide con el vector medio h, marcadas en azul, reflejan la luz hacia el ojo; esa es la fracción que mide la distribución D. Una microfaceta, en rosa, queda en la sombra de una vecina más alta y no recibe luz: de ese enmascaramiento y sombreado se ocupa el término G. Abajo, la BRDF de Cook-Torrance como producto: D por F por G, dividido por 4 veces n punto l por n punto v. F es el Fresnel de Schlick." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d6-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">UNA SUPERFICIE RUGOSA VISTA DE MUY CERCA: LA TEORÍA DE MICROFACETAS</text>
+<path d="M40.0 227.9L68.0 245.4" class="ln" style="stroke-width:2"/>
+<path d="M68.0 245.4L96.0 243.6" class="ln" style="stroke-width:2"/>
+<path d="M96.0 243.6L124.0 234.3" class="ln" style="stroke-width:2"/>
+<path d="M124.0 234.3L152.0 236.9" class="ln" style="stroke-width:2"/>
+<path d="M152.0 236.9L180.0 255.9" class="ln" style="stroke-width:2"/>
+<path d="M180.0 255.9L208.0 259.1" class="ln" style="stroke-width:2"/>
+<path d="M208.0 259.1L236.0 256.2" class="ln" style="stroke-width:2"/>
+<path d="M236.0 256.2L264.0 218.7" class="ln" style="stroke-width:2"/>
+<path d="M264.0 218.7L292.0 261.2" class="ln" style="stroke-width:2"/>
+<path d="M292.0 261.2L320.0 263.4" class="ln" style="stroke-width:2"/>
+<path d="M320.0 263.4L348.0 257.7" class="ln" style="stroke-width:2"/>
+<path d="M348.0 257.7L376.0 254.8" class="ln" style="stroke-width:2"/>
+<path d="M376.0 254.8L404.0 237.5" class="ln" style="stroke-width:2"/>
+<path d="M404.0 237.5L432.0 228.4" class="ln" style="stroke-width:2"/>
+<path d="M432.0 228.4L460.0 232.0" class="ln" style="stroke-width:2"/>
+<path d="M460.0 232.0L488.0 234.0" class="ln" style="stroke-width:2"/>
+<path d="M488.0 234.0L516.0 189.7" class="ln" style="stroke-width:2"/>
+<path d="M516.0 189.7L544.0 195.4" class="ln" style="stroke-width:2"/>
+<path d="M544.0 195.4L572.0 207.0" class="ln" style="stroke-width:2"/>
+<path d="M572.0 207.0L600.0 223.3" class="ln" style="stroke-width:2"/>
+<path d="M600.0 223.3L628.0 224.7" class="ln s-red" style="stroke-width:5"/>
+<path d="M628.0 224.7L656.0 227.2" class="ln" style="stroke-width:2"/>
+<path d="M656.0 227.2L684.0 233.6" class="ln" style="stroke-width:2"/>
+<path d="M684.0 233.6L712.0 236.8" class="ln" style="stroke-width:2"/>
+<path d="M712.0 236.8L740.0 236.2" class="ln s-red" style="stroke-width:5"/>
+<path d="M740.0 236.2L768.0 238.5" class="ln" style="stroke-width:2"/>
+<path d="M768.0 238.5L796.0 227.8" class="ln" style="stroke-width:2"/>
+<path d="M796.0 227.8L824.0 227.9" class="ln s-red" style="stroke-width:5"/>
+<text x="24.0" y="292.0" class="t t-s t-m" text-anchor="start">superficie ampliada</text>
+<path d="M549.7 147.4L612.0 221.0" class="ln s-fis" style="stroke-width:2" marker-end="url(#a11d6-fis)"/>
+<path d="M616.0 221.0L678.3 147.4" class="ln s-red" style="stroke-width:2.5" marker-end="url(#a11d6-red)"/>
+<path d="M661.7 159.9L724.0 233.5" class="ln s-fis" style="stroke-width:2" marker-end="url(#a11d6-fis)"/>
+<path d="M728.0 233.5L790.3 159.9" class="ln s-red" style="stroke-width:2.5" marker-end="url(#a11d6-red)"/>
+<path d="M292.0 261.2L320.0 263.4" class="ln s-apl" style="stroke-width:5"/>
+<path d="M241.7 185.7L267.2 216.0" class="ln s-fis ln-d" style="stroke-width:2" marker-end="url(#a11d6-fis)"/>
+<text x="261.2" y="210.0" class="t t-b k-apl" text-anchor="middle">✕</text>
+<text x="296.0" y="286.3" class="t t-s k-apl t-b" text-anchor="start">tapada por la cresta: G</text>
+<path d="M810.0 223.8L810.0 135.8" class="ln s-tra" style="stroke-width:2" marker-end="url(#a11d6-tra)"/>
+<text x="814.0" y="127.8" class="t t-s k-tra t-b" text-anchor="end">n de la microfaceta = h</text>
+<text x="40.0" y="60.0" class="t t-s k-fis t-b" text-anchor="start">la luz llega desde la izquierda  →</text>
+<text x="840.0" y="60.0" class="t t-s k-red t-b" text-anchor="end">→  el ojo mira desde la derecha</text>
+<text x="20.0" y="322.0" class="t t-s" text-anchor="start">En azul, las microfacetas con n = h: mandan la luz al ojo. Cuántas son lo dice D; cuántas de ellas no están tapadas, G;</text>
+<text x="20.0" y="338.0" class="t t-s" text-anchor="start">y cuánta luz refleja cada una, F. La superficie es más rugosa mientras las normales se dispersan más.</text>
+<rect x="20.0" y="360.0" width="200.0" height="112.0" rx="6" class="c-red"/>
+<text x="120.0" y="384.0" class="t t-b t-mono" text-anchor="middle">D(h)</text>
+<text x="120.0" y="404.0" class="t t-s t-b" text-anchor="middle">distribución de normales</text>
+<text x="120.0" y="422.0" class="t t-s" text-anchor="middle">¿cuántas microfacetas miran</text>
+<text x="120.0" y="436.0" class="t t-s" text-anchor="middle">hacia h? Controla el ancho</text>
+<text x="120.0" y="450.0" class="t t-s" text-anchor="middle">del brillo (GGX)</text>
+<text x="236.0" y="422.0" class="t t-b" text-anchor="middle">×</text>
+<rect x="252.0" y="360.0" width="200.0" height="112.0" rx="6" class="c-tra"/>
+<text x="352.0" y="384.0" class="t t-b t-mono" text-anchor="middle">F(v · h)</text>
+<text x="352.0" y="404.0" class="t t-s t-b" text-anchor="middle">Fresnel</text>
+<text x="352.0" y="422.0" class="t t-s" text-anchor="middle">¿cuánta luz refleja cada</text>
+<text x="352.0" y="436.0" class="t t-s" text-anchor="middle">microfaceta según el ángulo?</text>
+<text x="352.0" y="450.0" class="t t-s" text-anchor="middle">(Schlick, con F0)</text>
+<text x="468.0" y="422.0" class="t t-b" text-anchor="middle">×</text>
+<rect x="484.0" y="360.0" width="200.0" height="112.0" rx="6" class="c-enl"/>
+<text x="584.0" y="384.0" class="t t-b t-mono" text-anchor="middle">G(l, v)</text>
+<text x="584.0" y="404.0" class="t t-s t-b" text-anchor="middle">geometría</text>
+<text x="584.0" y="422.0" class="t t-s" text-anchor="middle">¿cuántas no están tapadas</text>
+<text x="584.0" y="436.0" class="t t-s" text-anchor="middle">por otras, para la luz y</text>
+<text x="584.0" y="450.0" class="t t-s" text-anchor="middle">para el ojo? (Smith)</text>
+<text x="700.0" y="422.0" class="t t-b" text-anchor="middle">÷</text>
+<rect x="716.0" y="360.0" width="144.0" height="112.0" rx="6" class="caja"/>
+<text x="788.0" y="384.0" class="t t-b t-mono" text-anchor="middle">4 (n·l)(n·v)</text>
+<text x="788.0" y="404.0" class="t t-s t-b" text-anchor="middle">normalización</text>
+<text x="788.0" y="422.0" class="t t-s" text-anchor="middle">de microfacetas a</text>
+<text x="788.0" y="436.0" class="t t-s" text-anchor="middle">direcciones de salida</text>
+<text x="20.0" y="498.0" class="t t-s t-m" text-anchor="start">fr = D · F · G / (4 (n·l)(n·v)), con GGX, Schlick y Smith: la forma de Karis (Unreal Engine 4, 2013).</text>
+</svg></div><figcaption><b>Una superficie rugosa vista de cerca.</b> Arriba, el perfil de la superficie con sus microfacetas: la luz llega desde la izquierda y el ojo está a la derecha. Las microfacetas en azul tienen la normal igual al vector medio <span class="math">\mathbf{h}</span> y mandan la luz al ojo: son las que cuenta <span class="math">D</span>. Las rosadas están tapadas por una vecina, y de eso se ocupa <span class="math">G</span>. Abajo, los tres factores de la BRDF.</figcaption></figure><div class="prose"><p>Los tres factores tienen forma cerrada. Los que usa el curso son los de Brian Karis, de Epic Games, en «Real Shading in Unreal Engine 4» (2013), que hoy son el estándar de la industria:</p><ul><li><span class="math">D</span>: la de <b>Trowbridge-Reitz</b>, a la que Walter y colegas (2007) llamaron <b>GGX</b> (por <i>ground glass</i>, vidrio esmerilado), con <span class="math">\alpha = \text{rugosidad}^2</span> (el cambio que propuso Disney en 2012 para que la rugosidad se sienta uniforme):</li></ul><div class="math-display">D(\mathbf{h}) = \frac{\alpha^2}{\pi\left((\mathbf{n}\cdot\mathbf{h})^2(\alpha^2 - 1) + 1\right)^2}</div><ul><li><span class="math">F</span>: la aproximación de <b>Schlick</b> (1994), la misma del capítulo 10: <span class="math">F = F_0 + (1 - F_0)(1 - \mathbf{v}\cdot\mathbf{h})^5</span>.</li><li><span class="math">G</span>: <b>Smith</b>, con la forma de Schlick para GGX, <span class="math">G_1(x) = x / (x(1 - k) + k)</span> y <span class="math">G = G_1(\mathbf{n}\cdot\omega_i)\,G_1(\mathbf{n}\cdot\omega_o)</span>. Karis usa <span class="math">k = (\text{rugosidad} + 1)^2 / 8</span> para luces puntuales.</li></ul><p>El <b>flujo metalizado-rugosidad</b> (<i>metallic-roughness workflow</i>) usa dos números por material, entre 0 y 1: la <b>rugosidad</b> (<i>roughness</i>: qué tan ancho es el brillo) y el <b>metalizado</b>. Un <b>dieléctrico</b> (<i>dielectric</i>: plástico, madera, la tetera) refleja un 4 % en el frente (<span class="math">F_0 = 0{,}04</span>) y el resto de la luz entra, rebota y sale por todas partes: es difuso, con el color base. Un metal refleja de verdad (su <span class="math">F_0</span> es el color base) y no tiene difuso: toda su luz sale por el brillo, y con el color del metal.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Cook-Torrance con GGX, Schlick y Smith. Devuelve el color de un punto; la luz tiene intensidad π,</span>
+<span class="ln">// para que el difuso sea el mismo kd · N·L de Blinn-Phong.</span>
+<span class="ln">function sombrearPBR(p, n, v, luz, base, rugosidad, metalizado) {</span>
+<span class="ln">  var l = normalizar(restar(luz, p)), h = normalizar(sumar(l, v));</span>
+<span class="ln">  var nl = Math.max(punto(n, l), 1e-4), nv = Math.max(punto(n, v), 1e-4);</span>
+<span class="ln">  var nh = Math.max(punto(n, h), 0), vh = Math.max(punto(v, h), 0);</span>
+<span class="ln">  var alfa = rugosidad * rugosidad, k = (rugosidad + 1) * (rugosidad + 1) / 8;</span>
+<span class="ln">  var d = nh * nh * (alfa * alfa - 1) + 1;</span>
+<span class="ln">  var D = alfa * alfa / (Math.PI * d * d);                                  // GGX</span>
+<span class="ln">  var G = (nl / (nl * (1 - k) + k)) * (nv / (nv * (1 - k) + k));            // Smith</span>
+<span class="ln">  return base.map(function (c) {</span>
+<span class="ln">    var f0 = 0.04 * (1 - metalizado) + c * metalizado;                      // reflectancia en el frente</span>
+<span class="ln">    var F = f0 + (1 - f0) * Math.pow(1 - vh, 5);                            // Schlick</span>
+<span class="ln">    var difuso = c * (1 - metalizado) / Math.PI, especular = D * F * G / (4 * nl * nv);</span>
+<span class="ln">    return 0.1 * c * (1 - metalizado) + Math.PI * nl * (difuso + especular);</span>
+<span class="ln">  });</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El brillo de GGX tiene un núcleo y una cola. Con la distribución <span class="math">D</span> en tres rugosidades, y con Blinn-Phong normalizado de exponente 128 (con <span class="math">D = (n+2)/(2\pi)\,\cos^n\theta</span>) como referencia:</p><div class="tbl"><table><thead><tr><th>Ángulo entre <span class="math">\mathbf{n}</span> y <span class="math">\mathbf{h}</span></th><th>GGX, rugosidad 0,1</th><th>GGX, rugosidad 0,35</th><th>GGX, rugosidad 0,8</th><th>Blinn-Phong, <span class="math">n = 128</span></th></tr></thead><tbody><tr><td>0°</td><td>3.183</td><td>21,2</td><td>0,777</td><td>20,7</td></tr><tr><td>10°</td><td>0,0348</td><td>2,39</td><td>0,714</td><td>2,92</td></tr><tr><td>30°</td><td>0,00051</td><td>0,0700</td><td>0,420</td><td><span class="math">2 \cdot 10^{-7}</span></td></tr></tbody></table></div><p>Con rugosidad 0,35 (<span class="math">\alpha = 0{,}1225</span>), GGX y Blinn-Phong de <span class="math">n = 128</span> casi coinciden en el centro y a 10°: <span class="math">n \approx 2/\alpha^2 - 2 = 131</span> es la correspondencia aproximada entre ambos. Pero a 30° GGX vale 0,07 y Blinn-Phong, unas 300.000 veces menos: GGX tiene una <b>cola larga</b>, y por eso los materiales PBR tienen un halo suave alrededor del brillo, más parecido a una superficie real. En el centro del brillo de la tetera, con el material del curso, Blinn-Phong da en lineal (1,21; 0,69; 0,54), sRGB (255; 216; 195), y el PBR de rugosidad 0,35 da (1,40; 0,88; 0,74), sRGB (255; 242; 223): más claro: el brillo del PBR vale 0,70 y el de Blinn-Phong 0,50.</p><p>La conservación de energía de la sección 2 se verifica también aquí. El albedo direccional del lóbulo especular, con <span class="math">F = 1</span>, es:</p><div class="tbl"><table><thead><tr><th>Rugosidad</th><th>0,1</th><th>0,35</th><th>0,8</th></tr></thead><tbody><tr><td>Mirando de frente (0°)</td><td>1,001</td><td>0,958</td><td>0,515</td></tr><tr><td>A 60°</td><td>0,749</td><td>0,645</td><td>0,491</td></tr></tbody></table></div><p>Nunca pasa de 1 (el 1,001 es el error de la cuadratura numérica), pero con rugosidad alta pierde casi la mitad de la energía: el modelo de un solo rebote entre microfacetas ignora la luz que rebota dos veces dentro de la rugosidad. Las correcciones de <b>dispersión múltiple</b> (<i>multiple scattering</i>) de Kulla y Conty (2017) devuelven esa energía; los motores actuales las incluyen.</p></div><div class="lab" id="11-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mueve la rugosidad y el metalizado de un material PBR y compara con Blinn-Phong</h3></div><p class="hint">Con los valores por omisión, la esfera de la izquierda es Blinn-Phong con n = 128 y la de la derecha, PBR con rugosidad 0,35: brillos parecidos, pero el PBR tiene un halo más suave. Sube el metalizado a 1: el color difuso desaparece y el brillo toma el color de la tetera. Baja la rugosidad a 0,1: el brillo se vuelve un punto blanco recortado. Mira la gráfica de abajo: es la forma del lóbulo de cada modelo. Usa «Igualar el exponente a la rugosidad» para ver cuánto se parecen.</p><style>
+[id="11-lab-2"] .c11b-par{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+[id="11-lab-2"] .c11b-par figure{margin:0;display:grid;gap:4px}
+[id="11-lab-2"] .c11b-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="11-lab-2"] .c11b-par canvas{width:100%;height:auto;aspect-ratio:4/3;border:1px solid var(--line);border-radius:8px;background:#000}
+[id="11-lab-2"] .c11b-curva{width:100%;height:auto;display:block;background:var(--paper);border-radius:8px}
+[id="11-lab-2"] .c11b-curva text{font-family:var(--f-display);fill:var(--ink)}
+[id="11-lab-2"] .c11b-curva .m{fill:var(--muted)}
+@media (max-width:560px){[id="11-lab-2"] .c11b-par{grid-template-columns:1fr}}
+</style>
+<div class="ctls">
+  <label class="ctl">Rugosidad (PBR) <output id="c11b-rug-o">0,35</output><input id="c11b-rug" type="range" min="0.05" max="1" step="0.01" value="0.35"></label>
+  <label class="ctl">Metalizado (PBR) <output id="c11b-met-o">0,00</output><input id="c11b-met" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label class="ctl">Exponente n de Blinn-Phong <output id="c11b-n-o">128</output><input id="c11b-n" type="range" min="4" max="512" step="1" value="128"></label>
+  <label class="ctl">Giro de la luz alrededor de la esfera <output id="c11b-giro-o">0°</output><input id="c11b-giro" type="range" min="-120" max="120" step="1" value="0"></label>
+</div>
+<div class="btns">
+  <button type="button" id="c11b-igualar">Igualar el exponente a la rugosidad</button>
+  <button type="button" id="c11b-reset">Valores del curso</button>
+</div>
+<div class="c11b-par">
+  <figure><canvas id="c11b-c0" width="200" height="150" role="img" aria-label="Una esfera con el material de la tetera sombreada con Blinn-Phong"></canvas><figcaption>Blinn-Phong (difuso + ks · (N·H)ⁿ, ks = 0,5)</figcaption></figure>
+  <figure><canvas id="c11b-c1" width="200" height="150" role="img" aria-label="La misma esfera sombreada con el modelo físico de Cook-Torrance con GGX"></canvas><figcaption>PBR: Cook-Torrance con GGX, Schlick y Smith</figcaption></figure>
+</div>
+<svg class="c11b-curva" id="c11b-curva" viewBox="0 0 640 210" role="img" aria-label="Curvas de la distribución de normales de las microfacetas en escala logarítmica según el ángulo con el vector medio: GGX con la rugosidad elegida y Blinn-Phong normalizado con el exponente elegido"></svg>
+<div class="readout texto" id="c11b-out" aria-live="polite"></div>
+<p class="hint">La cámara es la del curso (ojo en (0; 4; 9)) mirando a la esfera de radio 1 del capítulo 6, con el campo de visión cerrado a 17°. La luz es la del curso, puntual en (5; 8; 6) y de intensidad 1 (en el PBR, de intensidad π, para que el término difuso sea el mismo kd · N·L). Se calcula en lineal y se convierte a sRGB al final, con recorte. El color base es el de la tetera, #D9773B; el dieléctrico tiene F0 = 0,04 y el metal usa el color base como F0. Esta escena no tiene luz de entorno: un metal solo brilla donde su reflejo toca la luz puntual, y por eso, fuera del brillo, se ve casi negro.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Comprueba que un material basado en física conserva la energía</h3></div><p>Vas a guardar un programa de Node.js de unas 30 líneas que calcula, con una integral numérica sobre el hemisferio, el albedo direccional del lóbulo especular de GGX para varias rugosidades. Guárdalo como <code>albedo_ggx.js</code>. Solo hace cuentas; no toca archivos. Necesitas Node.js 18 o posterior.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// albedo_ggx.js: el albedo direccional del lóbulo especular de GGX (F = 1) para varias rugosidades</span>
+<span class="ln">function ggx(nh, a) { var d = nh * nh * (a * a - 1) + 1; return a * a / (Math.PI * d * d); }</span>
+<span class="ln">function g1(x, k) { return x / (x * (1 - k) + k); }</span>
+<span class="ln">function albedo(rug, anguloVista) {</span>
+<span class="ln">  var a = rug * rug, k = (rug + 1) * (rug + 1) / 8, nv = Math.cos(anguloVista), v = [Math.sin(anguloVista), 0, nv];</span>
+<span class="ln">  var mt = 600, mp = 600, suma = 0;</span>
+<span class="ln">  for (var i = 0; i &lt; mt; i++) for (var j = 0; j &lt; mp; j++) {</span>
+<span class="ln">    var th = (i + 0.5) / mt * Math.PI / 2, fi = (j + 0.5) / mp * 2 * Math.PI;</span>
+<span class="ln">    var l = [Math.sin(th) * Math.cos(fi), Math.sin(th) * Math.sin(fi), Math.cos(th)];</span>
+<span class="ln">    var h = [l[0] + v[0], l[1] + v[1], l[2] + v[2]], lh = Math.hypot(h[0], h[1], h[2]), nh = h[2] / lh;</span>
+<span class="ln">    var f = ggx(nh, a) * g1(l[2], k) * g1(nv, k) / (4 * l[2] * nv);   // D · G / (4 n·l n·v), con F = 1</span>
+<span class="ln">    suma += f * l[2] * Math.sin(th) * (Math.PI / 2 / mt) * (2 * Math.PI / mp);</span>
+<span class="ln">  }</span>
+<span class="ln">  return suma;</span>
+<span class="ln">}</span>
+<span class="ln">[0.1, 0.35, 0.8].forEach(function (r) {</span>
+<span class="ln">  console.log("rugosidad", r, " de frente:", albedo(r, 0).toFixed(3), " a 60 grados:", albedo(r, Math.PI / 3).toFixed(3));</span>
+<span class="ln">});</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node albedo_ggx.js</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> que ningún valor pasa de 1 (salvo un 1,001 por el error de la integral numérica), y que baja cuando la rugosidad sube: con 0,8 y de frente se pierde casi la mitad de la energía (0,515), porque el modelo no cuenta la luz que rebota dos veces entre microfacetas. Cambia <code>mt</code> y <code>mp</code> a 100 y mira cómo se mueven los decimales con la rugosidad 0,1, de lóbulo muy estrecho.</p></div></section>
+<section><h2>Trazado de rayos en tiempo real y eliminación de ruido, como ejemplos del mercado</h2><div class="prose"><p>El trazado de caminos de este capítulo es el que usan las películas: los renderizadores de producción de Pixar (RenderMan), Autodesk (Arnold) y Blender (Cycles) son trazadores de caminos de la familia que acabas de ver. Una imagen de cine lleva cientos de muestras por píxel y minutos u horas por cuadro.</p><p>Un videojuego tiene 16,7 milisegundos. En Full HD (<i>high definition</i>, 1.920 × 1.080 píxeles) a 60 cuadros por segundo hay 124,4 millones de píxeles por segundo, y con una sola muestra por píxel serían 124 millones de caminos por segundo: unas 124 veces lo que hace el laboratorio de este capítulo en un navegador (del orden de un millón por segundo). Cerrar esa brecha tomó dos cosas, hardware y un truco.</p><p><b>Hardware.</b> En 2018 Microsoft anunció <b>DirectX Raytracing</b> (DXR) y NVIDIA lanzó la serie GeForce RTX (RTX es la marca de NVIDIA para sus tarjetas con trazado de rayos), con unidades de función fija, los núcleos RT (<i>RT cores</i>), que recorren jerarquías de cajas envolventes (la BVH, <i>bounding volume hierarchy</i>, del capítulo 10) y prueban triángulos sin gastar instrucciones del procesador. En 2020 llegaron las extensiones de Vulkan Ray Tracing, y AMD y Apple también agregaron aceleración de rayos en sus GPU (<i>graphics processing units</i>). Cómo es una GPU por dentro está en <a href="https://aaramirez.github.io/computacion-paralela/08-gpu-por-dentro.html" target="_blank" rel="noopener">La GPU por dentro</a>.</p><p><b>Un truco, o dos.</b> Con una o dos muestras por píxel la imagen es pura nieve. Se arregla con un <b>eliminador de ruido</b> (<i>denoiser</i>) que combina tres cosas: la acumulación de cuadros anteriores (con vectores de movimiento para seguir los objetos), los datos baratos de un pase de rasterizado (normales, albedo y profundidad, el <i>G-buffer</i> del <a href="09-webgpu.html">capítulo 9</a>) para no desenfocar los bordes, y un filtro que promedia vecinos. Los filtros hechos a mano, como SVGF (<i>spatiotemporal variance-guided filtering</i>, 2017), fueron los primeros; hoy lo hacen <b>redes neuronales</b>: OptiX Denoiser de NVIDIA (2017), Intel Open Image Denoise (de código abierto) y, en tiempo real, DLSS Ray Reconstruction (2023; DLSS es <i>deep learning super sampling</i>). Las redes convolucionales que hay por dentro están en <a href="https://aaramirez.github.io/aprendizaje-profundo/06-redes-convolucionales.html" target="_blank" rel="noopener">Redes convolucionales</a>.</p></div><figure class="fig fig-flujo" id="11-diagrama-7"><div class="lienzo"><svg viewBox="0 0 880 420" style="min-width:780px" role="img" aria-label="Diagrama de flujo del trazado de rayos en tiempo real en cinco etapas. Uno: un pase de rasterizado produce el G-buffer con posición, normal y albedo. Dos: el hardware de trazado de rayos lanza una o dos muestras por píxel recorriendo una BVH. Tres: el resultado es una imagen ruidosa. Cuatro: el eliminador de ruido la limpia usando el G-buffer y el cuadro anterior. Cinco: el mapeo de tonos y el escalado la preparan para la pantalla. Una flecha lleva la imagen limpia al cuadro siguiente. Debajo, los ejemplos del mercado de cada etapa. A 60 cuadros por segundo en Full HD hay 124,4 millones de píxeles por segundo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a11d7-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a11d7-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a11d7-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a11d7-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a11d7-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a11d7-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">UN CUADRO DE TRAZADO DE RAYOS EN TIEMPO REAL (16,7 MS A 60 CUADROS/S)</text>
+<rect x="20.0" y="90.0" width="148.0" height="130.0" rx="6" class="c-red"/>
+<text x="94.0" y="114.0" class="t t-b" text-anchor="middle">1  G-buffer</text>
+<text x="94.0" y="146.0" class="t t-s" text-anchor="middle">un pase de rasterizado:</text>
+<text x="94.0" y="164.0" class="t t-s" text-anchor="middle">posición, normal,</text>
+<text x="94.0" y="182.0" class="t t-s" text-anchor="middle">albedo, profundidad</text>
+<text x="94.0" y="244.0" class="t t-s t-m" text-anchor="middle">Motores de juegos</text>
+<text x="94.0" y="259.0" class="t t-s t-m" text-anchor="middle">(capítulo 9)</text>
+<path d="M170.0 155.0L190.0 155.0" class="ln" style="stroke-width:2.5" marker-end="url(#a11d7-m)"/>
+<rect x="192.0" y="90.0" width="148.0" height="130.0" rx="6" class="c-tra"/>
+<text x="266.0" y="114.0" class="t t-b" text-anchor="middle">2  Trazar rayos</text>
+<text x="266.0" y="146.0" class="t t-s" text-anchor="middle">1 o 2 muestras por</text>
+<text x="266.0" y="164.0" class="t t-s" text-anchor="middle">píxel; el hardware</text>
+<text x="266.0" y="182.0" class="t t-s" text-anchor="middle">recorre la BVH</text>
+<text x="266.0" y="244.0" class="t t-s t-m" text-anchor="middle">DXR, Vulkan RT, Metal,</text>
+<text x="266.0" y="259.0" class="t t-s t-m" text-anchor="middle">OptiX, núcleos RT</text>
+<path d="M342.0 155.0L362.0 155.0" class="ln" style="stroke-width:2.5" marker-end="url(#a11d7-m)"/>
+<rect x="364.0" y="90.0" width="148.0" height="130.0" rx="6" class="caja"/>
+<text x="438.0" y="114.0" class="t t-b" text-anchor="middle">3  Imagen ruidosa</text>
+<text x="438.0" y="146.0" class="t t-s" text-anchor="middle">nieve: el ruido de</text>
+<text x="438.0" y="164.0" class="t t-s" text-anchor="middle">Monte Carlo con</text>
+<text x="438.0" y="182.0" class="t t-s" text-anchor="middle">1 muestra por píxel</text>
+<text x="438.0" y="244.0" class="t t-s t-m" text-anchor="middle">1/√N con N = 1:</text>
+<text x="438.0" y="259.0" class="t t-s t-m" text-anchor="middle">ruido máximo</text>
+<path d="M514.0 155.0L534.0 155.0" class="ln" style="stroke-width:2.5" marker-end="url(#a11d7-m)"/>
+<rect x="536.0" y="90.0" width="148.0" height="130.0" rx="6" class="c-enl"/>
+<text x="610.0" y="114.0" class="t t-b" text-anchor="middle">4  Eliminar ruido</text>
+<text x="610.0" y="146.0" class="t t-s" text-anchor="middle">acumula cuadros previos</text>
+<text x="610.0" y="164.0" class="t t-s" text-anchor="middle">y filtra con ayuda</text>
+<text x="610.0" y="182.0" class="t t-s" text-anchor="middle">del G-buffer</text>
+<text x="610.0" y="244.0" class="t t-s t-m" text-anchor="middle">SVGF, OIDN, OptiX,</text>
+<text x="610.0" y="259.0" class="t t-s t-m" text-anchor="middle">DLSS Ray Reconstruction</text>
+<path d="M686.0 155.0L706.0 155.0" class="ln" style="stroke-width:2.5" marker-end="url(#a11d7-m)"/>
+<rect x="708.0" y="90.0" width="148.0" height="130.0" rx="6" class="c-fis"/>
+<text x="782.0" y="114.0" class="t t-b" text-anchor="middle">5  A la pantalla</text>
+<text x="782.0" y="146.0" class="t t-s" text-anchor="middle">mapeo de tonos</text>
+<text x="782.0" y="164.0" class="t t-s" text-anchor="middle">(capítulo 5), escalado</text>
+<text x="782.0" y="182.0" class="t t-s" text-anchor="middle">y sRGB</text>
+<text x="782.0" y="244.0" class="t t-s t-m" text-anchor="middle">ACES, Reinhard,</text>
+<text x="782.0" y="259.0" class="t t-s t-m" text-anchor="middle">escalado por IA</text>
+<path d="M782.0 90 L782.0 70 L610.0 70 L610.0 88" class="ln s-tra" style="stroke-width:2" marker-end="url(#a11d7-tra)"/>
+<text x="696.0" y="62.0" class="t t-s k-tra t-b" text-anchor="middle">la imagen limpia vuelve a la etapa 4 en el cuadro siguiente</text>
+<rect x="20.0" y="300.0" width="840.0" height="90.0" rx="6" class="caja"/>
+<text x="36.0" y="324.0" class="t t-s t-b" text-anchor="start">El presupuesto: Full HD a 60 cuadros/s son 124,4 millones de píxeles por segundo.</text>
+<text x="36.0" y="344.0" class="t t-s" text-anchor="start">Con 1 muestra por píxel, 124 millones de caminos por segundo: unas 124 veces lo que hace el laboratorio del capítulo en un navegador.</text>
+<text x="36.0" y="364.0" class="t t-s" text-anchor="start">El hardware pone los rayos; el eliminador de ruido pone las muestras que faltan, sacándolas de los cuadros anteriores y de los vecinos.</text>
+</svg></div><figcaption><b>El <i>pipeline</i> del trazado de rayos en tiempo real.</b> De izquierda a derecha, lo que hace un cuadro: un pase de rasterizado hace el G-buffer, el hardware traza una o dos muestras por píxel, el resultado es una imagen ruidosa, el eliminador de ruido la limpia con ayuda del G-buffer y de los cuadros anteriores, y el mapeo de tonos del capítulo 5 la prepara para la pantalla. Debajo de cada etapa, ejemplos del mercado.</figcaption></figure><div class="prose"><p>Además del ruido, hay que repartir los rayos. Con millones de luces en una escena, muestrear una al azar da más ruido que ninguna otra cosa, y <b>ReSTIR</b> (<i>reservoir-based spatiotemporal importance resampling</i>; Bitterli y colegas, 2020) reutiliza las mejores muestras de luz entre píxeles vecinos y cuadros sucesivos. Con eso, algunos juegos ya trazan caminos completos (<i>Quake II RTX</i>, 2019); el enfoque habitual es <b>híbrido</b>: rasterizar lo primario y trazar solo lo que el rasterizado hace mal, como sombras suaves, reflejos o luz indirecta.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive la idea.</b> Los materiales PBR son hoy el idioma común de los gráficos: el formato glTF 2.0 (<i>GL Transmission Format</i>; Khronos, 2017) define sus materiales con un color base, un metalizado y una rugosidad, igual que Unreal Engine, Unity, Blender (el nodo <i>Principled BSDF</i>, basado en el modelo de Disney; la BSDF, <i>bidirectional scattering distribution function</i>, es la BRDF ampliada a la luz que atraviesa el material) y three.js (<code>MeshStandardMaterial</code>, que usa GGX, Schlick y Smith). Si lo exportas de Blender y lo abres en un visor de glTF, el material se ve igual. El trazado de caminos es el estándar en el cine y en el diseño, y la caja de Cornell sigue en los artículos de investigación como escena de prueba: si tu algoritmo de luz no sangra el color de las paredes, falla.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La luz de un punto es la <b>integral</b> de la que le llega de todas las direcciones, ponderada por la BRDF y el coseno (<span class="math">L_o = L_e + \int f_r L_i \cos\theta\, d\omega_i</span>), y como la luz que llega sale de otros puntos, la ecuación se muerde la cola: eso es la iluminación global. Una BRDF física es positiva, recíproca y no crea energía; el difuso de Lambert es <span class="math">\rho/\pi</span>, y Blinn-Phong pierde energía a medida que su brillo se estrecha. <b>Monte Carlo</b> la estima con caminos al azar, un rebote por vez, y el error baja con <span class="math">1/\sqrt{N}</span>: la mitad del ruido cuesta cuatro veces más muestras. Para bajarlo sin sesgo, se muestrea <b>por importancia</b> (por coseno, la luz misma) y se corta con <b>ruleta rusa</b>: en la caja de Cornell, muestrear la luz baja el ruido unas 7,5 veces a las 256 muestras. Los <b>materiales PBR</b> de microfacetas, <span class="math">D F G / (4 (\mathbf{n}\cdot\omega_i)(\mathbf{n}\cdot\omega_o))</span> con GGX, Schlick y Smith, tienen un brillo con cola larga y dos parámetros, rugosidad y metalizado. En tiempo real se traza una o dos muestras y un eliminador de ruido hace el resto.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué se dice que la ecuación de renderizado es recursiva, y qué hace el trazador de caminos para que el cálculo termine?</summary><p>Porque la luz que llega a un punto, <span class="math">L_i</span>, es la que sale de otro punto, <span class="math">L_o</span>, que a su vez depende de la que le llega, y así sin fin. El trazador lo corta con un máximo de rebotes o con ruleta rusa, y en vez de sumar todas las direcciones elige una por rebote.</p></details><details><summary>¿Cuál es la BRDF de una pared de Lambert con albedo 0,725, y cuánto vale su integral con el coseno?</summary><p><span class="math">f_r = 0{,}725/\pi = 0{,}2308\ \text{sr}^{-1}</span>. Su integral con el coseno, el albedo direccional, es <span class="math">0{,}2308 \cdot \pi = 0{,}725</span>, menor que 1: conserva energía.</p></details><details><summary>Estimas <span class="math">\int \cos\theta\, d\omega</span> con muestreo uniforme y 64 muestras. ¿Cuál es el desvío esperado de la estimación y cuál sería con muestreo por coseno?</summary><p>Uniforme: <span class="math">1{,}8138/\sqrt{64} = 0{,}2267</span>. Por coseno: 0, porque cada muestra vale exactamente <span class="math">\pi</span>.</p></details><details><summary>Un píxel de la caja de Cornell tiene un ruido relativo de 0,25 con 16 muestras. ¿Cuántas necesitas para bajarlo a 0,0625?</summary><p>El error es proporcional a <span class="math">1/\sqrt{N}</span>: para dividirlo por 4 hay que multiplicar las muestras por 16, es decir, 256.</p></details><details><summary>La ruleta rusa mata un camino con probabilidad 0,5 y, si sobrevive, divide su aporte entre 0,5. ¿Por qué no sesga el resultado?</summary><p>Porque el valor esperado queda igual: <span class="math">0{,}5 \cdot (x/0{,}5) + 0{,}5 \cdot 0 = x</span>. Lo que cambia es la varianza, no la media.</p></details><details><summary>Un material tiene metalizado 1 y color base (0,69; 0,18; 0,04) en lineal. ¿Cuánto vale su color difuso y cuánto su <span class="math">F_0</span>?</summary><p>Su color difuso es 0, porque se multiplica por <span class="math">(1 - \text{metalizado})</span>; su <span class="math">F_0</span> es el color base, (0,69; 0,18; 0,04). Todo su color sale por el brillo.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son las secuencias de baja discrepancia (Sobol, Halton) y el muestreo estratificado, y por qué bajan el ruido más rápido que el azar puro?<small>Pista: busca «low discrepancy sequence Sobol rendering stratified sampling quasi-Monte Carlo».</small></li><li>¿Cómo se calculan los pesos de la <i>balance heuristic</i> de Veach y Guibas, y por qué la combinación de muestrear la BRDF y la luz tiene menos varianza que cada estrategia sola?<small>Pista: busca «Veach Guibas optimally combining sampling techniques balance heuristic».</small></li><li>¿Cómo se construye la tabla de compensación de energía de Kulla y Conty y qué guarda para devolver la energía que pierde un solo rebote?<small>Pista: busca «Kulla Conty multiple scattering microfacet energy compensation».</small></li><li>¿Qué son los mapas de luz (<i>lightmaps</i>) y las sondas de luz, y cuándo conviene precalcular la iluminación global en vez de trazarla?<small>Pista: busca «lightmap light probes baked global illumination spherical harmonics».</small></li><li>¿Qué es un reservorio en ReSTIR y de dónde sale el sesgo al reutilizar muestras de píxeles vecinos?<small>Pista: busca «ReSTIR Bitterli spatiotemporal reservoir resampling».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://en.wikipedia.org/wiki/Rendering_equation" target="_blank" rel="noopener">Wikipedia, «Rendering equation» <small>la ecuación, su historia y sus variantes, en inglés</small></a><a class="vid" href="https://pbr-book.org/4ed/contents" target="_blank" rel="noopener">Pharr, Jakob y Humphreys, <i>Physically Based Rendering: From Theory to Implementation</i>, cuarta edición <small>el libro de referencia, completo y gratuito en línea, en inglés</small></a><a class="vid" href="https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf" target="_blank" rel="noopener">Karis, «Real Shading in Unreal Engine 4» (2013) <small>de dónde salen la GGX, la Schlick y la Smith del capítulo, en inglés</small></a><a class="vid" href="https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf" target="_blank" rel="noopener">Burley, «Physically-Based Shading at Disney» (2012) <small>el origen del flujo de rugosidad y metalizado, en inglés</small></a><a class="vid" href="https://www.graphics.cornell.edu/~bjw/microfacetbsdf.pdf" target="_blank" rel="noopener">Walter, Marschner, Li y Torrance, «Microfacet Models for Refraction through Rough Surfaces» (2007) <small>donde se bautizó GGX, en inglés</small></a><a class="vid" href="https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" target="_blank" rel="noopener">Shirley, «Ray Tracing: The Rest of Your Life» <small>un trazador de caminos paso a paso, con muestreo por importancia, en inglés</small></a><a class="vid" href="https://www.openimagedenoise.org/" target="_blank" rel="noopener">Intel Open Image Denoise <small>el eliminador de ruido de código abierto mencionado en el capítulo</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="11-lab-1"]');
+  function $(id) { return raiz.querySelector('#c11a-' + id); }
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  // Núcleo del trazador de caminos de la caja de Cornell del curso (se copia a la página y al laboratorio).
+  var BLANCO = [0.725, 0.71, 0.68], ROJO = [0.63, 0.065, 0.05], VERDE = [0.14, 0.45, 0.091];
+  var LE = 12; // radiancia de la luz
+  // Paredes: rectángulos alineados con los ejes. eje = el que es constante; a y b son los otros dos, en orden cíclico.
+  var PAREDES = [
+    { eje: 0, pos: 0, n: [1, 0, 0], min: [0, -1], max: [1, 0], albedo: ROJO },     // izquierda (a = y, b = z)
+    { eje: 0, pos: 1, n: [-1, 0, 0], min: [0, -1], max: [1, 0], albedo: VERDE },   // derecha
+    { eje: 1, pos: 0, n: [0, 1, 0], min: [-1, 0], max: [0, 1], albedo: BLANCO },   // piso (a = z, b = x)
+    { eje: 1, pos: 1, n: [0, -1, 0], min: [-1, 0], max: [0, 1], albedo: BLANCO },  // techo
+    { eje: 2, pos: -1, n: [0, 0, 1], min: [0, 0], max: [1, 1], albedo: BLANCO }    // fondo (a = x, b = y)
+  ];
+  var LUZ = { eje: 1, pos: 0.999, n: [0, -1, 0], min: [-0.65, 0.35], max: [-0.35, 0.65], area: 0.09 };
+  var ESFERAS = [
+    { c: [0.32, 0.2, -0.6], r: 0.2, albedo: BLANCO },
+    { c: [0.7, 0.15, -0.35], r: 0.15, albedo: BLANCO }
+  ];
+
+  function tPared(o, d, p) {
+    var e = p.eje;
+    if (d[e] === 0) return Infinity;
+    var t = (p.pos - o[e]) / d[e];
+    if (t < 1e-4) return Infinity;
+    var a = (e + 1) % 3, b = (e + 2) % 3, qa = o[a] + t * d[a], qb = o[b] + t * d[b];
+    return (qa < p.min[0] || qa > p.max[0] || qb < p.min[1] || qb > p.max[1]) ? Infinity : t;
+  }
+  function tEsfera(o, d, s) {
+    var ox = o[0] - s.c[0], oy = o[1] - s.c[1], oz = o[2] - s.c[2];
+    var b = ox * d[0] + oy * d[1] + oz * d[2], c = ox * ox + oy * oy + oz * oz - s.r * s.r, disc = b * b - c;
+    if (disc < 0) return Infinity;
+    var raiz = Math.sqrt(disc), t = -b - raiz;
+    if (t < 1e-4) t = -b + raiz;
+    return t < 1e-4 ? Infinity : t;
+  }
+  // Devuelve el impacto más cercano: { t, p, n, albedo, luz } o null
+  function intersectar(o, d) {
+    var mejor = Infinity, que = null, i, t;
+    for (i = 0; i < PAREDES.length; i++) { t = tPared(o, d, PAREDES[i]); if (t < mejor) { mejor = t; que = PAREDES[i]; } }
+    for (i = 0; i < ESFERAS.length; i++) { t = tEsfera(o, d, ESFERAS[i]); if (t < mejor) { mejor = t; que = ESFERAS[i]; } }
+    t = tPared(o, d, LUZ); if (t < mejor) { mejor = t; que = LUZ; }
+    if (!que) return null;
+    var p = [o[0] + mejor * d[0], o[1] + mejor * d[1], o[2] + mejor * d[2]], n;
+    if (que === LUZ) n = LUZ.n;
+    else if (que.eje !== undefined) n = que.n;
+    else n = [(p[0] - que.c[0]) / que.r, (p[1] - que.c[1]) / que.r, (p[2] - que.c[2]) / que.r];
+    return { t: mejor, p: p, n: n, albedo: que.albedo, luz: que === LUZ };
+  }
+
+  // Números al azar con semilla (mulberry32)
+  function crearAzar(semilla) {
+    var s = semilla >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Dirección en el hemisferio alrededor de n. coseno = true: pdf = cos θ/π; false: uniforme, pdf = 1/2π
+  function direccionHemisferio(n, u1, u2, coseno) {
+    var cosT = coseno ? Math.sqrt(u1) : u1, sinT = Math.sqrt(Math.max(0, 1 - cosT * cosT)), fi = 2 * Math.PI * u2;
+    var x, y, z = n[2];
+    // base ortonormal (t, b, n) de Duff y otros (2017)
+    var sg = z >= 0 ? 1 : -1, a = -1 / (sg + z), bb = n[0] * n[1] * a;
+    var t = [1 + sg * n[0] * n[0] * a, sg * bb, -sg * n[0]], b = [bb, sg + n[1] * n[1] * a, -n[1]];
+    x = sinT * Math.cos(fi); y = sinT * Math.sin(fi);
+    return { d: [t[0] * x + b[0] * y + n[0] * cosT, t[1] * x + b[1] * y + n[1] * cosT, t[2] * x + b[2] * y + n[2] * cosT], cos: cosT };
+  }
+
+  // La radiancia que llega por un rayo. op = { prof, coseno, luz, ruleta }.
+  // sal[0..2] = total; sal[3..5] = la parte indirecta (la que rebotó al menos una vez más antes de la luz).
+  function radianciaCamino(o, d, op, azar, sal) {
+    var T = [1, 1, 1], i, k, h, kmax = op.luz ? op.prof - 1 : op.prof;
+    sal[0] = sal[1] = sal[2] = sal[3] = sal[4] = sal[5] = 0;
+    for (k = 0; k <= kmax; k++) {
+      h = intersectar(o, d);
+      if (!h) break;
+      if (h.luz) { // el rayo llegó a la luz
+        if (k === 0 || !op.luz) {
+          for (i = 0; i < 3; i++) { sal[i] += T[i] * LE; if (k >= 2) sal[3 + i] += T[i] * LE; }
+        }
+        break;
+      }
+      if (k === op.prof) break;
+      var n = (h.n[0] * d[0] + h.n[1] * d[1] + h.n[2] * d[2]) < 0 ? h.n : [-h.n[0], -h.n[1], -h.n[2]];
+      if (op.luz) { // muestreo de la luz: un punto al azar sobre el cuadrado
+        var q = [LUZ.min[1] + (LUZ.max[1] - LUZ.min[1]) * azar(), LUZ.pos, LUZ.min[0] + (LUZ.max[0] - LUZ.min[0]) * azar()];
+        var w = [q[0] - h.p[0], q[1] - h.p[1], q[2] - h.p[2]], d2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], dist = Math.sqrt(d2);
+        w = [w[0] / dist, w[1] / dist, w[2] / dist];
+        var cs = n[0] * w[0] + n[1] * w[1] + n[2] * w[2], cl = w[1]; // cos en la superficie y en la luz
+        if (cs > 0 && cl > 0) {
+          var s = intersectar([h.p[0] + n[0] * 1e-4, h.p[1] + n[1] * 1e-4, h.p[2] + n[2] * 1e-4], w);
+          if (!s || s.luz || s.t > dist - 1e-3) {
+            var f = LE * cs * cl * LUZ.area / (Math.PI * d2);
+            for (i = 0; i < 3; i++) { sal[i] += T[i] * h.albedo[i] * f; if (k >= 1) sal[3 + i] += T[i] * h.albedo[i] * f; }
+          }
+        }
+      }
+      if (k === op.prof - 1 && op.luz) break;
+      if (op.ruleta && k >= 2) { // ruleta rusa: se continúa con probabilidad q y se divide entre q
+        var qq = Math.min(0.95, Math.max(T[0], T[1], T[2]));
+        if (azar() >= qq) break;
+        T = [T[0] / qq, T[1] / qq, T[2] / qq];
+      }
+      var m = direccionHemisferio(n, azar(), azar(), op.coseno);
+      var peso = op.coseno ? 1 : 2 * m.cos; // f·cos/pdf: albedo si es por coseno; 2·albedo·cos si es uniforme
+      for (i = 0; i < 3; i++) T[i] *= h.albedo[i] * peso;
+      o = [h.p[0] + n[0] * 1e-4, h.p[1] + n[1] * 1e-4, h.p[2] + n[2] * 1e-4];
+      d = m.d;
+    }
+  }
+
+  // Rayo de la cámara para el píxel (i, j) con desplazamiento (ru, rv) dentro del píxel
+  var CAM = { ojo: [0.5, 0.5, 1.4], tan: Math.tan(20 * Math.PI / 180), aspecto: 4 / 3 };
+  function rayoCamara(i, j, ru, rv, ancho, alto) {
+    var x = ((i + ru) / ancho * 2 - 1) * CAM.tan * CAM.aspecto, y = (1 - (j + rv) / alto * 2) * CAM.tan, l = Math.sqrt(x * x + y * y + 1);
+    return [x / l, y / l, -1 / l];
+  }
+  var W = 160, H = 120, NP = W * H;
+  var lienzo = $('lienzo'), ctx = lienzo.getContext('2d'), img = ctx.createImageData(W, H);
+  var acum = new Float32Array(NP * 6), cuenta = new Uint16Array(NP), cursor = 0, pasadas = 0, azar, op, meta, ver;
+  var corriendo = true, visible = true, pausadoPorUsuario = false, terminado = false, msPorPasada = 0, tPasada = 0, pendiente = 0, sal = new Float64Array(6);
+  function srgb8(c) { c = Math.min(Math.max(c, 0), 1); return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }
+  function leerOpciones() {
+    op = { prof: +$('prof').value, coseno: $('dir').value === 'coseno', luz: $('luz').value === 'si', ruleta: $('rr').value === 'si' };
+    meta = +$('meta').value; ver = $('ver').value;
+  }
+  function reiniciar() {
+    leerOpciones(); acum.fill(0); cuenta.fill(0); cursor = 0; pasadas = 0; terminado = false; azar = crearAzar(2024);
+    tPasada = performance.now(); msPorPasada = 0; pintar(); informar();
+    pausadoPorUsuario = false; $('pausa').textContent = 'Pausar'; $('pausa').setAttribute('aria-pressed', 'false'); pedir();
+  }
+  function pintar() {
+    var d = img.data, i, k, n, g = ver === 'ind' ? 4 : 1;
+    for (i = 0; i < NP; i++) {
+      n = cuenta[i]; k = i * 6;
+      if (n === 0) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 0; d[i * 4 + 3] = 255; continue; }
+      for (var c = 0; c < 3; c++) {
+        var tot = acum[k + c] / n, ind = acum[k + 3 + c] / n, v = ver === 'todo' ? tot : ver === 'dir' ? tot - ind : ind * g;
+        d[i * 4 + c] = srgb8(v);
+      }
+      d[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  function tira(c0, c1, r0, r1) { // media de la parte indirecta de una tira de píxeles
+    var s = [0, 0, 0], m = 0, x, y, c;
+    for (y = r0; y < r1; y++) for (x = c0; x < c1; x++) { var i = y * W + x, n = cuenta[i]; if (!n) continue; for (c = 0; c < 3; c++) s[c] += acum[i * 6 + 3 + c] / n; m++; }
+    return m ? s.map(function (v) { return v / m; }) : [0, 0, 0];
+  }
+  function informar() {
+    var hechas = pasadas + cursor / NP, a = tira(48, 58, 50, 70), b = tira(102, 112, 50, 70);
+    $('prog').style.width = Math.min(100, 100 * hechas / meta) + '%';
+    function fila(nom, v) { return '<i style="background:rgb(' + [0, 1, 2].map(function (c) { return srgb8(v[c] * 4); }).join(',') + ')"></i><span>' + nom + ': ' + v.map(function (x) { return nf(x, 3); }).join('; ') + '</span>'; }
+    $('par').innerHTML = fila('junto a la roja', a) + fila('junto a la verde', b);
+    var estado = terminado ? 'Meta alcanzada: la imagen se detuvo.' : (corriendo && !pausadoPorUsuario ? 'Refinando…' : 'En pausa.');
+    var ms = msPorPasada ? ' Una pasada de 19.200 caminos tarda unos ' + nf(msPorPasada, 0) + ' ms.' : '';
+    var m = estado + ' Muestras por píxel: ' + nf(Math.floor(hechas)) + ' de ' + nf(meta) + '. El error esperado frente a 1 muestra es 1/√N = ' + nf(1 / Math.sqrt(Math.max(1, Math.floor(hechas))), 3) + '.' + ms +
+      (op.prof < 2 ? ' Con un solo rebote no hay luz indirecta: las paredes no se tiñen unas a otras.' : (a[0] > a[2] * 1.3 && b[1] > b[0] * 1.1 ? ' El color sangra: la pared blanca del fondo recibe un tinte rojo junto a la roja y verde junto a la verde.' : ' Espera a que se afinen las muestras para ver el tinte de las paredes laterales sobre la pared blanca.'));
+    $('out').innerHTML = '<span>' + m + '</span>';
+  }
+  function tramo(ahora) {
+    pendiente = 0;
+    if (!corriendo || !visible || pausadoPorUsuario || terminado) { informar(); return; }
+    var t0 = performance.now();
+    while (performance.now() - t0 < 12) {
+      var i = cursor % W, j = (cursor / W) | 0, k = cursor * 6;
+      N_rayo(i, j, k);
+      cuenta[cursor]++; cursor++;
+      if (cursor === NP) {
+        cursor = 0; pasadas++; var t = performance.now(); msPorPasada = msPorPasada ? 0.7 * msPorPasada + 0.3 * (t - tPasada) : (t - tPasada); tPasada = t;
+        if (pasadas >= meta) { terminado = true; break; }
+      }
+    }
+    pintar(); informar();
+    if (!terminado) pedir();
+  }
+  function N_rayo(i, j, k) {
+    var d = rayoCamara(i, j, azar(), azar(), W, H);
+    radianciaCamino(CAM.ojo, d, op, azar, sal);
+    for (var c = 0; c < 6; c++) acum[k + c] += sal[c];
+  }
+  function pedir() { if (!pendiente) pendiente = requestAnimationFrame(tramo); }
+  ['prof', 'dir', 'luz', 'rr', 'meta'].forEach(function (k) { $(k).addEventListener('change', reiniciar); });
+  $('ver').addEventListener('change', function () { ver = $('ver').value; pintar(); informar(); });
+  $('reinicia').addEventListener('click', reiniciar);
+  $('pausa').addEventListener('click', function () {
+    pausadoPorUsuario = !pausadoPorUsuario;
+    $('pausa').textContent = pausadoPorUsuario ? 'Reanudar' : 'Pausar'; $('pausa').setAttribute('aria-pressed', pausadoPorUsuario ? 'true' : 'false');
+    if (!pausadoPorUsuario) { tPasada = performance.now(); pedir(); } else informar();
+  });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) { tPasada = performance.now(); pedir(); } }, { threshold: 0.05 }).observe(lienzo);
+  }
+  reiniciar();
+})();
+</script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="11-lab-3"]');
+  function $(id) { return raiz.querySelector('#c11c-' + id); }
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  function crearAzar(semilla) {
+    var s = semilla >>> 0;
+    return function () { s = (s + 0x6D2B79F5) >>> 0; var t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // La luz que llega: constante, o con una ventana brillante (cono de 15° a 35° de la normal, en el plano xz)
+  var C0 = [Math.sin(35 * Math.PI / 180), 0, Math.cos(35 * Math.PI / 180)], COS15 = Math.cos(15 * Math.PI / 180);
+  function Li(dx, dy, dz, ventana) { return ventana ? ((dx * C0[0] + dz * C0[2]) > COS15 ? 8 : 0.4) : 1; }
+  // Valor verdadero y desvío por muestra de cada estrategia, con una cuadrícula fina (θ, φ)
+  function teoria(ventana) {
+    var mt = 600, mp = 1200, I = 0, EU = 0, EU2 = 0, EC = 0, EC2 = 0;
+    for (var i = 0; i < mt; i++) {
+      var th = (i + 0.5) / mt * Math.PI / 2, ct = Math.cos(th), st = Math.sin(th);
+      for (var j = 0; j < mp; j++) {
+        var fi = (j + 0.5) / mp * 2 * Math.PI, l = Li(st * Math.cos(fi), st * Math.sin(fi), ct, ventana), f = ct * l, dw = st * (Math.PI / 2 / mt) * (2 * Math.PI / mp);
+        I += f * dw;
+        var xu = f * 2 * Math.PI, wu = dw / (2 * Math.PI); EU += wu * xu; EU2 += wu * xu * xu;
+        var xc = Math.PI * l, wc = dw * ct / Math.PI; EC += wc * xc; EC2 += wc * xc * xc;
+      }
+    }
+    return { valor: I, sdU: Math.sqrt(Math.max(0, EU2 - EU * EU)), sdC: Math.sqrt(Math.max(0, EC2 - EC * EC)) };
+  }
+  var T = [teoria(false), teoria(true)], semilla = 1;
+  function dir(coseno, u1, u2) { var c = coseno ? Math.sqrt(u1) : u1, s = Math.sqrt(Math.max(0, 1 - c * c)), fi = 2 * Math.PI * u2; return [s * Math.cos(fi), s * Math.sin(fi), c]; }
+  function estimar(n, coseno, ventana, az) {
+    var s = 0;
+    for (var k = 0; k < n; k++) {
+      var d = dir(coseno, az(), az()), f = d[2] * Li(d[0], d[1], d[2], ventana);
+      s += coseno ? f / (d[2] / Math.PI) : f * 2 * Math.PI; // f / pdf
+    }
+    return s / n;
+  }
+  function sd(v) { var m = 0, s = 0; v.forEach(function (x) { m += x; }); m /= v.length; v.forEach(function (x) { s += (x - m) * (x - m); }); return { m: m, sd: Math.sqrt(s / (v.length - 1)) }; }
+  function dibujar() {
+    var ventana = $('f').value === 'vent', n = +$('n').value, az = crearAzar(semilla * 7919 + n), th = T[ventana ? 1 : 0], R = [[], []], q, k;
+    for (q = 0; q < 2; q++) for (k = 0; k < 200; k++) R[q].push(estimar(n, q === 1, ventana, az));
+    var xmax = ventana ? 14 : 7, x0 = 40, x1 = 440;
+    function X(v) { return x0 + Math.min(Math.max(v, 0), xmax) / xmax * (x1 - x0); }
+    var s = '', nom = ['Muestreo uniforme (pdf = 1/2π)', 'Muestreo por coseno (pdf = cos θ/π)'], col = ['--c-apl', '--c-red'], est = [];
+    for (q = 0; q < 2; q++) {
+      var y = 58 + q * 135, e = sd(R[q]); est.push(e);
+      s += '<text x="' + x0 + '" y="' + (y - 18) + '" font-size="13" font-weight="700">' + nom[q] + '</text>';
+      s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + (y + 70) + '" y2="' + (y + 70) + '" style="stroke:var(--line)"/>';
+      for (var g = 0; g <= xmax; g += (ventana ? 2 : 1)) s += '<text x="' + X(g) + '" y="' + (y + 86) + '" text-anchor="middle" font-size="10" class="m">' + g + '</text>';
+      var az2 = crearAzar(99 + q);
+      for (k = 0; k < 200; k++) s += '<circle cx="' + X(R[q][k]).toFixed(1) + '" cy="' + (y + 6 + az2() * 56).toFixed(1) + '" r="2.4" style="fill:var(' + col[q] + ');fill-opacity:.55"/>';
+      s += '<line x1="' + X(th.valor) + '" x2="' + X(th.valor) + '" y1="' + (y - 6) + '" y2="' + (y + 70) + '" style="stroke:var(--ink);stroke-width:1.6;stroke-dasharray:4 3"/>';
+    }
+    s += '<text x="' + X(th.valor) + '" y="12" text-anchor="middle" font-size="11" font-weight="700">valor verdadero ' + nf(th.valor, 4) + '</text>';
+    // direcciones de las primeras muestras vistas desde arriba
+    for (q = 0; q < 2; q++) {
+      var cx = 590, cy = 90 + q * 135, rr = 54, az3 = crearAzar(5 + q);
+      s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rr + '" fill="none" style="stroke:var(--line);stroke-width:1.5"/><circle cx="' + cx + '" cy="' + cy + '" r="2" style="fill:var(--muted)"/>';
+      for (k = 0; k < Math.min(n, 150); k++) { var d = dir(q === 1, az3(), az3()); s += '<circle cx="' + (cx + d[0] * rr).toFixed(1) + '" cy="' + (cy - d[1] * rr).toFixed(1) + '" r="2" style="fill:var(' + col[q] + ')"/>'; }
+      s += '<text x="' + cx + '" y="' + (cy + rr + 14) + '" text-anchor="middle" font-size="10" class="m">' + Math.min(n, 150) + ' direcciones</text>';
+    }
+    $('svg').innerHTML = s;
+    var tU = th.sdU / Math.sqrt(n), tC = th.sdC / Math.sqrt(n);
+    var m = 'Con N = ' + nf(n) + ' muestras: el muestreo uniforme tiene un desvío medido de ' + nf(est[0].sd, 3) + ' (teoría σ/√N = ' + nf(tU, 3) + ', con σ² = ' + nf(th.sdU * th.sdU, 3) + ' por muestra) y el de coseno, ' + nf(est[1].sd, 3) + ' (teoría ' + nf(tC, 3) + '). ';
+    if (!ventana) m += 'La integral de cos θ en el hemisferio es π = 3,14159: con coseno cada muestra vale exactamente π, así que la varianza es 0 y las 200 estimaciones caen sobre la misma línea. El uniforme, con σ² = π²/3 = 3,29, necesita 4 veces más muestras por cada vez que quiere reducir el desvío a la mitad.';
+    else m += 'Aquí el coseno ya no es perfecto: la ventana brillante no sigue el coseno. Aun así su desvío es ' + (th.sdC < th.sdU ? nf(th.sdU / th.sdC, 1) + ' veces menor' : 'parecido') + ', y para igualarlo el muestreo uniforme necesitaría unas ' + nf(th.sdU * th.sdU / (th.sdC * th.sdC), 1) + ' veces más muestras. El mejor muestreo sigue todo el producto, no solo el coseno.';
+    $('out').innerHTML = '<span>' + m + '</span>';
+  }
+  $('f').addEventListener('change', dibujar); $('n').addEventListener('change', dibujar);
+  $('otra').addEventListener('click', function () { semilla++; dibujar(); });
+  dibujar();
+})();
+</script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="11-lab-2"]');
+  function $(id) { return raiz.querySelector('#c11b-' + id); }
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  // vectores y color (copiados de mat.js)
+  function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function normalizar(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+  var BASE = [srgbALineal(217 / 255), srgbALineal(119 / 255), srgbALineal(59 / 255)];
+  var OJO = [0, 4, 9], CENTRO = [0, 1, 0], LUZ0 = [5, 8, 6];
+
+  // La pieza del capítulo: Cook-Torrance con GGX, Schlick y Smith (Schlick-GGX)
+  function distribucionGGX(nh, alfa) { var d = nh * nh * (alfa * alfa - 1) + 1; return alfa * alfa / (Math.PI * d * d); }
+  function fresnelSchlick(f0, vh) { return f0 + (1 - f0) * Math.pow(1 - vh, 5); }
+  function geometriaSchlickGGX(x, k) { return x / (x * (1 - k) + k); }
+  function sombrearPBR(p, n, v, luz, rug, metal) {
+    var l = normalizar(restar(luz, p)), h = normalizar(sumar(l, v));
+    var nl = Math.max(punto(n, l), 0), nv = Math.max(punto(n, v), 1e-4), nh = Math.max(punto(n, h), 0), vh = Math.max(punto(v, h), 0);
+    if (nl <= 0) return [0.1 * BASE[0] * (1 - metal), 0.1 * BASE[1] * (1 - metal), 0.1 * BASE[2] * (1 - metal)];
+    var alfa = rug * rug, k = (rug + 1) * (rug + 1) / 8;
+    var D = distribucionGGX(nh, alfa), G = geometriaSchlickGGX(nl, k) * geometriaSchlickGGX(nv, k), c = [0, 0, 0];
+    for (var i = 0; i < 3; i++) {
+      var f0 = 0.04 * (1 - metal) + BASE[i] * metal, F = fresnelSchlick(f0, vh);
+      var difuso = BASE[i] * (1 - metal) / Math.PI, especular = D * F * G / (4 * nl * nv);
+      c[i] = 0.1 * BASE[i] * (1 - metal) + Math.PI * nl * (difuso + especular); // luz de intensidad π
+    }
+    return c;
+  }
+  // Versión local, solo para la esfera de este laboratorio (no es la sombrearBlinnPhong del capítulo 6): recibe el exponente y ks sueltos.
+  function blinnPhongEsfera(p, n, v, luz, nexp, ks) {
+    var l = normalizar(restar(luz, p)), h = normalizar(sumar(l, v));
+    var nl = Math.max(punto(n, l), 0), nh = Math.max(punto(n, h), 0), e = nl > 0 ? ks * Math.pow(nh, nexp) : 0;
+    return [0.1 * BASE[0] + BASE[0] * nl + e, 0.1 * BASE[1] + BASE[1] * nl + e, 0.1 * BASE[2] + BASE[2] * nl + e];
+  }
+
+  // La esfera del capítulo 6 vista por la cámara del curso: se intersecta una sola vez
+  var W = 200, H = 150, pos = new Float32Array(W * H * 3), nor = new Float32Array(W * H * 3), toca = new Uint8Array(W * H);
+  (function () {
+    var f = normalizar(restar(CENTRO, OJO)), r = normalizar(cruz(f, [0, 1, 0])), u = cruz(r, f), th = Math.tan(8.5 * Math.PI / 180); // misma cámara, con el campo de visión cerrado para llenar la imagen con la esfera
+    for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
+      var x = ((i + 0.5) / W * 2 - 1) * th * 4 / 3, y = (1 - (j + 0.5) / H * 2) * th;
+      var d = normalizar(sumar(f, sumar(escalar(r, x), escalar(u, y)))), oc = restar(OJO, CENTRO), b = punto(oc, d), c = punto(oc, oc) - 1, disc = b * b - c;
+      if (disc < 0) continue;
+      var t = -b - Math.sqrt(disc), p = sumar(OJO, escalar(d, t)), n = normalizar(restar(p, CENTRO)), k = (j * W + i) * 3;
+      toca[j * W + i] = 1; pos[k] = p[0]; pos[k + 1] = p[1]; pos[k + 2] = p[2]; nor[k] = n[0]; nor[k + 1] = n[1]; nor[k + 2] = n[2];
+    }
+  })();
+  var ctx = [$('c0').getContext('2d'), $('c1').getContext('2d')], imgs = [ctx[0].createImageData(W, H), ctx[1].createImageData(W, H)];
+  var FONDO = 0.02;
+  function luzActual(giro) { var a = giro * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [LUZ0[0] * c + LUZ0[2] * s, LUZ0[1], -LUZ0[0] * s + LUZ0[2] * c]; }
+  function pintar(par, luz, rug, met, nexp) {
+    for (var q = 0; q < 2; q++) {
+      var d = imgs[q].data;
+      for (var i = 0; i < W * H; i++) {
+        var col;
+        if (!toca[i]) col = [FONDO, FONDO, FONDO];
+        else {
+          var k = i * 3, p = [pos[k], pos[k + 1], pos[k + 2]], n = [nor[k], nor[k + 1], nor[k + 2]], v = normalizar(restar(OJO, p));
+          col = q === 0 ? blinnPhongEsfera(p, n, v, luz, nexp, 0.5) : sombrearPBR(p, n, v, luz, rug, met);
+        }
+        d[i * 4] = Math.round(255 * linealASrgb(col[0])); d[i * 4 + 1] = Math.round(255 * linealASrgb(col[1])); d[i * 4 + 2] = Math.round(255 * linealASrgb(col[2])); d[i * 4 + 3] = 255;
+      }
+      ctx[q].putImageData(imgs[q], 0, 0);
+    }
+  }
+  function curva(rug, nexp) {
+    var x0 = 50, x1 = 620, y0 = 14, y1 = 170, lo = -3, hi = 5, s = '', g, a = rug * rug;
+    function Y(v) { var l = Math.log10(Math.max(v, 1e-9)); l = Math.min(Math.max(l, lo), hi); return y1 - (l - lo) / (hi - lo) * (y1 - y0); }
+    function X(gr) { return x0 + gr / 40 * (x1 - x0); }
+    for (var e = lo; e <= hi; e += 2) s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + Y(Math.pow(10, e)) + '" y2="' + Y(Math.pow(10, e)) + '" style="stroke:var(--line)"/><text x="' + (x0 - 6) + '" y="' + (Y(Math.pow(10, e)) + 4) + '" text-anchor="end" font-size="11" class="m">10' + String(e).replace('-', '⁻').replace(/\d/g, function (c) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]; }) + '</text>';
+    for (g = 0; g <= 40; g += 10) s += '<text x="' + X(g) + '" y="190" text-anchor="middle" font-size="11" class="m">' + g + '°</text>';
+    var dg = '', db = '';
+    for (g = 0; g <= 40; g += 0.5) {
+      var c = Math.cos(g * Math.PI / 180), ggx = distribucionGGX(c, a), bp = (nexp + 2) / (2 * Math.PI) * Math.pow(c, nexp);
+      dg += (g ? 'L' : 'M') + X(g).toFixed(1) + ' ' + Y(ggx).toFixed(1); db += (g ? 'L' : 'M') + X(g).toFixed(1) + ' ' + Y(bp).toFixed(1);
+    }
+    s += '<path d="' + db + '" fill="none" style="stroke:var(--c-apl);stroke-width:2.2"/><path d="' + dg + '" fill="none" style="stroke:var(--c-red);stroke-width:2.2"/>';
+    s += '<text x="52" y="206" font-size="12" font-weight="700" style="fill:var(--c-red)">GGX (α = ' + nf(a, 3) + ')</text><text x="240" y="206" font-size="12" font-weight="700" style="fill:var(--c-apl)">Blinn-Phong normalizado, n = ' + nexp + '</text>';
+    s += '<text x="' + x1 + '" y="10" text-anchor="end" font-size="11" class="m">densidad de microfacetas D según el ángulo entre N y H (escala logarítmica)</text>';
+    $('curva').innerHTML = s;
+  }
+  function actualizar() {
+    var rug = +$('rug').value, met = +$('met').value, nexp = +$('n').value, giro = +$('giro').value, luz = luzActual(giro);
+    $('rug-o').textContent = nf(rug, 2); $('met-o').textContent = nf(met, 2); $('n-o').textContent = nexp; $('giro-o').textContent = giro + '°';
+    pintar(0, luz, rug, met, nexp); curva(rug, nexp);
+    // centro del brillo: el punto de la esfera donde N = H (punto fijo)
+    var v = normalizar(restar(OJO, CENTRO)), p = CENTRO, it, n, h, l;
+    for (it = 0; it < 8; it++) { l = normalizar(restar(luz, p)); v = normalizar(restar(OJO, p)); h = normalizar(sumar(l, v)); p = sumar(CENTRO, h); }
+    n = normalizar(restar(p, CENTRO)); v = normalizar(restar(OJO, p));
+    var a = blinnPhongEsfera(p, n, v, luz, nexp, 0.5), b = sombrearPBR(p, n, v, luz, rug, met);
+    function t(c) { return '(' + c.map(function (x) { return nf(x, 2); }).join('; ') + ')'; }
+    function s8(c) { return '(' + c.map(function (x) { return Math.round(255 * linealASrgb(x)); }).join('; ') + ')'; }
+    var m = 'En el centro del brillo, P = (' + [p[0], p[1], p[2]].map(function (x) { return nf(x, 4); }).join('; ') + '), Blinn-Phong da ' + t(a) + ' en lineal, ' + s8(a) + ' en sRGB; el PBR da ' + t(b) + ', ' + s8(b) + '. ';
+    var al = rug * rug, neq = 2 / (al * al) - 2;
+    m += 'Una rugosidad de ' + nf(rug, 2) + ' (α = ' + nf(al, 3) + ') equivale, en la forma del brillo, a un exponente de Blinn-Phong de unos ' + nf(Math.max(neq, 0), 0) + '. ';
+    m += met > 0.5 ? 'Con metalizado alto casi no queda color difuso: el color del metal está en el brillo, y el brillo tiene el color de la tetera.' : (rug < 0.15 ? 'Con una rugosidad tan baja el brillo es diminuto y muy intenso: se recorta a blanco y, en una escena real, pediría alto rango dinámico.' : 'Mira la cola del brillo: GGX baja más despacio que Blinn-Phong y deja un halo más ancho alrededor del núcleo.');
+    $('out').innerHTML = '<span>' + m + '</span>';
+  }
+  ['rug', 'met', 'n', 'giro'].forEach(function (k) { $(k).addEventListener('input', actualizar); });
+  $('igualar').addEventListener('click', function () { var al = (+$('rug').value) * (+$('rug').value), neq = Math.min(512, Math.max(4, Math.round(2 / (al * al) - 2))); $('n').value = neq; actualizar(); });
+  $('reset').addEventListener('click', function () { $('rug').value = 0.35; $('met').value = 0; $('n').value = 128; $('giro').value = 0; actualizar(); });
+  actualizar();
+})();
+</script>
+</body>
+</html>

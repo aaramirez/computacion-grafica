@@ -1,0 +1,1512 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sombreado · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="sombreado">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 13</span><h1>Sombreado e iluminación local</h1><p class="lede">Con las matrices del capítulo 3 y el rasterizador del capítulo 4, la tetera ya se dibuja, pero es una silueta plana de un solo color. Lo que le da volumen es una cuenta que cabe en una línea: el producto punto entre la normal de la superficie y la dirección de la luz. Este capítulo la completa con un brillo (Phong, 1975, y su variante Blinn-Phong), una luz ambiente, la decisión de dónde evaluarla (por cara, por vértice o por píxel) y, para terminar, las sombras. Al final, la tetera naranja está iluminada con el material y la luz de la escena del curso, píxel por píxel, y proyecta su sombra sobre el piso.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Luces puntuales, direccionales y focales</h2><div class="prose"><p>El <b>sombreado</b> (<i>shading</i>) es el cálculo del color de un punto de una superficie a partir de su material, de las luces y de desde dónde se mira. Se llama <b>iluminación local</b> (<i>local illumination</i>) cuando el cálculo mira solo ese punto, la luz y el ojo, sin preguntar qué hay entre medio ni qué luz rebota desde otros objetos. Es una aproximación brutalmente simple, y es la que usó la computación gráfica durante décadas y la que sigue en el corazón de casi todo <i>shader</i> de tiempo real (un <i>shader</i> es un programa pequeño que corre en la GPU, por vértice o por píxel). Lo que falta, las sombras y la luz indirecta, se agrega por separado: las sombras al final de este capítulo, la luz indirecta en el <a href="11-iluminacion-global.html">capítulo 11</a>.</p><p>Todo cálculo de iluminación necesita saber de cada luz dos cosas en el punto <span class="math">p</span>: <b>hacia dónde está</b> (un vector unitario <span class="math">\mathbf{L}</span>, que va del punto hacia la luz) y <b>cuánta luz llega</b>. Según cómo se obtengan, hay tres tipos de luz.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en tres maneras de iluminar un cuarto. Una <b>bombilla</b> colgada del techo es una luz puntual: está en un lugar, ilumina en todas direcciones, y la pared cercana recibe más que la lejana. El <b>Sol</b> es una luz direccional: está tan lejos que sus rayos llegan paralelos y casi no importa en qué punto del cuarto estés. Una <b>linterna</b> es una luz focal: es una bombilla con un cono, y solo lo que cae dentro del cono recibe luz.</p></div><div class="prose"><p>La <b>luz puntual</b> (<i>point light</i>) tiene una posición <span class="math">P_\text{luz}</span>. El vector hacia la luz cambia en cada punto, <span class="math">\mathbf{L} = \text{normalizar}(P_\text{luz} - p)</span>, y la intensidad cae con el cuadrado de la distancia, como se vio en el capítulo anterior: <span class="math">I/d^2</span>. La <b>luz direccional</b> (<i>directional light</i>) no tiene posición, solo una dirección: <span class="math">\mathbf{L}</span> es el mismo en toda la escena y no hay atenuación; es el modelo del Sol, y barato porque <span class="math">\mathbf{L}</span> se calcula una sola vez. La <b>luz focal</b> (<i>spot light</i>) es una puntual con una dirección <span class="math">\mathbf{D}</span> y un ángulo de cono <span class="math">\theta_\text{cono}</span>: ilumina el punto si <span class="math">\mathbf{L}\cdot(-\mathbf{D}) &gt; \cos\theta_\text{cono}</span>, y para que el borde no sea un corte seco, se suaviza entre dos ángulos, uno interior y otro exterior.</p></div><figure class="fig fig-esquema" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 340" style="min-width:760px" role="img" aria-label="Los tres tipos de luz. A la izquierda, la luz puntual: sale de una posición en todas las direcciones, el vector hacia la luz cambia en cada punto y la intensidad cae con el cuadrado de la distancia. En el centro, la luz direccional, como el Sol: rayos paralelos, un mismo vector hacia la luz en toda la escena y sin atenuación. A la derecha, la luz focal o de foco: una luz puntual que solo ilumina dentro de un cono de ángulo theta, con el borde suavizado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g061-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g061-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g061-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g061-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g061-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g061-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g061-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">TRES FORMAS DE EMITIR LUZ</text>
+<line x1="30.0" y1="250.0" x2="290.0" y2="250.0" class="ln" style="stroke-width:3"/>
+<text x="160.0" y="54.0" class="t t-b" text-anchor="middle">Puntual</text>
+<text x="160.0" y="72.0" class="t t-s t-m" text-anchor="middle">una posición, todas las direcciones</text>
+<line x1="330.0" y1="250.0" x2="590.0" y2="250.0" class="ln" style="stroke-width:3"/>
+<text x="460.0" y="54.0" class="t t-b" text-anchor="middle">Direccional</text>
+<text x="460.0" y="72.0" class="t t-s t-m" text-anchor="middle">rayos paralelos, sin posición</text>
+<line x1="630.0" y1="250.0" x2="890.0" y2="250.0" class="ln" style="stroke-width:3"/>
+<text x="760.0" y="54.0" class="t t-b" text-anchor="middle">Focal (foco)</text>
+<text x="760.0" y="72.0" class="t t-s t-m" text-anchor="middle">una posición y un cono</text>
+<circle cx="160.0" cy="110.0" r="9" class="c-fis"/>
+<line x1="153.6" y1="117.7" x2="42.5" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="156.6" y1="119.4" x2="109.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="160.0" y1="120.0" x2="160.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="163.4" y1="119.4" x2="211.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="166.4" y1="117.7" x2="277.5" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<path d="M110 165 A60 60 0 0 0 210 165" class="ln ln-d" fill="none"/>
+<path d="M60 215 A120 120 0 0 0 260 215" class="ln ln-d" fill="none"/>
+<text x="232.0" y="176.0" class="t t-s t-m" text-anchor="start">d</text>
+<text x="288.0" y="218.0" class="t t-s t-m" text-anchor="start">2d</text>
+<text x="160.0" y="284.0" class="t t-mono t-s t-b" text-anchor="middle">L = normalizar(P_luz − p)</text>
+<text x="160.0" y="302.0" class="t t-s t-m" text-anchor="middle">cambia en cada punto p</text>
+<text x="160.0" y="320.0" class="t t-s t-m" text-anchor="middle">intensidad: I / d²</text>
+<line x1="350.0" y1="100.0" x2="420.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="394.0" y1="100.0" x2="464.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="438.0" y1="100.0" x2="508.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="482.0" y1="100.0" x2="552.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="526.0" y1="100.0" x2="596.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<text x="460.0" y="284.0" class="t t-mono t-s t-b" text-anchor="middle">L = −dirección de la luz</text>
+<text x="460.0" y="302.0" class="t t-s t-m" text-anchor="middle">el mismo L en toda la escena</text>
+<text x="460.0" y="320.0" class="t t-s t-m" text-anchor="middle">sin atenuación: el Sol, a 150 millones de km</text>
+<circle cx="760.0" cy="110.0" r="9" class="c-fis"/>
+<line x1="760.0" y1="110.0" x2="690.0" y2="250.0" class="s-fis" stroke-dasharray="5 3"/>
+<line x1="760.0" y1="110.0" x2="830.0" y2="250.0" class="s-fis" stroke-dasharray="5 3"/>
+<line x1="757.6" y1="119.7" x2="728.6" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="760.0" y1="120.0" x2="760.0" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<line x1="762.4" y1="119.7" x2="791.4" y2="248.0" class="s-fis" marker-end="url(#g061-fis)"/>
+<ellipse cx="760" cy="250" rx="70" ry="8" class="c-fis" style="fill-opacity:.5"/>
+<path d="M760 154 A44 44 0 0 0 788 144" class="ln" fill="none"/>
+<text x="796.0" y="164.0" class="t t-s t-b" text-anchor="start">θ</text>
+<text x="760.0" y="284.0" class="t t-mono t-s t-b" text-anchor="middle">luz si L·D &gt; cos θ_cono</text>
+<text x="760.0" y="302.0" class="t t-s t-m" text-anchor="middle">D: hacia donde apunta el foco</text>
+<text x="760.0" y="320.0" class="t t-s t-m" text-anchor="middle">borde suavizado entre dos ángulos</text>
+</svg></div><figcaption><b>Tres formas de emitir luz.</b> A la izquierda, la luz puntual: sale de una posición en todas las direcciones, el vector hacia la luz cambia en cada punto del piso y la intensidad cae como <span class="math">1/d^2</span> (los arcos punteados marcan <span class="math">d</span> y <span class="math">2d</span>). En el centro, la direccional: rayos paralelos y el mismo <span class="math">\mathbf{L}</span> en toda la escena. A la derecha, la focal: una puntual limitada por un cono de ángulo <span class="math">\theta</span>.</figcaption></figure><div class="prose"><p>La luz de la escena del curso es una <b>luz puntual blanca en (5; 8; 6) con intensidad 1</b>. Una simplificación consciente: <b>no se atenúa con la distancia</b>. A la tetera la separan unas 11 unidades de la luz, y con <span class="math">1/d^2</span> la intensidad se dividiría entre 125, lo que obligaría a elegir intensidades de cientos para obtener una imagen normal. Los motores de juegos tienen una atenuación con alcance finito, para que cada luz toque pocos objetos y el costo no crezca con el número de luces.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var LUZ = { posicion: [5, 8, 6], intensidad: 1 };   // puntual, blanca, sin atenuación</span>
+<span class="ln">// hacia la luz desde un punto p de la superficie (para una direccional sería -luz.direccion)</span>
+<span class="ln">function haciaLaLuz(p, luz) { return normalizar(restar(luz.posicion, p)); }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div></section>
+<section><h2>Reflexión difusa: la ley del coseno de Lambert</h2><div class="prose"><p>Una pared de yeso, un papel, la arcilla: superficies <b>mates</b>. Lo que tienen en común es que dispersan la luz que reciben en todas direcciones por igual, de modo que se ven igual desde cualquier lugar. A ese comportamiento ideal se le llama <b>reflexión difusa</b> (<i>diffuse reflection</i>) o lambertiana, por Johann Heinrich Lambert, quien enunció en 1760 la ley que la gobierna.</p><p>La <b>ley del coseno de Lambert</b> (<i>Lambert's cosine law</i>) dice que la luz que recibe una superficie depende del ángulo <span class="math">\theta</span> entre su normal <span class="math">\mathbf{N}</span> y la dirección hacia la luz <span class="math">\mathbf{L}</span>: la misma luz que cae de frente se reparte sobre una superficie <span class="math">1/\cos\theta</span> veces más grande cuando cae inclinada, así que cada parte recibe <span class="math">\cos\theta</span> veces menos. Como <span class="math">\cos\theta = \mathbf{N}\cdot\mathbf{L}</span> para vectores unitarios, la contribución difusa es</p><div class="math-display">C_\text{difuso} = k_d \cdot I \cdot \max(0,\ \mathbf{N}\cdot\mathbf{L})</div><p>donde <span class="math">k_d</span> es el <b>color difuso</b> del material (la fracción de cada canal que refleja, en lineal), <span class="math">I</span> la intensidad de la luz y el <span class="math">\max(0, \cdot)</span> recorta las caras que miran en sentido contrario a la luz, que no reciben nada. El vector hacia el ojo no aparece: lo difuso <b>no depende de dónde esté la cámara</b>.</p></div><figure class="fig fig-esquema" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="La ley del coseno de Lambert. A la izquierda, un haz de luz de ancho w que cae de frente ilumina un ancho w de la superficie; el mismo haz que llega inclinado 60 grados respecto de la normal se reparte sobre un ancho w dividido por coseno de 60 grados, el doble, y cada parte recibe la mitad de la luz. A la derecha, la curva del coseno entre 0 y 90 grados con los puntos de la esfera del curso: 22,8 grados da 0,9221 en el centro del brillo y 52,5 grados da 0,6092 en la cima." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g062-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g062-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g062-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g062-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g062-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g062-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g062-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">UN HAZ INCLINADO SE REPARTE SOBRE MÁS SUPERFICIE: COSENO DEL ÁNGULO CON LA NORMAL</text>
+<line x1="30.0" y1="290.0" x2="440.0" y2="290.0" class="ln" style="stroke-width:3"/>
+<path d="M40 80 L100 80 L100 288 L40 288 Z" class="c-fis" style="fill-opacity:.55"/>
+<text x="70.0" y="66.0" class="t t-s t-b" text-anchor="middle">ancho w</text>
+<text x="70.0" y="316.0" class="t t-s t-b" text-anchor="middle">ilumina w</text>
+<text x="70.0" y="334.0" class="t t-s t-m" text-anchor="middle">θ = 0°, cos = 1</text>
+<text x="70.0" y="352.0" class="t t-s t-m" text-anchor="middle">recibe toda la luz</text>
+<path d="M112.2 170.0 L232.2 170.0 L440.0 288.0 L320.0 288.0 Z" class="c-fis" style="fill-opacity:.55"/>
+<line x1="320.0" y1="302.0" x2="440.0" y2="302.0" class="s-warm" style="stroke-width:2"/>
+<text x="380.0" y="320.0" class="t t-s t-b k-warm" text-anchor="middle">ilumina w / cos θ = 2w</text>
+<text x="320.0" y="338.0" class="t t-s t-m" text-anchor="middle">θ = 60°, cos = 0,5: cada parte recibe la mitad</text>
+<line x1="320.0" y1="288.0" x2="320.0" y2="220.0" class="ln ln-d"/>
+<text x="328.0" y="228.0" class="t t-s t-m" text-anchor="start">N</text>
+<path d="M320.0 240.0 A50 50 0 0 0 276.7 265.0" class="ln" fill="none"/>
+<text x="294.0" y="236.0" class="t t-s t-b" text-anchor="end">θ</text>
+<line x1="520.0" y1="330.0" x2="858.0" y2="330.0" class="ln"/>
+<line x1="520.0" y1="330.0" x2="520.0" y2="70.0" class="ln"/>
+<line x1="520.0" y1="330.0" x2="520.0" y2="335.0" class="ln"/>
+<text x="520.0" y="350.0" class="t t-s t-m" text-anchor="middle">0°</text>
+<line x1="630.0" y1="330.0" x2="630.0" y2="335.0" class="ln"/>
+<text x="630.0" y="350.0" class="t t-s t-m" text-anchor="middle">30°</text>
+<line x1="740.0" y1="330.0" x2="740.0" y2="335.0" class="ln"/>
+<text x="740.0" y="350.0" class="t t-s t-m" text-anchor="middle">60°</text>
+<line x1="850.0" y1="330.0" x2="850.0" y2="335.0" class="ln"/>
+<text x="850.0" y="350.0" class="t t-s t-m" text-anchor="middle">90°</text>
+<line x1="515.0" y1="330.0" x2="520.0" y2="330.0" class="ln"/>
+<text x="511.0" y="334.0" class="t t-s t-m" text-anchor="end">0,0</text>
+<line x1="515.0" y1="205.0" x2="520.0" y2="205.0" class="ln"/>
+<text x="511.0" y="209.0" class="t t-s t-m" text-anchor="end">0,5</text>
+<line x1="515.0" y1="80.0" x2="520.0" y2="80.0" class="ln"/>
+<text x="511.0" y="84.0" class="t t-s t-m" text-anchor="end">1,0</text>
+<text x="685.0" y="374.0" class="t t-s t-m" text-anchor="middle">ángulo θ entre la normal N y la luz L</text>
+<path d="M520.0 80.0 L521.8 80.0 L523.7 80.0 L525.5 80.1 L527.3 80.2 L529.2 80.2 L531.0 80.3 L532.8 80.5 L534.7 80.6 L536.5 80.8 L538.3 81.0 L540.2 81.2 L542.0 81.4 L543.8 81.6 L545.7 81.9 L547.5 82.1 L549.3 82.4 L551.2 82.7 L553.0 83.1 L554.8 83.4 L556.7 83.8 L558.5 84.2 L560.3 84.6 L562.2 85.0 L564.0 85.5 L565.8 85.9 L567.7 86.4 L569.5 86.9 L571.3 87.4 L573.2 88.0 L575.0 88.5 L576.8 89.1 L578.7 89.7 L580.5 90.3 L582.3 90.9 L584.2 91.6 L586.0 92.2 L587.8 92.9 L589.7 93.6 L591.5 94.3 L593.3 95.1 L595.2 95.8 L597.0 96.6 L598.8 97.4 L600.7 98.2 L602.5 99.0 L604.3 99.9 L606.2 100.7 L608.0 101.6 L609.8 102.5 L611.7 103.4 L613.5 104.4 L615.3 105.3 L617.2 106.3 L619.0 107.2 L620.8 108.2 L622.7 109.3 L624.5 110.3 L626.3 111.3 L628.2 112.4 L630.0 113.5 L631.8 114.6 L633.7 115.7 L635.5 116.8 L637.3 118.0 L639.2 119.2 L641.0 120.3 L642.8 121.5 L644.7 122.7 L646.5 124.0 L648.3 125.2 L650.2 126.5 L652.0 127.7 L653.8 129.0 L655.7 130.3 L657.5 131.7 L659.3 133.0 L661.2 134.3 L663.0 135.7 L664.8 137.1 L666.7 138.5 L668.5 139.9 L670.3 141.3 L672.2 142.8 L674.0 144.2 L675.8 145.7 L677.7 147.2 L679.5 148.7 L681.3 150.2 L683.2 151.7 L685.0 153.2 L686.8 154.8 L688.7 156.3 L690.5 157.9 L692.3 159.5 L694.2 161.1 L696.0 162.7 L697.8 164.3 L699.7 166.0 L701.5 167.6 L703.3 169.3 L705.2 171.0 L707.0 172.7 L708.8 174.4 L710.7 176.1 L712.5 177.8 L714.3 179.5 L716.2 181.3 L718.0 183.1 L719.8 184.8 L721.7 186.6 L723.5 188.4 L725.3 190.2 L727.2 192.0 L729.0 193.8 L730.8 195.7 L732.7 197.5 L734.5 199.4 L736.3 201.2 L738.2 203.1 L740.0 205.0 L741.8 206.9 L743.7 208.8 L745.5 210.7 L747.3 212.6 L749.2 214.6 L751.0 216.5 L752.8 218.5 L754.7 220.4 L756.5 222.4 L758.3 224.3 L760.2 226.3 L762.0 228.3 L763.8 230.3 L765.7 232.3 L767.5 234.3 L769.3 236.3 L771.2 238.4 L773.0 240.4 L774.8 242.4 L776.7 244.5 L778.5 246.5 L780.3 248.6 L782.2 250.7 L784.0 252.7 L785.8 254.8 L787.7 256.9 L789.5 259.0 L791.3 261.1 L793.2 263.2 L795.0 265.3 L796.8 267.4 L798.7 269.5 L800.5 271.6 L802.3 273.8 L804.2 275.9 L806.0 278.0 L807.8 280.2 L809.7 282.3 L811.5 284.4 L813.3 286.6 L815.2 288.7 L817.0 290.9 L818.8 293.0 L820.7 295.2 L822.5 297.4 L824.3 299.5 L826.2 301.7 L828.0 303.9 L829.8 306.0 L831.7 308.2 L833.5 310.4 L835.3 312.6 L837.2 314.7 L839.0 316.9 L840.8 319.1 L842.7 321.3 L844.5 323.5 L846.3 325.6 L848.2 327.8 L850.0 330.0" class="s-red" fill="none" style="stroke-width:3"/>
+<text x="685.0" y="56.0" class="t t-b" text-anchor="middle">Luz recibida = máx(0, N·L) = cos θ</text>
+<line x1="603.6" y1="330.0" x2="603.6" y2="99.5" class="s-enl" stroke-dasharray="3 3"/>
+<line x1="520.0" y1="99.5" x2="603.6" y2="99.5" class="s-enl" stroke-dasharray="3 3"/>
+<circle cx="603.6" cy="99.5" r="5" class="k-enl"/>
+<text x="613.6" y="87.5" class="t t-s t-b k-enl" text-anchor="start">22,8° → 0,9221</text>
+<text x="613.6" y="101.5" class="t t-s t-m" text-anchor="start">centro del brillo</text>
+<line x1="712.5" y1="330.0" x2="712.5" y2="177.8" class="s-warm" stroke-dasharray="3 3"/>
+<line x1="520.0" y1="177.8" x2="712.5" y2="177.8" class="s-warm" stroke-dasharray="3 3"/>
+<circle cx="712.5" cy="177.8" r="5" class="k-warm"/>
+<text x="722.5" y="165.8" class="t t-s t-b k-warm" text-anchor="start">52,5° → 0,6092</text>
+<text x="722.5" y="179.8" class="t t-s t-m" text-anchor="start">cima de la esfera</text>
+</svg></div><figcaption><b>La ley del coseno.</b> A la izquierda, un haz de ancho <span class="math">w</span> que cae de frente ilumina un ancho <span class="math">w</span>; el mismo haz, inclinado 60° respecto de la normal, ilumina un ancho <span class="math">w/\cos 60° = 2w</span> y cada parte recibe la mitad. A la derecha, la curva <span class="math">\cos\theta</span> de 0° a 90° con los dos puntos de la esfera del curso: 22,8° (el centro del brillo, <span class="math">\mathbf{N}\cdot\mathbf{L}</span> = 0,9221) y 52,5° (la cima, 0,6092).</figcaption></figure><div class="prose"><p>Con números concretos, la esfera de radio 1 y centro (0; 1; 0) apoyada en el piso, con la luz y el ojo de la escena: en la <b>cima</b>, <span class="math">\mathbf{N} = (0; 1; 0)</span> y <span class="math">\mathbf{L} = (0{,}5077;\ 0{,}6092;\ 0{,}6092)</span>, así que <span class="math">\mathbf{N}\cdot\mathbf{L} = 0{,}6092</span> (un ángulo de 52,5°). El color difuso de la tetera en lineal es <span class="math">k_d = (0{,}6939;\ 0{,}1845;\ 0{,}0437)</span>, de modo que la contribución difusa es <span class="math">(0{,}4227;\ 0{,}1124;\ 0{,}0266)</span>. En el punto en que la normal apunta justo a medio camino entre la luz y el ojo (centro del brillo), el ángulo es de 22,8° y <span class="math">\mathbf{N}\cdot\mathbf{L}</span> sube a 0,9221.</p><p>El factor <span class="math">\pi</span> que aparece en las fórmulas de los libros (<span class="math">k_d/\pi</span>) es parte de la BRDF (<i>bidirectional reflectance distribution function</i>, función de distribución de reflectancia bidireccional) de un material lambertiano y se discute en el <a href="11-iluminacion-global.html">capítulo 11</a>; aquí se absorbe en <span class="math">k_d</span> (se toma <span class="math">k_d</span> como la fracción reflejada y se multiplica por <span class="math">I</span> sin más).</p></div></section>
+<section><h2>Reflexión especular: Phong (1975) y Blinn-Phong</h2><div class="prose"><p>El difuso solo no basta: una tetera de cerámica brilla. En una superficie pulida, parte de la luz rebota como en un espejo, y se ve como una mancha brillante, el <b>reflejo especular</b> (<i>specular highlight</i>), que se mueve cuando se mueve el ojo. A diferencia de lo difuso, <b>depende de dónde está el ojo</b>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una pelota de goma lanzada contra el piso rebota con el mismo ángulo con que llegó. La luz sobre un espejo hace lo mismo: sale en la dirección reflejada <span class="math">\mathbf{R}</span>. Para ver el brillo de una lámpara en un espejo hay que mirar justo hacia esa dirección; si la cabeza se mueve un poco, el brillo se esfuma. En una superficie no del todo pulida, los rebotes se abren un poco en abanico, y el brillo se ve en una zona alrededor de la dirección perfecta, más ancha cuanto más rugosa es la superficie.</p></div><div class="prose"><p><b>Bui Tuong Phong</b> propuso un modelo empírico sencillo: lo presentó en su tesis de 1973 en la Universidad de Utah y lo publicó en 1975 en el artículo <i>Illumination for computer generated pictures</i>, en <i>Communications of the ACM</i> (la revista de la <i>Association for Computing Machinery</i>). Se calcula el reflejo <span class="math">\mathbf{R}</span> de la luz respecto de la normal, <span class="math">\mathbf{R} = 2(\mathbf{N}\cdot\mathbf{L})\mathbf{N} - \mathbf{L}</span>, y se mide cuánto apunta hacia el ojo <span class="math">\mathbf{V}</span> (el vector unitario del punto hacia el ojo). El brillo es el coseno de ese ángulo elevado a una potencia <span class="math">n</span>, el <b>exponente de brillo</b> (<i>shininess</i>):</p><div class="math-display">C_\text{especular} = k_s \cdot I \cdot \max(0,\ \mathbf{R}\cdot\mathbf{V})^{\,n}</div><p>Con <span class="math">n</span> pequeño el reflejo es una mancha grande y suave; con <span class="math">n</span> grande, un punto pequeño y fuerte. <span class="math">k_s</span> es el color del reflejo, que para los materiales no metálicos es casi blanco, el de la luz (el de la tetera: <span class="math">k_s = 0{,}5</span> blanco).</p><p><b>James Blinn</b> propuso en 1977 un cambio pequeño y barato: en lugar de reflejar, usar el <b>vector medio</b> (<i>half vector</i>) <span class="math">\mathbf{H} = \text{normalizar}(\mathbf{L} + \mathbf{V})</span>, el que está a mitad de camino entre la luz y el ojo, y medir cuánto se parece a la normal:</p><div class="math-display">C_\text{especular} = k_s \cdot I \cdot \max(0,\ \mathbf{N}\cdot\mathbf{H})^{\,n}</div><p>El brillo es máximo cuando la normal coincide con <span class="math">\mathbf{H}</span>, es decir, justo cuando el espejo ideal mandaría la luz al ojo. Es más barato (no hace falta calcular <span class="math">\mathbf{R}</span>) y se porta mejor cuando la luz rasa la superficie. Se usa en casi todos los motores desde entonces.</p></div><figure class="fig fig-esquema" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Los vectores del modelo de iluminación en un punto de la superficie, vistos de perfil. N es la normal. L va hacia la luz, a 35 grados a la izquierda de N. V va hacia el ojo, a 25 grados a la derecha. R es el reflejo de L respecto de N, a 35 grados a la derecha. H es el vector medio entre L y V, a 5 grados a la izquierda de N. El ángulo entre R y V es de 10 grados, justo el doble del ángulo de 5 grados entre N y H." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g063-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g063-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g063-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g063-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g063-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g063-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g063-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">CINCO VECTORES UNITARIOS EN UN PUNTO P DE LA SUPERFICIE</text>
+<line x1="60.0" y1="320.0" x2="520.0" y2="320.0" class="ln" style="stroke-width:3"/>
+<line x1="290.0" y1="320.0" x2="290.0" y2="105.0" class="ln" marker-end="url(#g063-m)" style="stroke-width:2.5"/>
+<line x1="290.0" y1="320.0" x2="166.7" y2="143.9" class="s-fis" marker-end="url(#g063-fis)" style="stroke-width:3"/>
+<line x1="290.0" y1="320.0" x2="380.9" y2="125.1" class="s-red" marker-end="url(#g063-red)" style="stroke-width:3"/>
+<line x1="290.0" y1="320.0" x2="413.3" y2="143.9" class="s-apl" marker-end="url(#g063-apl)" style="stroke-width:3"/>
+<line x1="290.0" y1="320.0" x2="275.6" y2="155.6" class="s-enl" marker-end="url(#g063-enl)" style="stroke-width:3"/>
+<text x="302.0" y="87.0" class="t t-b" text-anchor="middle">N</text>
+<text x="141.5" y="130.8" class="t t-b k-fis" text-anchor="middle">L</text>
+<text x="401.6" y="114.6" class="t t-b k-red" text-anchor="middle">V</text>
+<text x="442.5" y="136.8" class="t t-b k-apl" text-anchor="middle">R</text>
+<text x="256.2" y="145.7" class="t t-b k-enl" text-anchor="middle">H</text>
+<circle cx="290.0" cy="320.0" r="4" class="k-warm"/>
+<text x="290.0" y="342.0" class="t t-s t-b" text-anchor="middle">P</text>
+<circle cx="132.3" cy="94.7" r="8" class="c-fis"/>
+<text x="132.3" y="80.7" class="t t-s t-m" text-anchor="middle">luz</text>
+<circle cx="406.2" cy="70.8" r="8" class="c-red"/>
+<text x="420.2" y="64.8" class="t t-s t-m" text-anchor="start">ojo</text>
+<path d="M279.5 200.5 A120 120 0 0 1 290.0 200.0" class="s-enl" fill="none"/>
+<text x="278.0" y="186.1" class="t t-s t-b k-enl" text-anchor="end">β = 5°</text>
+<path d="M332.3 229.4 A100 100 0 0 1 347.4 238.1" class="s-apl" fill="none"/>
+<text x="362.0" y="229.0" class="t t-s t-b k-apl" text-anchor="start">α = 10° = 2β</text>
+<text x="560.0" y="70.0" class="t t-b" text-anchor="start">Cómo se calcula cada uno</text>
+<rect x="560" y="88" width="26" height="26" rx="5" class="caja"/>
+<text x="573.0" y="107.0" class="t t-b" text-anchor="middle">N</text>
+<text x="598.0" y="102.0" class="t t-mono t-s t-b" text-anchor="start">normal de la superficie</text>
+<text x="598.0" y="118.0" class="t t-s t-m" text-anchor="start">unitaria, apunta hacia afuera</text>
+<rect x="560" y="140" width="26" height="26" rx="5" class="c-fis"/>
+<text x="573.0" y="159.0" class="t t-b" text-anchor="middle">L</text>
+<text x="598.0" y="154.0" class="t t-mono t-s t-b" text-anchor="start">normalizar(P_luz − p)</text>
+<text x="598.0" y="170.0" class="t t-s t-m" text-anchor="start">del punto hacia la luz</text>
+<rect x="560" y="192" width="26" height="26" rx="5" class="c-red"/>
+<text x="573.0" y="211.0" class="t t-b" text-anchor="middle">V</text>
+<text x="598.0" y="206.0" class="t t-mono t-s t-b" text-anchor="start">normalizar(ojo − p)</text>
+<text x="598.0" y="222.0" class="t t-s t-m" text-anchor="start">del punto hacia el ojo</text>
+<rect x="560" y="244" width="26" height="26" rx="5" class="c-apl"/>
+<text x="573.0" y="263.0" class="t t-b" text-anchor="middle">R</text>
+<text x="598.0" y="258.0" class="t t-mono t-s t-b" text-anchor="start">2 (N·L) N − L</text>
+<text x="598.0" y="274.0" class="t t-s t-m" text-anchor="start">L reflejado en N</text>
+<rect x="560" y="296" width="26" height="26" rx="5" class="c-enl"/>
+<text x="573.0" y="315.0" class="t t-b" text-anchor="middle">H</text>
+<text x="598.0" y="310.0" class="t t-mono t-s t-b" text-anchor="start">normalizar(L + V)</text>
+<text x="598.0" y="326.0" class="t t-s t-m" text-anchor="start">justo a medio camino de L y V</text>
+<rect x="554.0" y="364.0" width="330.0" height="26.0" rx="6" class="caja"/>
+<text x="719.0" y="382.0" class="t t-s t-b" text-anchor="middle">Phong usa R·V; Blinn-Phong usa N·H</text>
+</svg></div><figcaption><b>Cinco vectores en un punto.</b> De perfil: la normal <span class="math">\mathbf{N}</span>; <span class="math">\mathbf{L}</span> hacia la luz; <span class="math">\mathbf{V}</span> hacia el ojo; <span class="math">\mathbf{R}</span>, el reflejo de <span class="math">\mathbf{L}</span> respecto de <span class="math">\mathbf{N}</span>; y <span class="math">\mathbf{H}</span>, el vector medio de <span class="math">\mathbf{L}</span> y <span class="math">\mathbf{V}</span>. En este ejemplo <span class="math">\mathbf{L}</span> está a 35° a la izquierda de <span class="math">\mathbf{N}</span> y <span class="math">\mathbf{V}</span> a 25° a la derecha: <span class="math">\mathbf{R}</span> queda a 35° a la derecha, <span class="math">\mathbf{H}</span> a 5° a la izquierda, y el ángulo entre <span class="math">\mathbf{R}</span> y <span class="math">\mathbf{V}</span> (10°) es el doble que el ángulo entre <span class="math">\mathbf{N}</span> y <span class="math">\mathbf{H}</span> (5°).</figcaption></figure><div class="prose"><p>Esa relación de <b>uno a dos</b> entre los ángulos explica por qué los exponentes no son iguales. El ángulo entre <span class="math">\mathbf{N}</span> y <span class="math">\mathbf{H}</span> es la mitad del ángulo entre <span class="math">\mathbf{R}</span> y <span class="math">\mathbf{V}</span>, así que para obtener un reflejo del mismo tamaño, el exponente de Blinn-Phong tiene que ser unas <b>cuatro veces</b> el de Phong: <span class="math">\cos(\beta)^{4n} \approx \cos(2\beta)^n</span> cerca del centro (ambos valen <span class="math">e^{-2n\beta^2}</span>). El material de la tetera usa Phong con <span class="math">n = 32</span> o, lo que es casi lo mismo, Blinn-Phong con <span class="math">n = 128</span>. En la esfera del curso, a unos grados del centro del brillo, hacia arriba, <span class="math">\mathbf{R}\cdot\mathbf{V} = 0{,}9571</span> da <span class="math">(\mathbf{R}\cdot\mathbf{V})^{32} = 0{,}2457</span> y <span class="math">\mathbf{N}\cdot\mathbf{H} = 0{,}9880</span> da <span class="math">(\mathbf{N}\cdot\mathbf{H})^{128} = 0{,}2139</span>: casi lo mismo.</p></div><figure class="fig fig-comparacion" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="El brillo especular en función del ángulo con el centro del reflejo. Eje horizontal: ángulo entre R y V, de 0 a 40 grados. Eje vertical: el valor del término especular de 0 a 1. Tres curvas: Phong con n igual a 32, Blinn-Phong con n igual a 128 y Blinn-Phong con n igual a 32. Phong con 32 y Blinn con 128 casi coinciden y bajan a la mitad cerca de 11,9 grados; Blinn con 32 es el doble de ancho y baja a la mitad cerca de 23,8 grados." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g064-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g064-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g064-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g064-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g064-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g064-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g064-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">EL EXPONENTE DE BLINN-PHONG VALE CUATRO VECES EL DE PHONG PARA EL MISMO BRILLO</text>
+<line x1="70.0" y1="360.0" x2="570.0" y2="360.0" class="ln"/>
+<line x1="70.0" y1="360.0" x2="70.0" y2="60.0" class="ln"/>
+<line x1="70.0" y1="360.0" x2="70.0" y2="365.0" class="ln"/>
+<text x="70.0" y="380.0" class="t t-s t-m" text-anchor="middle">0°</text>
+<line x1="192.5" y1="360.0" x2="192.5" y2="365.0" class="ln"/>
+<text x="192.5" y="380.0" class="t t-s t-m" text-anchor="middle">10°</text>
+<line x1="315.0" y1="360.0" x2="315.0" y2="365.0" class="ln"/>
+<text x="315.0" y="380.0" class="t t-s t-m" text-anchor="middle">20°</text>
+<line x1="437.5" y1="360.0" x2="437.5" y2="365.0" class="ln"/>
+<text x="437.5" y="380.0" class="t t-s t-m" text-anchor="middle">30°</text>
+<line x1="560.0" y1="360.0" x2="560.0" y2="365.0" class="ln"/>
+<text x="560.0" y="380.0" class="t t-s t-m" text-anchor="middle">40°</text>
+<line x1="65.0" y1="360.0" x2="70.0" y2="360.0" class="ln"/>
+<text x="61.0" y="364.0" class="t t-s t-m" text-anchor="end">0,0</text>
+<line x1="65.0" y1="215.0" x2="70.0" y2="215.0" class="ln"/>
+<text x="61.0" y="219.0" class="t t-s t-m" text-anchor="end">0,5</text>
+<line x1="65.0" y1="70.0" x2="70.0" y2="70.0" class="ln"/>
+<text x="61.0" y="74.0" class="t t-s t-m" text-anchor="end">1,0</text>
+<text x="315.0" y="404.0" class="t t-s t-m" text-anchor="middle">ángulo entre R y V (en Blinn-Phong, el doble del ángulo entre N y H)</text>
+<line x1="70.0" y1="215.0" x2="560.0" y2="215.0" class="ln ln-d"/>
+<path d="M70.0 70.0 L73.1 70.1 L76.1 70.4 L79.2 70.8 L82.2 71.4 L85.3 72.2 L88.4 73.2 L91.4 74.3 L94.5 75.6 L97.6 77.1 L100.6 78.7 L103.7 80.5 L106.8 82.5 L109.8 84.6 L112.9 86.8 L115.9 89.2 L119.0 91.8 L122.1 94.5 L125.1 97.3 L128.2 100.2 L131.2 103.3 L134.3 106.5 L137.4 109.8 L140.4 113.2 L143.5 116.7 L146.6 120.4 L149.6 124.1 L152.7 127.9 L155.8 131.7 L158.8 135.7 L161.9 139.7 L164.9 143.8 L168.0 147.9 L171.1 152.1 L174.1 156.3 L177.2 160.6 L180.2 164.9 L183.3 169.2 L186.4 173.6 L189.4 177.9 L192.5 182.3 L195.6 186.7 L198.6 191.1 L201.7 195.4 L204.8 199.8 L207.8 204.1 L210.9 208.4 L213.9 212.7 L217.0 217.0 L220.1 221.2 L223.1 225.4 L226.2 229.6 L229.2 233.7 L232.3 237.7 L235.4 241.7 L238.4 245.6 L241.5 249.5 L244.6 253.3 L247.6 257.1 L250.7 260.8 L253.8 264.4 L256.8 267.9 L259.9 271.4 L262.9 274.8 L266.0 278.1 L269.1 281.3 L272.1 284.5 L275.2 287.6 L278.2 290.6 L281.3 293.5 L284.4 296.3 L287.4 299.1 L290.5 301.8 L293.6 304.4 L296.6 306.9 L299.7 309.4 L302.8 311.7 L305.8 314.0 L308.9 316.2 L311.9 318.3 L315.0 320.4 L318.1 322.4 L321.1 324.3 L324.2 326.1 L327.2 327.8 L330.3 329.5 L333.4 331.2 L336.4 332.7 L339.5 334.2 L342.6 335.6 L345.6 337.0 L348.7 338.3 L351.8 339.5 L354.8 340.7 L357.9 341.8 L360.9 342.9 L364.0 343.9 L367.1 344.9 L370.1 345.8 L373.2 346.7 L376.2 347.5 L379.3 348.3 L382.4 349.1 L385.4 349.8 L388.5 350.5 L391.6 351.1 L394.6 351.7 L397.7 352.2 L400.8 352.8 L403.8 353.3 L406.9 353.7 L409.9 354.2 L413.0 354.6 L416.1 355.0 L419.1 355.4 L422.2 355.7 L425.2 356.0 L428.3 356.3 L431.4 356.6 L434.4 356.9 L437.5 357.1 L440.6 357.3 L443.6 357.5 L446.7 357.7 L449.8 357.9 L452.8 358.1 L455.9 358.2 L458.9 358.4 L462.0 358.5 L465.1 358.6 L468.1 358.8 L471.2 358.9 L474.2 359.0 L477.3 359.0 L480.4 359.1 L483.4 359.2 L486.5 359.3 L489.6 359.3 L492.6 359.4 L495.7 359.5 L498.8 359.5 L501.8 359.6 L504.9 359.6 L507.9 359.6 L511.0 359.7 L514.1 359.7 L517.1 359.7 L520.2 359.8 L523.2 359.8 L526.3 359.8 L529.4 359.8 L532.4 359.8 L535.5 359.9 L538.6 359.9 L541.6 359.9 L544.7 359.9 L547.8 359.9 L550.8 359.9 L553.9 359.9 L556.9 359.9 L560.0 359.9" class="s-red" fill="none" style="stroke-width:3"/>
+<line x1="330.0" y1="96.0" x2="360.0" y2="96.0" class="s-red" style="stroke-width:3"/>
+<text x="368.0" y="100.0" class="t t-s" text-anchor="start">Phong, n = 32: (cos α)³²</text>
+<path d="M70.0 70.0 L73.1 70.1 L76.1 70.4 L79.2 70.8 L82.2 71.4 L85.3 72.2 L88.4 73.2 L91.4 74.3 L94.5 75.6 L97.6 77.1 L100.6 78.7 L103.7 80.5 L106.8 82.4 L109.8 84.6 L112.9 86.8 L115.9 89.2 L119.0 91.8 L122.1 94.4 L125.1 97.3 L128.2 100.2 L131.2 103.3 L134.3 106.5 L137.4 109.8 L140.4 113.2 L143.5 116.7 L146.6 120.3 L149.6 124.0 L152.7 127.8 L155.8 131.6 L158.8 135.6 L161.9 139.6 L164.9 143.6 L168.0 147.8 L171.1 151.9 L174.1 156.1 L177.2 160.4 L180.2 164.7 L183.3 169.0 L186.4 173.3 L189.4 177.6 L192.5 182.0 L195.6 186.3 L198.6 190.7 L201.7 195.0 L204.8 199.3 L207.8 203.7 L210.9 207.9 L213.9 212.2 L217.0 216.4 L220.1 220.6 L223.1 224.8 L226.2 228.9 L229.2 233.0 L232.3 237.0 L235.4 240.9 L238.4 244.9 L241.5 248.7 L244.6 252.5 L247.6 256.2 L250.7 259.9 L253.8 263.4 L256.8 267.0 L259.9 270.4 L262.9 273.8 L266.0 277.1 L269.1 280.3 L272.1 283.4 L275.2 286.5 L278.2 289.5 L281.3 292.4 L284.4 295.2 L287.4 297.9 L290.5 300.6 L293.6 303.2 L296.6 305.7 L299.7 308.1 L302.8 310.5 L305.8 312.8 L308.9 315.0 L311.9 317.1 L315.0 319.1 L318.1 321.1 L321.1 323.0 L324.2 324.8 L327.2 326.6 L330.3 328.3 L333.4 329.9 L336.4 331.5 L339.5 333.0 L342.6 334.4 L345.6 335.8 L348.7 337.1 L351.8 338.4 L354.8 339.6 L357.9 340.7 L360.9 341.8 L364.0 342.9 L367.1 343.8 L370.1 344.8 L373.2 345.7 L376.2 346.5 L379.3 347.4 L382.4 348.1 L385.4 348.9 L388.5 349.6 L391.6 350.2 L394.6 350.8 L397.7 351.4 L400.8 352.0 L403.8 352.5 L406.9 353.0 L409.9 353.5 L413.0 353.9 L416.1 354.3 L419.1 354.7 L422.2 355.1 L425.2 355.4 L428.3 355.7 L431.4 356.0 L434.4 356.3 L437.5 356.6 L440.6 356.8 L443.6 357.1 L446.7 357.3 L449.8 357.5 L452.8 357.7 L455.9 357.8 L458.9 358.0 L462.0 358.2 L465.1 358.3 L468.1 358.4 L471.2 358.6 L474.2 358.7 L477.3 358.8 L480.4 358.9 L483.4 359.0 L486.5 359.0 L489.6 359.1 L492.6 359.2 L495.7 359.3 L498.8 359.3 L501.8 359.4 L504.9 359.4 L507.9 359.5 L511.0 359.5 L514.1 359.6 L517.1 359.6 L520.2 359.6 L523.2 359.7 L526.3 359.7 L529.4 359.7 L532.4 359.8 L535.5 359.8 L538.6 359.8 L541.6 359.8 L544.7 359.8 L547.8 359.8 L550.8 359.9 L553.9 359.9 L556.9 359.9 L560.0 359.9" class="s-apl" fill="none" style="stroke-width:3" stroke-dasharray="7 4"/>
+<line x1="330.0" y1="118.0" x2="360.0" y2="118.0" class="s-apl" style="stroke-width:3" stroke-dasharray="7 4"/>
+<text x="368.0" y="122.0" class="t t-s" text-anchor="start">Blinn-Phong, n = 128: (cos α/2)¹²⁸</text>
+<path d="M70.0 70.0 L73.1 70.0 L76.1 70.1 L79.2 70.2 L82.2 70.4 L85.3 70.6 L88.4 70.8 L91.4 71.1 L94.5 71.4 L97.6 71.8 L100.6 72.2 L103.7 72.7 L106.8 73.2 L109.8 73.7 L112.9 74.3 L115.9 74.9 L119.0 75.6 L122.1 76.3 L125.1 77.1 L128.2 77.9 L131.2 78.7 L134.3 79.6 L137.4 80.5 L140.4 81.5 L143.5 82.5 L146.6 83.5 L149.6 84.6 L152.7 85.7 L155.8 86.8 L158.8 88.0 L161.9 89.2 L164.9 90.5 L168.0 91.8 L171.1 93.1 L174.1 94.5 L177.2 95.9 L180.2 97.3 L183.3 98.7 L186.4 100.2 L189.4 101.8 L192.5 103.3 L195.6 104.9 L198.6 106.5 L201.7 108.1 L204.8 109.8 L207.8 111.5 L210.9 113.2 L213.9 115.0 L217.0 116.7 L220.1 118.5 L223.1 120.4 L226.2 122.2 L229.2 124.1 L232.3 126.0 L235.4 127.9 L238.4 129.8 L241.5 131.7 L244.6 133.7 L247.6 135.7 L250.7 137.7 L253.8 139.7 L256.8 141.7 L259.9 143.8 L262.9 145.9 L266.0 147.9 L269.1 150.0 L272.1 152.1 L275.2 154.2 L278.2 156.3 L281.3 158.5 L284.4 160.6 L287.4 162.8 L290.5 164.9 L293.6 167.1 L296.6 169.2 L299.7 171.4 L302.8 173.6 L305.8 175.8 L308.9 177.9 L311.9 180.1 L315.0 182.3 L318.1 184.5 L321.1 186.7 L324.2 188.9 L327.2 191.1 L330.3 193.3 L333.4 195.4 L336.4 197.6 L339.5 199.8 L342.6 202.0 L345.6 204.1 L348.7 206.3 L351.8 208.4 L354.8 210.6 L357.9 212.7 L360.9 214.9 L364.0 217.0 L367.1 219.1 L370.1 221.2 L373.2 223.3 L376.2 225.4 L379.3 227.5 L382.4 229.6 L385.4 231.6 L388.5 233.7 L391.6 235.7 L394.6 237.7 L397.7 239.7 L400.8 241.7 L403.8 243.7 L406.9 245.6 L409.9 247.6 L413.0 249.5 L416.1 251.4 L419.1 253.3 L422.2 255.2 L425.2 257.1 L428.3 258.9 L431.4 260.8 L434.4 262.6 L437.5 264.4 L440.6 266.1 L443.6 267.9 L446.7 269.7 L449.8 271.4 L452.8 273.1 L455.9 274.8 L458.9 276.4 L462.0 278.1 L465.1 279.7 L468.1 281.3 L471.2 282.9 L474.2 284.5 L477.3 286.0 L480.4 287.6 L483.4 289.1 L486.5 290.6 L489.6 292.1 L492.6 293.5 L495.7 294.9 L498.8 296.3 L501.8 297.7 L504.9 299.1 L507.9 300.5 L511.0 301.8 L514.1 303.1 L517.1 304.4 L520.2 305.7 L523.2 306.9 L526.3 308.1 L529.4 309.4 L532.4 310.5 L535.5 311.7 L538.6 312.9 L541.6 314.0 L544.7 315.1 L547.8 316.2 L550.8 317.3 L553.9 318.3 L556.9 319.4 L560.0 320.4" class="s-enl" fill="none" style="stroke-width:3"/>
+<line x1="330.0" y1="140.0" x2="360.0" y2="140.0" class="s-enl" style="stroke-width:3"/>
+<text x="368.0" y="144.0" class="t t-s" text-anchor="start">Blinn-Phong, n = 32: (cos α/2)³²</text>
+<line x1="215.6" y1="360.0" x2="215.6" y2="215.0" class="s-red" stroke-dasharray="3 3"/>
+<circle cx="215.6" cy="215.0" r="4" class="k-red"/>
+<line x1="361.1" y1="360.0" x2="361.1" y2="215.0" class="s-enl" stroke-dasharray="3 3"/>
+<circle cx="361.1" cy="215.0" r="4" class="k-enl"/>
+<text x="223.6" y="207.0" class="t t-s t-b k-red" text-anchor="start">11,9°</text>
+<text x="369.1" y="207.0" class="t t-s t-b k-enl" text-anchor="start">23,8°</text>
+<text x="750.0" y="70.0" class="t t-b" text-anchor="middle">Un punto cerca del brillo</text>
+<text x="750.0" y="88.0" class="t t-s t-m" text-anchor="middle">(esfera del curso, unos grados arriba)</text>
+<rect x="620.0" y="100.0" width="270.0" height="92.0" rx="6" class="caja"/>
+<text x="632.0" y="124.0" class="t t-s t-mono" text-anchor="start">R·V = 0,9571 → (R·V)³² = 0,2457</text>
+<text x="632.0" y="148.0" class="t t-s t-mono" text-anchor="start">N·H = 0,9880 → (N·H)¹²⁸ = 0,2139</text>
+<text x="632.0" y="176.0" class="t t-s t-m" text-anchor="start">en el centro del brillo, los dos valen 1</text>
+<text x="750.0" y="232.0" class="t t-b" text-anchor="middle">Por qué ×4</text>
+<text x="750.0" y="254.0" class="t t-s t-m" text-anchor="middle">H queda a medio camino entre N y el</text>
+<text x="750.0" y="270.0" class="t t-s t-m" text-anchor="middle">reflejo ideal: ángulo(N, H) = ángulo(R, V) / 2</text>
+<text x="750.0" y="296.0" class="t t-mono t-s t-b" text-anchor="middle">cos(β)^(4n) ≈ cos(2β)^n</text>
+<text x="750.0" y="322.0" class="t t-s t-m" text-anchor="middle">cerca del centro, los dos valen e^(−2nβ²)</text>
+</svg></div><figcaption><b>El brillo en función del ángulo.</b> Tres curvas del término especular según el ángulo entre <span class="math">\mathbf{R}</span> y <span class="math">\mathbf{V}</span> (en Blinn-Phong, el doble del ángulo entre <span class="math">\mathbf{N}</span> y <span class="math">\mathbf{H}</span>): Phong con <span class="math">n = 32</span> y Blinn-Phong con <span class="math">n = 128</span> casi se superponen y bajan a la mitad cerca de 11,9°; Blinn-Phong con <span class="math">n = 32</span> es el doble de ancho (23,8°). A la derecha, los dos valores del punto cercano al brillo de la esfera: 0,2457 y 0,2139.</figcaption></figure><div class="prose"><p>Ya con las dos piezas, la <b>tetera con el material del curso</b> se calcula con una función: la pieza nueva del renderizador de este capítulo, <code>sombrearBlinnPhong(p, n, v, luz, material)</code>. Recibe el punto <span class="math">p</span> y la normal <span class="math">n</span> en el espacio del mundo, el vector <span class="math">v</span> hacia el ojo, la luz y el material (más un sexto argumento opcional, la visibilidad de la luz, que vale 1 si se omite y se usa en las sombras), y devuelve el color en <b>lineal</b> (la conversión a sRGB es el último paso, como en el capítulo anterior). Es la ecuación completa de este capítulo, con el término de luz ambiente de la sección que sigue:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var TETERA = { kd: [0.6939, 0.1845, 0.0437], ks: 0.5, brillo: 128, ka: 0.1 };   // kd = srgbALineal de #D9773B</span>
+<span class="ln"></span>
+<span class="ln">function sombrearBlinnPhong(p, n, v, luz, material, visibilidad) {   // visibilidad: 0 a 1, opcional (sombras, más abajo)</span>
+<span class="ln">  var vis = visibilidad === undefined ? 1 : visibilidad;</span>
+<span class="ln">  var l = normalizar(restar(luz.posicion, p));            // hacia la luz</span>
+<span class="ln">  var nl = Math.max(0, punto(n, l));                      // difuso (Lambert)</span>
+<span class="ln">  var h = normalizar(sumar(l, v));                        // vector medio</span>
+<span class="ln">  var esp = nl &gt; 0 ? Math.pow(Math.max(0, punto(n, h)), material.brillo) : 0;   // Blinn-Phong</span>
+<span class="ln">  var c = [0, 0, 0];</span>
+<span class="ln">  for (var k = 0; k &lt; 3; k++)</span>
+<span class="ln">    c[k] = material.ka * material.kd[k]                                          // ambiente</span>
+<span class="ln">         + vis * luz.intensidad * (material.kd[k] * nl + material.ks * esp);     // difuso + especular, si la luz llega</span>
+<span class="ln">  return c;                                               // lineal; falta linealASrgb</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para Phong, solo cambian dos líneas: <code>var r = reflejar(escalar(l, -1), n);</code> y <code>Math.pow(Math.max(0, punto(r, v)), material.brillo)</code>, con <code>brillo: 32</code>. Dos cuidados que evitan fallos silenciosos: el especular solo se evalúa si el difuso es positivo (una cara que no mira a la luz no debe tener brillo, aunque <span class="math">\mathbf{H}</span> coincida con la normal), y los vectores <span class="math">\mathbf{N}</span>, <span class="math">\mathbf{L}</span>, <span class="math">\mathbf{V}</span> y <span class="math">\mathbf{H}</span> deben estar <b>normalizados</b>. Con el material de la tetera, en el centro del brillo de la esfera, el color es <span class="math">0{,}1\,k_d + k_d \cdot 0{,}9221 + 0{,}5 \cdot 1 = (1{,}2092;\ 0{,}6885;\ 0{,}5447)</span>, que pasa de 1 y, tras el recorte y la codificación, es el byte (255, 216, 195): el brillo es casi blanco, con un tinte del naranja.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Calcula a mano el difuso y el especular de la esfera del curso</h3></div><p>Vas a guardar un programa de JavaScript en un archivo <code>phong.js</code> y a ejecutarlo con Node.js (se descarga gratis de nodejs.org). Calcula los vectores <span class="math">\mathbf{N}</span>, <span class="math">\mathbf{L}</span>, <span class="math">\mathbf{V}</span>, <span class="math">\mathbf{R}</span> y <span class="math">\mathbf{H}</span> de tres puntos de la esfera de radio 1 con centro (0; 1; 0), con la luz y el ojo de la escena. Solo hace cuentas y escribe en la pantalla.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const resta = (a, b) =&gt; a.map((v, i) =&gt; v - b[i]);</span>
+<span class="ln">const suma = (a, b) =&gt; a.map((v, i) =&gt; v + b[i]);</span>
+<span class="ln">const punto = (a, b) =&gt; a.reduce((s, v, i) =&gt; s + v * b[i], 0);</span>
+<span class="ln">const norm = (a) =&gt; { const l = Math.hypot(...a); return a.map((v) =&gt; v / l); };</span>
+<span class="ln">const luz = [5, 8, 6], ojo = [0, 4, 9], centro = [0, 1, 0];</span>
+<span class="ln"></span>
+<span class="ln">function terminos(P) {</span>
+<span class="ln">  const N = norm(resta(P, centro)), L = norm(resta(luz, P)), V = norm(resta(ojo, P));</span>
+<span class="ln">  const H = norm(suma(L, V));</span>
+<span class="ln">  const R = N.map((v, i) =&gt; 2 * punto(N, L) * v - L[i]);</span>
+<span class="ln">  const nl = punto(N, L), rv = punto(R, V), nh = punto(N, H);</span>
+<span class="ln">  return { nl, angulo: (Math.acos(nl) * 180) / Math.PI, rv, phong: Math.max(rv, 0) ** 32, nh, blinn: Math.max(nh, 0) ** 128 };</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// El centro del brillo es el punto donde la normal coincide con H: se encuentra por iteración</span>
+<span class="ln">let P = [0, 2, 0];</span>
+<span class="ln">for (let i = 0; i &lt; 50; i++) {</span>
+<span class="ln">  const H = norm(suma(norm(resta(luz, P)), norm(resta(ojo, P))));</span>
+<span class="ln">  P = suma(centro, H);</span>
+<span class="ln">}</span>
+<span class="ln">const puntos = { "cima": [0, 2, 0], "centro del brillo": P, "unos grados arriba": [0.2292, 1.6373, 0.7358] };</span>
+<span class="ln">for (const [nombre, Q] of Object.entries(puntos)) {</span>
+<span class="ln">  const t = terminos(Q);</span>
+<span class="ln">  console.log(nombre.padEnd(20), "N.L", t.nl.toFixed(4), "(" + t.angulo.toFixed(1) + " grados)", " R.V", t.rv.toFixed(4), "Phong", t.phong.toFixed(4), " N.H", t.nh.toFixed(4), "Blinn", t.blinn.toFixed(4));</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 25 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node --version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node phong.js</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la fila de la cima: el difuso vale 0,6092 y los dos brillos valen 0.</span></li><li><span>En la segunda fila <span class="math">\mathbf{N}\cdot\mathbf{H}</span> y <span class="math">\mathbf{R}\cdot\mathbf{V}</span> valen 1: es el centro del brillo.</span></li><li><span>Cambia el 32 de Phong por 128 y el 128 de Blinn-Phong por 32 y mira qué pasa con la tercera fila.</span></li></ol><p><b>Qué observar:</b> el difuso baja de 0,9221 (22,8°) en el centro del brillo a 0,6092 (52,5°) en la cima, y el especular solo existe cerca del centro. A unos grados del centro, Phong con 32 da 0,2458 y Blinn-Phong con 128, 0,2140 (las cifras del texto, 0,2457 y 0,2139, usan el punto exacto; aquí se redondeó a cuatro decimales). Con los exponentes cambiados, ninguno de los dos se parece al otro: el cuatro de la relación importa.</p></div></section>
+<section><h2>Luz ambiente y sus límites</h2><div class="prose"><p>En el modelo de arriba, lo que no mira a la luz es negro puro: el difuso vale 0 y el especular también. En una habitación real no es así: la luz rebota en paredes, techo y piso y llega a todos lados, aunque sea débil. Calcular ese rebote de verdad es el tema del <a href="11-iluminacion-global.html">capítulo 11</a>; el truco más antiguo es agregar una constante, la <b>luz ambiente</b> (<i>ambient light</i>):</p><div class="math-display">C_\text{ambiente} = k_a \cdot k_d</div><p>En la escena del curso, <span class="math">k_a = 0{,}1</span>: un décimo del color difuso del material, que en la tetera es <span class="math">(0{,}0694;\ 0{,}0184;\ 0{,}0044)</span> en lineal, el byte (74, 37, 14). Sin él, el lado de la tetera que no mira a la luz sería el negro (0, 0, 0) y se perdería su forma.</p><p>El ambiente tiene los límites obvios de una constante. No depende de la forma, así que una cavidad, un rincón o el interior del pico reciben tanta luz como la tapa: por eso el ambiente aplana, y una imagen con mucho ambiente se ve «de plástico». No tiene dirección, así que no da ninguna pista de dónde está el piso o el cielo. Y no es energéticamente consistente: la luz ambiente se inventa, no se calcula. Las técnicas que mejoran esto, en orden de costo, son la <b>oclusión ambiental</b> (<i>ambient occlusion</i>, oscurecer los rincones, precalculada en las texturas o estimada en pantalla), los <b>hemisferios de color</b> (un color de cielo arriba y uno de suelo abajo) y las <b>sondas de luz</b> (<i>light probes</i>) que guardan la luz de un entorno real o simulado; la solución completa es la iluminación global (<i>global illumination</i>).</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mueve la luz alrededor de la tetera y cambia el brillo especular: difuso, especular y ambiente por separado y sumados</h3></div><p class="hint">Con la escena por omisión (luz en (5; 8; 6), Blinn-Phong con n = 128, ks = 0,5), de la luz que refleja la tetera el ambiente es el 15 %, el difuso el 80 % y el especular el 4,9 %, y el brillo cubre 529 píxeles de los 11.698 que ocupa. Elige «Solo el difuso» y mueve la luz; después «Solo el especular» y baja el exponente de 128 a 8: el brillo se ensancha. Cambia a Phong (n = 32) y compara. Haz clic en la imagen para ver N·L, N·H y R·V de un píxel.</p><style>
+[id="06-lab-1"] .g06a-cv{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--paper);image-rendering:pixelated;cursor:crosshair}
+[id="06-lab-1"] .g06a-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style>
+<div class="opciones">
+  <label>Qué se ve
+    <select id="g06a-ver">
+      <option value="todo" selected>Todo sumado: ambiente + difuso + especular</option>
+      <option value="dif">Solo el difuso (Lambert)</option>
+      <option value="esp">Solo el especular</option>
+      <option value="amb">Solo el ambiente</option>
+    </select>
+  </label>
+  <label>Modelo especular
+    <select id="g06a-mod">
+      <option value="blinn" selected>Blinn-Phong, (N·H)ⁿ con n = 128</option>
+      <option value="phong">Phong, (R·V)ⁿ con n = 32</option>
+    </select>
+  </label>
+  <label class="ctl">Exponente n <output id="g06a-n-o">128</output><input id="g06a-n" type="range" min="1" max="256" step="1" value="128"></label>
+  <label class="ctl">Intensidad especular ks <output id="g06a-ks-o">0,50</output><input id="g06a-ks" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+  <label class="ctl">Luz, x <output id="g06a-lx-o">5,0</output><input id="g06a-lx" type="range" min="-10" max="10" step="0.5" value="5"></label>
+  <label class="ctl">Luz, y <output id="g06a-ly-o">8,0</output><input id="g06a-ly" type="range" min="1" max="14" step="0.5" value="8"></label>
+  <label class="ctl">Luz, z <output id="g06a-lz-o">6,0</output><input id="g06a-lz" type="range" min="-10" max="10" step="0.5" value="6"></label>
+</div>
+<div class="g06a-bar"><button type="button" id="g06a-rest">Restablecer la escena del curso</button></div>
+<canvas class="g06a-cv" id="g06a-cv" width="320" height="240" role="img" aria-label="La tetera del curso sobre el piso, iluminada por una luz puntual que se puede mover, con el término de iluminación elegido"></canvas>
+<div class="readout texto" id="g06a-out" aria-live="polite"></div>
+<p class="hint">Haz clic en la imagen para leer los vectores de un píxel. La luz es puntual y no se atenúa con la distancia, como en la escena del curso; si su posición cae dentro de la imagen, un círculo blanco la marca. Con los valores por omisión: luz en (5; 8; 6), ojo en (0; 4; 9), ka = 0,1, ks = 0,5 y Blinn-Phong con n = 128.</p></div></section>
+<section><h2>Sombreado plano, de Gouraud y de Phong: dónde se calcula la luz</h2><div class="prose"><p>La ecuación de arriba es la misma siempre. Lo que cambia entre métodos de sombreado es <b>cuántas veces</b> se evalúa y <b>dónde</b>. Una malla de triángulos solo tiene la normal en sus vértices; entre ellos, el rasterizador del capítulo 4 interpola atributos con coordenadas baricéntricas. Hay tres decisiones clásicas:</p><ul><li><b>Sombreado plano</b> (<i>flat shading</i>): se calcula la luz una vez por triángulo, con la normal de la cara, y todos sus píxeles reciben ese color. Es el más barato y se ve como un diamante tallado: se ven las caras.</li><li><b>Sombreado de Gouraud</b> (<i>Gouraud shading</i>, Henri Gouraud, 1971): se calcula la luz en los <b>tres vértices</b>, con las normales de vértice, y se <b>interpola el color</b> dentro del triángulo. Cuesta tres evaluaciones por triángulo, y es suave, pero el reflejo especular solo existe si algún vértice lo toca.</li><li><b>Sombreado de Phong</b> (<i>Phong shading</i>, Phong, 1975): se interpola la <b>normal</b> (y la posición) dentro del triángulo y se calcula la luz <b>en cada píxel</b>. Es el que da los reflejos correctos y el más caro; es lo que hacen los <i>shaders</i> de fragmentos modernos.</li></ul><p>Cuidado con el nombre: «Phong» nombra dos cosas distintas, el <b>modelo de reflexión</b> (la fórmula del brillo de la sección anterior) y el <b>método de sombreado</b> (interpolar la normal y evaluar en el píxel). Se pueden combinar en cualquier orden: Blinn-Phong con sombreado de Gouraud es perfectamente posible, y es lo que hacían las tarjetas de funciones fijas.</p></div><figure class="fig fig-flujo" id="06-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Dónde se calcula la luz. A la izquierda, un perfil del reflejo especular a lo largo de una superficie curva dividida en tres triángulos con vértices a los ángulos de normal menos 27, menos 7, 13 y 33 grados; el reflejo ideal tiene su centro en 0 grados. Phong evalúa en cada píxel y sigue la curva completa con un pico de 1. Gouraud interpola entre los valores de los vértices, 0,38 y 0,03, y no ve el pico. El sombreado plano usa un solo valor por cara: 0,84 en la cara central. A la derecha, tres filas con las etapas triángulo, vértices y píxeles, y la etapa donde se calcula la luz en cada método: una vez por cara, tres veces por triángulo o una vez por píxel." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g065-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g065-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g065-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g065-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g065-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g065-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g065-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">LA MISMA ECUACIÓN, EVALUADA EN TRES LUGARES DISTINTOS</text>
+<line x1="70.0" y1="350.0" x2="496.0" y2="350.0" class="ln"/>
+<line x1="70.0" y1="350.0" x2="70.0" y2="70.0" class="ln"/>
+<line x1="96.2" y1="350.0" x2="96.2" y2="355.0" class="ln"/>
+<text x="96.2" y="370.0" class="t t-s t-m" text-anchor="middle">-30°</text>
+<line x1="175.0" y1="350.0" x2="175.0" y2="355.0" class="ln"/>
+<text x="175.0" y="370.0" class="t t-s t-m" text-anchor="middle">-15°</text>
+<line x1="253.8" y1="350.0" x2="253.8" y2="355.0" class="ln"/>
+<text x="253.8" y="370.0" class="t t-s t-m" text-anchor="middle">0°</text>
+<line x1="332.5" y1="350.0" x2="332.5" y2="355.0" class="ln"/>
+<text x="332.5" y="370.0" class="t t-s t-m" text-anchor="middle">15°</text>
+<line x1="411.2" y1="350.0" x2="411.2" y2="355.0" class="ln"/>
+<text x="411.2" y="370.0" class="t t-s t-m" text-anchor="middle">30°</text>
+<line x1="490.0" y1="350.0" x2="490.0" y2="355.0" class="ln"/>
+<text x="490.0" y="370.0" class="t t-s t-m" text-anchor="middle">45°</text>
+<line x1="65.0" y1="350.0" x2="70.0" y2="350.0" class="ln"/>
+<text x="61.0" y="354.0" class="t t-s t-m" text-anchor="end">0,0</text>
+<line x1="65.0" y1="215.0" x2="70.0" y2="215.0" class="ln"/>
+<text x="61.0" y="219.0" class="t t-s t-m" text-anchor="end">0,5</text>
+<line x1="65.0" y1="80.0" x2="70.0" y2="80.0" class="ln"/>
+<text x="61.0" y="84.0" class="t t-s t-m" text-anchor="end">1,0</text>
+<text x="280.0" y="394.0" class="t t-s t-m" text-anchor="middle">ángulo de la normal a lo largo de la superficie curva</text>
+<text x="30.0" y="215.0" class="t t-s t-m" text-anchor="middle" transform="rotate(-90 30 215)">(N·H)¹²⁸</text>
+<path d="M70.0 350.0 L72.6 350.0 L75.2 350.0 L77.9 350.0 L80.5 350.0 L83.1 350.0 L85.8 350.0 L88.4 350.0 L91.0 350.0 L93.6 350.0 L96.2 350.0 L98.9 350.0 L101.5 350.0 L104.1 350.0 L106.8 350.0 L109.4 350.0 L112.0 350.0 L114.6 350.0 L117.2 350.0 L119.9 350.0 L122.5 350.0 L125.1 350.0 L127.8 350.0 L130.4 350.0 L133.0 350.0 L135.6 350.0 L138.2 350.0 L140.9 350.0 L143.5 350.0 L146.1 349.9 L148.8 349.9 L151.4 349.9 L154.0 349.8 L156.6 349.7 L159.2 349.6 L161.9 349.4 L164.5 349.1 L167.1 348.8 L169.8 348.3 L172.4 347.6 L175.0 346.8 L177.6 345.7 L180.2 344.3 L182.9 342.5 L185.5 340.3 L188.1 337.5 L190.8 334.0 L193.4 329.9 L196.0 324.9 L198.6 318.9 L201.2 312.0 L203.9 303.9 L206.5 294.7 L209.1 284.3 L211.8 272.8 L214.4 260.1 L217.0 246.4 L219.6 231.7 L222.2 216.3 L224.9 200.4 L227.5 184.3 L230.1 168.1 L232.8 152.4 L235.4 137.4 L238.0 123.5 L240.6 111.0 L243.2 100.3 L245.9 91.6 L248.5 85.2 L251.1 81.3 L253.8 80.0 L256.4 81.3 L259.0 85.2 L261.6 91.6 L264.2 100.3 L266.9 111.0 L269.5 123.5 L272.1 137.4 L274.8 152.4 L277.4 168.1 L280.0 184.3 L282.6 200.4 L285.2 216.3 L287.9 231.7 L290.5 246.4 L293.1 260.1 L295.8 272.8 L298.4 284.3 L301.0 294.7 L303.6 303.9 L306.2 312.0 L308.9 318.9 L311.5 324.9 L314.1 329.9 L316.8 334.0 L319.4 337.5 L322.0 340.3 L324.6 342.5 L327.2 344.3 L329.9 345.7 L332.5 346.8 L335.1 347.6 L337.8 348.3 L340.4 348.8 L343.0 349.1 L345.6 349.4 L348.2 349.6 L350.9 349.7 L353.5 349.8 L356.1 349.9 L358.8 349.9 L361.4 349.9 L364.0 350.0 L366.6 350.0 L369.2 350.0 L371.9 350.0 L374.5 350.0 L377.1 350.0 L379.8 350.0 L382.4 350.0 L385.0 350.0 L387.6 350.0 L390.2 350.0 L392.9 350.0 L395.5 350.0 L398.1 350.0 L400.8 350.0 L403.4 350.0 L406.0 350.0 L408.6 350.0 L411.2 350.0 L413.9 350.0 L416.5 350.0 L419.1 350.0 L421.8 350.0 L424.4 350.0 L427.0 350.0 L429.6 350.0 L432.2 350.0 L434.9 350.0 L437.5 350.0 L440.1 350.0 L442.8 350.0 L445.4 350.0 L448.0 350.0 L450.6 350.0 L453.2 350.0 L455.9 350.0 L458.5 350.0 L461.1 350.0 L463.8 350.0 L466.4 350.0 L469.0 350.0 L471.6 350.0 L474.2 350.0 L476.9 350.0 L479.5 350.0 L482.1 350.0 L484.8 350.0 L487.4 350.0 L490.0 350.0" class="s-red" fill="none" style="stroke-width:3"/>
+<path d="M112.0 350.0 L217.0 246.4 L322.0 340.3 L427.0 350.0" class="s-fis" fill="none" style="stroke-width:3"/>
+<circle cx="112.0" cy="350.0" r="4" class="k-fis"/>
+<circle cx="217.0" cy="246.4" r="4" class="k-fis"/>
+<circle cx="322.0" cy="340.3" r="4" class="k-fis"/>
+<circle cx="427.0" cy="350.0" r="4" class="k-fis"/>
+<line x1="112.0" y1="349.1" x2="217.0" y2="349.1" class="s-apl" style="stroke-width:3" stroke-dasharray="2 4"/>
+<line x1="217.0" y1="123.5" x2="322.0" y2="123.5" class="s-apl" style="stroke-width:3" stroke-dasharray="2 4"/>
+<line x1="322.0" y1="350.0" x2="427.0" y2="350.0" class="s-apl" style="stroke-width:3" stroke-dasharray="2 4"/>
+<line x1="112.0" y1="350.0" x2="112.0" y2="340.0" class="s-warm" style="stroke-width:2.5"/>
+<line x1="217.0" y1="350.0" x2="217.0" y2="340.0" class="s-warm" style="stroke-width:2.5"/>
+<line x1="322.0" y1="350.0" x2="322.0" y2="340.0" class="s-warm" style="stroke-width:2.5"/>
+<line x1="427.0" y1="350.0" x2="427.0" y2="340.0" class="s-warm" style="stroke-width:2.5"/>
+<text x="112.0" y="334.0" class="t t-s t-b k-warm" text-anchor="middle">v0</text>
+<text x="217.0" y="334.0" class="t t-s t-b k-warm" text-anchor="middle">v1</text>
+<text x="332.0" y="334.0" class="t t-s t-b k-warm" text-anchor="middle">v2</text>
+<text x="427.0" y="334.0" class="t t-s t-b k-warm" text-anchor="middle">v3</text>
+<text x="263.8" y="84.0" class="t t-s t-b k-red" text-anchor="start">1,00 (Phong)</text>
+<text x="209.0" y="240.4" class="t t-s t-b k-fis" text-anchor="end">0,38</text>
+<text x="213.0" y="127.5" class="t t-s t-b k-apl" text-anchor="end">0,84 (plano)</text>
+<line x1="350.0" y1="100.0" x2="380.0" y2="100.0" class="s-red" style="stroke-width:3"/>
+<text x="388.0" y="104.0" class="t t-s" text-anchor="start">Phong</text>
+<line x1="350.0" y1="120.0" x2="380.0" y2="120.0" class="s-fis" style="stroke-width:3"/>
+<text x="388.0" y="124.0" class="t t-s" text-anchor="start">Gouraud</text>
+<line x1="350.0" y1="140.0" x2="380.0" y2="140.0" class="s-apl" style="stroke-width:3" stroke-dasharray="2 4"/>
+<text x="388.0" y="144.0" class="t t-s" text-anchor="start">Plano</text>
+<text x="700.0" y="58.0" class="t t-b" text-anchor="middle">Dónde se calcula la luz</text>
+<text x="540.0" y="90.0" class="t t-b" text-anchor="start">Plano</text>
+<text x="540.0" y="106.0" class="t t-s t-m" text-anchor="start">una vez por cara</text>
+<rect x="540.0" y="118.0" width="92.0" height="36.0" rx="6" class="c-apl"/>
+<text x="586.0" y="141.0" class="t t-s t-b" text-anchor="middle">Triángulo</text>
+<line x1="633.0" y1="136.0" x2="651.0" y2="136.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="652.0" y="118.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="698.0" y="141.0" class="t t-s t-b" text-anchor="middle">Vértices</text>
+<line x1="745.0" y1="136.0" x2="763.0" y2="136.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="764.0" y="118.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="810.0" y="141.0" class="t t-s t-b" text-anchor="middle">Píxeles</text>
+<text x="586.0" y="172.0" class="t t-xs t-b k-apl" text-anchor="middle">aquí se calcula la luz</text>
+<text x="540.0" y="202.0" class="t t-b" text-anchor="start">Gouraud (1971)</text>
+<text x="540.0" y="218.0" class="t t-s t-m" text-anchor="start">tres veces por triángulo, y se interpola el color</text>
+<rect x="540.0" y="230.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="586.0" y="253.0" class="t t-s t-b" text-anchor="middle">Triángulo</text>
+<line x1="633.0" y1="248.0" x2="651.0" y2="248.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="652.0" y="230.0" width="92.0" height="36.0" rx="6" class="c-apl"/>
+<text x="698.0" y="253.0" class="t t-s t-b" text-anchor="middle">Vértices</text>
+<line x1="745.0" y1="248.0" x2="763.0" y2="248.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="764.0" y="230.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="810.0" y="253.0" class="t t-s t-b" text-anchor="middle">Píxeles</text>
+<text x="698.0" y="284.0" class="t t-xs t-b k-apl" text-anchor="middle">aquí se calcula la luz</text>
+<text x="540.0" y="314.0" class="t t-b" text-anchor="start">Phong (1975)</text>
+<text x="540.0" y="330.0" class="t t-s t-m" text-anchor="start">una vez por píxel, con la normal interpolada</text>
+<rect x="540.0" y="342.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="586.0" y="365.0" class="t t-s t-b" text-anchor="middle">Triángulo</text>
+<line x1="633.0" y1="360.0" x2="651.0" y2="360.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="652.0" y="342.0" width="92.0" height="36.0" rx="6" class="caja"/>
+<text x="698.0" y="365.0" class="t t-s t-b" text-anchor="middle">Vértices</text>
+<line x1="745.0" y1="360.0" x2="763.0" y2="360.0" class="ln" marker-end="url(#g065-m)"/>
+<rect x="764.0" y="342.0" width="92.0" height="36.0" rx="6" class="c-apl"/>
+<text x="810.0" y="365.0" class="t t-s t-b" text-anchor="middle">Píxeles</text>
+<text x="810.0" y="396.0" class="t t-xs t-b k-apl" text-anchor="middle">aquí se calcula la luz</text>
+</svg></div><figcaption><b>La misma ecuación, evaluada en tres lugares.</b> A la izquierda, el perfil del brillo <span class="math">(\mathbf{N}\cdot\mathbf{H})^{128}</span> a lo largo de una superficie curva formada por tres triángulos, con vértices donde la normal está a −27°, −7°, 13° y 33° y el centro del reflejo en 0°. Phong sigue la curva y alcanza 1; Gouraud interpola entre los valores de los vértices (0,38 en <span class="math">v_1</span>, 0,04 en <span class="math">v_2</span>) y se pierde el pico; el sombreado plano da un solo valor por cara (0,84 en la central). A la derecha, las tres filas muestran en qué etapa se calcula la luz: en el triángulo, en los vértices o en los píxeles.</figcaption></figure><div class="prose"><p>El caso del dibujo es la falla clásica de Gouraud: el máximo del reflejo cae entre dos vértices, que solo ven valores bajos, y la interpolación lineal de colores lo borra. Con una malla fina el problema desaparece, porque cada triángulo es tan pequeño que el vértice ya cae cerca del reflejo. Con una malla gruesa, el reflejo aparece y desaparece al mover la luz o al girar el objeto. En código, la diferencia entre Gouraud y Phong es qué se interpola, y se escribe con el <code>dibujarTriangulo</code> del <a href="04-rasterizado.html">capítulo 4</a>: un vértice de pantalla es <code>[x, y, z, w, ...atributos]</code> y el <code>sombreador(atr)</code> recibe los atributos ya interpolados, con corrección de perspectiva. Para Gouraud, la luz se calcula en los tres vértices y el <b>color en lineal</b> viaja como atributo (<code>s0</code>, <code>s1</code> y <code>s2</code> son los vértices en pantalla; <code>P[i]</code> y <code>N[i]</code>, la posición y la normal de cada uno en el mundo). <code>aBytes</code> pasa de lineal a los bytes de la pantalla, con la <code>linealASrgb</code> del <a href="05-color-y-luz.html">capítulo 5</a>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// de color lineal [r, g, b] a bytes de sRGB (con recorte a [0, 1])</span>
+<span class="ln">function aBytes(c) { return c.map(function (x) { return Math.round(linealASrgb(x) * 255); }); }</span>
+<span class="ln"></span>
+<span class="ln">// Gouraud: la luz se evalúa en los tres vértices y el color es el atributo</span>
+<span class="ln">var S = [s0, s1, s2];</span>
+<span class="ln">var g = S.map(function (s, i) {</span>
+<span class="ln">  var color = sombrearBlinnPhong(P[i], N[i], normalizar(restar(OJO, P[i])), LUZ, TETERA);</span>
+<span class="ln">  return s.slice(0, 4).concat(color);                          // [x, y, z, w, r, g, b]</span>
+<span class="ln">});</span>
+<span class="ln">dibujarTriangulo(img, zbuf, g[0], g[1], g[2], aBytes);         // el atributo interpolado ya es el color</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para Phong, lo que se interpola es el dato de entrada, la posición y la normal (<code>atr = [px, py, pz, nx, ny, nz]</code>), y se evalúa la ecuación completa en el píxel:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Phong: los atributos son la posición y la normal en el mundo; la luz se evalúa en cada píxel</span>
+<span class="ln">var f = S.map(function (s, i) { return s.slice(0, 4).concat(P[i], N[i]); });   // [x, y, z, w, px, py, pz, nx, ny, nz]</span>
+<span class="ln">dibujarTriangulo(img, zbuf, f[0], f[1], f[2], function (atr) {</span>
+<span class="ln">  var p = atr.slice(0, 3), n = normalizar(atr.slice(3, 6));    // la normal interpolada se vuelve a normalizar</span>
+<span class="ln">  return aBytes(sombrearBlinnPhong(p, n, normalizar(restar(OJO, p)), LUZ, TETERA));</span>
+<span class="ln">});</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Observa que hay que <b>volver a normalizar</b> la normal interpolada: el promedio de dos vectores unitarios no es unitario. Hay un detalle más: se interpola el <b>color en lineal</b> y la conversión a sRGB se hace después, por píxel; interpolar bytes de sRGB repetiría el error del capítulo 5. Los laboratorios de este capítulo traen su propio rasterizador interno, más simple, que reparte los atributos con las mismas baricéntricas; lo que muestran es lo mismo que hacen estos fragmentos. La esfera de pocos triángulos del laboratorio muestra todo esto: con 8 meridianos (64 triángulos) el reflejo ocupa 104 píxeles con Phong y ninguno con Gouraud ni con sombreado plano; con 16 (256 triángulos), Phong 125 píxeles, el plano 262 (la cara que cae sobre el brillo se pinta entera) y Gouraud sigue en 0.</p></div><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Plano, Gouraud y Phong sobre una esfera de pocos triángulos: compara los reflejos</h3></div><p class="hint">Con 8 meridianos, el reflejo de Phong (104 píxeles) no existe en Gouraud ni en el plano. Sube los meridianos a 16 y a 32: Gouraud sigue casi ciego (0 y 15 píxeles, frente a 125 y 124 de Phong) y el plano pinta una cara entera. Baja el exponente a 16: el reflejo se ensancha y con 16 meridianos Gouraud ya lo muestra, más tenue (522 píxeles frente a 931). Activa las aristas para ver los triángulos.</p><style>
+[id="06-lab-2"] .g06b-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+[id="06-lab-2"] .g06b-tres figure{margin:0;display:grid;gap:4px;font:600 .8rem var(--f-display);color:var(--muted);text-align:center}
+[id="06-lab-2"] .g06b-tres canvas{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--paper);image-rendering:pixelated}
+[id="06-lab-2"] .g06b-chk{display:flex;align-items:center;gap:8px;font:600 .82rem var(--f-display);color:var(--muted)}
+@media (max-width:560px){[id="06-lab-2"] .g06b-tres{grid-template-columns:1fr}}
+</style>
+<div class="opciones">
+  <label class="ctl">Meridianos de la esfera <output id="g06b-m-o">8</output><input id="g06b-m" type="range" min="4" max="32" step="1" value="8"></label>
+  <label class="ctl">Exponente n (Blinn-Phong) <output id="g06b-n-o">128</output><input id="g06b-n" type="range" min="4" max="256" step="2" value="128"></label>
+  <label class="g06b-chk"><input type="checkbox" id="g06b-w"> Mostrar las aristas de los triángulos</label>
+</div>
+<div class="g06b-tres">
+  <figure><canvas id="g06b-c0" width="200" height="150" role="img" aria-label="Esfera con sombreado plano: un color por triángulo"></canvas>Plano: una luz por cara</figure>
+  <figure><canvas id="g06b-c1" width="200" height="150" role="img" aria-label="Esfera con sombreado de Gouraud: la luz se calcula en los vértices y se interpola el color"></canvas>Gouraud: luz en los vértices</figure>
+  <figure><canvas id="g06b-c2" width="200" height="150" role="img" aria-label="Esfera con sombreado de Phong: la normal se interpola y la luz se calcula en cada píxel"></canvas>Phong: luz en cada píxel</figure>
+</div>
+<div class="readout texto" id="g06b-out" aria-live="polite"></div>
+<p class="hint">Es la esfera de radio 1 con centro (0; 1; 0), el material de la tetera y la luz y el ojo de la escena. La cámara se acerca con un lente de 14° para que la esfera llene cada recuadro. Con 8 meridianos y 4 paralelos tiene 64 triángulos (los de cada polo cuentan aunque uno del par sea degenerado y no pinte nada).</p></div><div class="prose"><p>La interpolación de normales explica otro detalle de las mallas: una esfera de 64 triángulos con sombreado de Phong se <b>ve</b> redonda aunque su silueta sea un polígono, porque la iluminación usa normales de la esfera ideal, no las de las caras. La silueta, en cambio, no se arregla con sombreado: delata la malla. Por eso la tetera del curso, con 2.256 triángulos y normales analíticas, se ve lisa aunque tenga caras planas.</p></div></section>
+<section><h2>Sombras con mapas de sombra</h2><div class="prose"><p>El modelo local no sabe que algo tapa la luz: un punto del piso bajo la tetera recibiría la misma luz que uno al sol. Hace falta una <b>sombra</b> (<i>shadow</i>): saber si, entre el punto y la luz, hay algo. Las sombras no son un adorno: sin ellas los objetos parecen flotar, y el cerebro las usa para juzgar la posición y la forma.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina que la luz es una persona con una linterna que mira la escena y anota, en una cuadrícula, qué tan lejos está lo primero que ve en cada casilla: «por aquí, un objeto a 8 metros; por allá, el piso a 14». Después, otra persona (la cámara) recorre cada punto que ve y le pregunta a la cuadrícula: «desde la linterna, ¿lo primero que ves en esta dirección está a la misma distancia que este punto?». Si está más cerca, algo tapa la luz y el punto está en sombra.</p></div><div class="prose"><p>Es el <b>mapa de sombras</b> (<i>shadow mapping</i>), de Lance Williams (1978). Se hace en dos pasadas con las herramientas que el curso ya tiene:</p><ol class="steps"><li><span><b>Pasada de la luz.</b> Se dibuja la escena con el <i>z-buffer</i> (<i>depth buffer</i>, búfer de profundidad) del capítulo 4 como si la cámara estuviera en la luz y mirara hacia la escena (una matriz de vista y de proyección para la luz). En lugar del color, se guarda en cada <b>texel</b> (<i>texture element</i>, un elemento del mapa, como un píxel de una textura) la <b>distancia</b> al objeto más cercano: es el mapa de sombras.</span></li><li><span><b>Pasada de la cámara.</b> Para cada punto <span class="math">p</span> que ve la cámara, se lleva al espacio de la luz con la misma matriz, se obtiene el texel donde cae y su distancia <span class="math">d(p)</span> a la luz, y se compara con la guardada en el mapa. Si <span class="math">d(p) - \text{sesgo} &gt; d_\text{mapa}</span>, algo tapa al punto: la visibilidad es 0 y se omiten el difuso y el especular (el ambiente sigue). Si no, es 1.</span></li></ol></div><figure class="fig fig-flujo" id="06-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="El mapa de sombras en dos pasadas, visto de perfil. Primera pasada: se dibuja la escena desde la luz y en cada texel se guarda la distancia al objeto más cercano. Segunda pasada: para cada punto que ve la cámara se calcula su distancia a la luz y se compara con la guardada. El punto P1, detrás del objeto, tiene una distancia mayor que la guardada y está en sombra. El punto P2, que ve la luz sin obstáculos, tiene la misma distancia que la guardada y está iluminado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g066-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g066-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g066-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g066-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g066-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g066-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g066-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">EL MAPA DE SOMBRAS: PREGUNTAR A LA LUZ QUÉ ES LO MÁS CERCANO</text>
+<line x1="30.0" y1="340.0" x2="560.0" y2="340.0" class="ln" style="stroke-width:3"/>
+<rect x="235.0" y="280.0" width="85.0" height="58.0" rx="4" class="c-fis"/>
+<text x="277.0" y="314.0" class="t t-s t-b" text-anchor="middle">objeto</text>
+<circle cx="120.0" cy="70.0" r="12" class="c-fis"/>
+<text x="120.0" y="50.0" class="t t-s t-b" text-anchor="middle">luz</text>
+<line x1="250.3" y1="64.9" x2="69.4" y2="190.2" class="s-red" style="stroke-width:5"/>
+<line x1="242.1" y1="70.6" x2="245.5" y2="75.6" class="s-red"/>
+<line x1="225.6" y1="82.0" x2="229.0" y2="86.9" class="s-red"/>
+<line x1="209.2" y1="93.4" x2="212.6" y2="98.3" class="s-red"/>
+<line x1="192.7" y1="104.8" x2="196.1" y2="109.7" class="s-red"/>
+<line x1="176.3" y1="116.2" x2="179.7" y2="121.1" class="s-red"/>
+<line x1="159.8" y1="127.6" x2="163.3" y2="132.5" class="s-red"/>
+<line x1="143.4" y1="138.9" x2="146.8" y2="143.9" class="s-red"/>
+<line x1="127.0" y1="150.3" x2="130.4" y2="155.3" class="s-red"/>
+<line x1="110.5" y1="161.7" x2="113.9" y2="166.6" class="s-red"/>
+<line x1="94.1" y1="173.1" x2="97.5" y2="178.0" class="s-red"/>
+<line x1="77.6" y1="184.5" x2="81.0" y2="189.4" class="s-red"/>
+<text x="77.4" y="208.2" class="t t-s t-b k-red" text-anchor="start">mapa de sombras</text>
+<line x1="120.0" y1="70.0" x2="320.0" y2="282.0" class="s-fis" style="stroke-width:2" stroke-dasharray="6 3"/>
+<line x1="120.0" y1="70.0" x2="322.0" y2="288.0" class="s-fis" marker-end="url(#g066-fis)"/>
+<line x1="322.0" y1="288.0" x2="352.7" y2="340.0" class="s-warm" stroke-dasharray="3 4" style="stroke-width:2"/>
+<line x1="120.0" y1="70.0" x2="470.0" y2="336.0" class="s-fis" marker-end="url(#g066-fis)"/>
+<circle cx="352.7" cy="340.0" r="6" class="k-warm"/>
+<circle cx="470.0" cy="340.0" r="6" class="k-enl"/>
+<text x="352.7" y="364.0" class="t t-b k-warm" text-anchor="middle">P₁</text>
+<text x="470.0" y="364.0" class="t t-b k-enl" text-anchor="middle">P₂</text>
+<text x="292.0" y="258.0" class="t t-s t-b k-warm" text-anchor="end">d_mapa(P₁)</text>
+<text x="292.0" y="272.0" class="t t-s t-m" text-anchor="end">(el borde del objeto)</text>
+<text x="445.0" y="170.0" class="t t-s t-b k-enl" text-anchor="start">d_mapa(P₂) = d(P₂)</text>
+<line x1="322.0" y1="346.0" x2="374.7" y2="346.0" class="s-warm" style="stroke-width:4"/>
+<text x="358.4" y="384.0" class="t t-s t-b k-warm" text-anchor="middle">zona en sombra</text>
+<text x="740.0" y="58.0" class="t t-b" text-anchor="middle">Los pasos</text>
+<rect x="600.0" y="84.0" width="290.0" height="94.0" rx="8" class="c-enl"/>
+<text x="612.0" y="106.0" class="t t-s t-b" text-anchor="start">1 · Desde la luz</text>
+<text x="612.0" y="126.0" class="t t-s t-m" text-anchor="start">se dibuja la escena con la matriz de la</text>
+<text x="612.0" y="141.0" class="t t-s t-m" text-anchor="start">luz y se guarda en cada texel la</text>
+<text x="612.0" y="156.0" class="t t-s t-m" text-anchor="start">distancia al objeto más cercano</text>
+<rect x="600.0" y="192.0" width="290.0" height="94.0" rx="8" class="c-enl"/>
+<text x="612.0" y="214.0" class="t t-s t-b" text-anchor="start">2 · Desde la cámara</text>
+<text x="612.0" y="234.0" class="t t-s t-m" text-anchor="start">cada punto visible p se lleva al espacio</text>
+<text x="612.0" y="249.0" class="t t-s t-m" text-anchor="start">de la luz con la misma matriz: queda en</text>
+<text x="612.0" y="264.0" class="t t-s t-m" text-anchor="start">un texel y a una distancia d(p)</text>
+<rect x="600.0" y="300.0" width="290.0" height="94.0" rx="8" class="c-apl"/>
+<text x="612.0" y="322.0" class="t t-s t-b" text-anchor="start">3 · Comparar</text>
+<text x="612.0" y="342.0" class="t t-s t-m" text-anchor="start">si d(p) − sesgo &gt; d_mapa, algo tapa la</text>
+<text x="612.0" y="357.0" class="t t-s t-m" text-anchor="start">luz y p está en sombra; si no, p recibe</text>
+<text x="612.0" y="372.0" class="t t-s t-m" text-anchor="start">luz</text>
+</svg></div><figcaption><b>El mapa de sombras en dos pasadas.</b> Vista de perfil: la luz mira la escena y el mapa guarda, en cada texel, la distancia al objeto más cercano. El punto <span class="math">P_1</span>, detrás del objeto, está más lejos de la luz que lo guardado y queda en sombra; el punto <span class="math">P_2</span> tiene la misma distancia que lo guardado y recibe luz. A la derecha, los tres pasos: dibujar desde la luz, llevar cada punto visible al espacio de la luz y comparar.</figcaption></figure><div class="prose"><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// pasada de la luz: guarda en el mapa la distancia (w) al plano de la luz del objeto más cercano de cada texel</span>
+<span class="ln">var PVL = mul(perspectiva(rad(55), 1, 1, 40), lookAt(luzPos, [0, 0.8, 0], [0, 1, 0]));</span>
+<span class="ln">// pasada de la cámara: visibilidad de un punto p</span>
+<span class="ln">function visibilidad(p, sesgo) {</span>
+<span class="ln">  var c = aplicar(PVL, [p[0], p[1], p[2], 1]), w = c[3];           // w: distancia de p al plano de la luz</span>
+<span class="ln">  var sx = (c[0] / w + 1) / 2 * N, sy = (1 - c[1] / w) / 2 * N;    // texel (capítulo 3: de NDC a píxeles)</span>
+<span class="ln">  if (sx &lt; 0 || sy &lt; 0 || sx &gt;= N || sy &gt;= N) return 1;            // fuera del mapa: sin sombra</span>
+<span class="ln">  return w - sesgo &gt; prof[Math.floor(sy) * N + Math.floor(sx)] ? 0 : 1;</span>
+<span class="ln">}</span>
+<span class="ln">// y la luz directa se multiplica por la visibilidad (sexto argumento opcional de sombrearBlinnPhong):</span>
+<span class="ln">//   c[k] = ka·kd[k] + visibilidad · intensidad · (kd[k]·nl + ks·esp)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La comparación es exacta solo en teoría. En la práctica, el mapa tiene resolución finita: guarda la profundidad del <i>centro</i> de cada texel y vale para toda su área. Una superficie inclinada que se compara contra ese valor constante queda, en la mitad de cada texel, ligeramente más lejos de la luz que lo guardado, y se tapa a sí misma. El resultado es el <b>acné de sombra</b> (<i>shadow acne</i>): franjas y puntos oscuros sobre superficies que sí ven la luz. La corrección es el <b>sesgo</b> (<i>bias</i>): restar un margen a la distancia antes de comparar, del tamaño del error máximo del texel. El otro lado del problema es que un sesgo demasiado grande «despega» la sombra del objeto y la tetera parece flotar: <i>peter panning</i>, por el niño que perdió su sombra.</p></div><figure class="fig fig-esquema" id="06-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="El acné de sombra y el sesgo, en tres paneles. Primero, sin sesgo: una superficie inclinada se compara con la profundidad guardada por texel, que es constante dentro de cada texel; en la mitad de cada texel la superficie queda más lejos de la luz que el valor guardado y se tapa a sí misma, y salen franjas oscuras. Segundo, con un sesgo igual a la desviación máxima: toda la superficie queda más cerca que el valor guardado más el sesgo y desaparece el acné. Tercero, con un sesgo demasiado grande: la sombra de un objeto sobre el piso empieza lejos de su base y el objeto parece flotar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g067-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g067-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g067-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g067-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g067-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g067-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g067-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">EL SESGO (BIAS) ELIMINA EL ACNÉ, PERO UNO DEMASIADO GRANDE SEPARA LA SOMBRA</text>
+<text x="160.0" y="56.0" class="t t-b" text-anchor="middle">Sin sesgo</text>
+<text x="160.0" y="74.0" class="t t-s t-m" text-anchor="middle">la superficie se tapa a sí misma</text>
+<line x1="20.0" y1="100.0" x2="20.0" y2="330.0" class="ln ln-d"/>
+<line x1="70.0" y1="100.0" x2="70.0" y2="330.0" class="ln ln-d"/>
+<line x1="120.0" y1="100.0" x2="120.0" y2="330.0" class="ln ln-d"/>
+<line x1="170.0" y1="100.0" x2="170.0" y2="330.0" class="ln ln-d"/>
+<line x1="220.0" y1="100.0" x2="220.0" y2="330.0" class="ln ln-d"/>
+<line x1="270.0" y1="100.0" x2="270.0" y2="330.0" class="ln ln-d"/>
+<line x1="20.0" y1="242.0" x2="70.0" y2="242.0" class="s-red" style="stroke-width:3"/>
+<circle cx="45.0" cy="242.0" r="3" class="k-red"/>
+<line x1="70.0" y1="226.0" x2="120.0" y2="226.0" class="s-red" style="stroke-width:3"/>
+<circle cx="95.0" cy="226.0" r="3" class="k-red"/>
+<line x1="120.0" y1="210.0" x2="170.0" y2="210.0" class="s-red" style="stroke-width:3"/>
+<circle cx="145.0" cy="210.0" r="3" class="k-red"/>
+<line x1="170.0" y1="194.0" x2="220.0" y2="194.0" class="s-red" style="stroke-width:3"/>
+<circle cx="195.0" cy="194.0" r="3" class="k-red"/>
+<line x1="220.0" y1="178.0" x2="270.0" y2="178.0" class="s-red" style="stroke-width:3"/>
+<circle cx="245.0" cy="178.0" r="3" class="k-red"/>
+<line x1="20.0" y1="250.0" x2="45.0" y2="242.0" class="s-warm" style="stroke-width:5"/>
+<line x1="45.0" y1="242.0" x2="70.0" y2="234.0" class="s-enl" style="stroke-width:5"/>
+<line x1="70.0" y1="234.0" x2="95.0" y2="226.0" class="s-warm" style="stroke-width:5"/>
+<line x1="95.0" y1="226.0" x2="120.0" y2="218.0" class="s-enl" style="stroke-width:5"/>
+<line x1="120.0" y1="218.0" x2="145.0" y2="210.0" class="s-warm" style="stroke-width:5"/>
+<line x1="145.0" y1="210.0" x2="170.0" y2="202.0" class="s-enl" style="stroke-width:5"/>
+<line x1="170.0" y1="202.0" x2="195.0" y2="194.0" class="s-warm" style="stroke-width:5"/>
+<line x1="195.0" y1="194.0" x2="220.0" y2="186.0" class="s-enl" style="stroke-width:5"/>
+<line x1="220.0" y1="186.0" x2="245.0" y2="178.0" class="s-warm" style="stroke-width:5"/>
+<line x1="245.0" y1="178.0" x2="270.0" y2="170.0" class="s-enl" style="stroke-width:5"/>
+<line x1="45.0" y1="96.0" x2="45.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="95.0" y1="96.0" x2="95.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="145.0" y1="96.0" x2="145.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="195.0" y1="96.0" x2="195.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="245.0" y1="96.0" x2="245.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<text x="160.0" y="360.0" class="t t-s t-m" text-anchor="middle">línea azul: profundidad guardada</text>
+<text x="160.0" y="378.0" class="t t-s t-b k-warm" text-anchor="middle">mitades oscuras: más lejos que lo guardado</text>
+<text x="460.0" y="56.0" class="t t-b" text-anchor="middle">Con un sesgo justo</text>
+<text x="460.0" y="74.0" class="t t-s t-m" text-anchor="middle">toda la superficie queda iluminada</text>
+<line x1="320.0" y1="100.0" x2="320.0" y2="330.0" class="ln ln-d"/>
+<line x1="370.0" y1="100.0" x2="370.0" y2="330.0" class="ln ln-d"/>
+<line x1="420.0" y1="100.0" x2="420.0" y2="330.0" class="ln ln-d"/>
+<line x1="470.0" y1="100.0" x2="470.0" y2="330.0" class="ln ln-d"/>
+<line x1="520.0" y1="100.0" x2="520.0" y2="330.0" class="ln ln-d"/>
+<line x1="570.0" y1="100.0" x2="570.0" y2="330.0" class="ln ln-d"/>
+<line x1="320.0" y1="252.0" x2="370.0" y2="252.0" class="s-red" style="stroke-width:3"/>
+<circle cx="345.0" cy="242.0" r="3" class="k-red"/>
+<line x1="370.0" y1="236.0" x2="420.0" y2="236.0" class="s-red" style="stroke-width:3"/>
+<circle cx="395.0" cy="226.0" r="3" class="k-red"/>
+<line x1="420.0" y1="220.0" x2="470.0" y2="220.0" class="s-red" style="stroke-width:3"/>
+<circle cx="445.0" cy="210.0" r="3" class="k-red"/>
+<line x1="470.0" y1="204.0" x2="520.0" y2="204.0" class="s-red" style="stroke-width:3"/>
+<circle cx="495.0" cy="194.0" r="3" class="k-red"/>
+<line x1="520.0" y1="188.0" x2="570.0" y2="188.0" class="s-red" style="stroke-width:3"/>
+<circle cx="545.0" cy="178.0" r="3" class="k-red"/>
+<line x1="320.0" y1="250.0" x2="345.0" y2="242.0" class="s-enl" style="stroke-width:5"/>
+<line x1="345.0" y1="242.0" x2="370.0" y2="234.0" class="s-enl" style="stroke-width:5"/>
+<line x1="370.0" y1="234.0" x2="395.0" y2="226.0" class="s-enl" style="stroke-width:5"/>
+<line x1="395.0" y1="226.0" x2="420.0" y2="218.0" class="s-enl" style="stroke-width:5"/>
+<line x1="420.0" y1="218.0" x2="445.0" y2="210.0" class="s-enl" style="stroke-width:5"/>
+<line x1="445.0" y1="210.0" x2="470.0" y2="202.0" class="s-enl" style="stroke-width:5"/>
+<line x1="470.0" y1="202.0" x2="495.0" y2="194.0" class="s-enl" style="stroke-width:5"/>
+<line x1="495.0" y1="194.0" x2="520.0" y2="186.0" class="s-enl" style="stroke-width:5"/>
+<line x1="520.0" y1="186.0" x2="545.0" y2="178.0" class="s-enl" style="stroke-width:5"/>
+<line x1="545.0" y1="178.0" x2="570.0" y2="170.0" class="s-enl" style="stroke-width:5"/>
+<line x1="345.0" y1="96.0" x2="345.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="395.0" y1="96.0" x2="395.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="445.0" y1="96.0" x2="445.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="495.0" y1="96.0" x2="495.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="545.0" y1="96.0" x2="545.0" y2="112.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<text x="460.0" y="360.0" class="t t-s t-m" text-anchor="middle">línea azul: profundidad guardada + sesgo</text>
+<text x="460.0" y="378.0" class="t t-s t-b k-enl" text-anchor="middle">toda la superficie está más cerca que lo guardado</text>
+<text x="760.0" y="56.0" class="t t-b" text-anchor="middle">Un sesgo demasiado grande</text>
+<text x="760.0" y="74.0" class="t t-s t-m" text-anchor="middle">la sombra se despega del objeto</text>
+<line x1="620.0" y1="290.0" x2="900.0" y2="290.0" class="ln" style="stroke-width:3"/>
+<rect x="660.0" y="230.0" width="60.0" height="60.0" rx="3" class="c-fis"/>
+<text x="690.0" y="264.0" class="t t-s t-b" text-anchor="middle">objeto</text>
+<line x1="660.0" y1="104.0" x2="720.0" y2="164.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="690.0" y1="104.0" x2="750.0" y2="164.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="720.0" y1="104.0" x2="780.0" y2="164.0" class="s-fis" marker-end="url(#g067-fis)"/>
+<line x1="720.0" y1="298.0" x2="850.0" y2="298.0" class="s-warm" style="stroke-width:4" stroke-dasharray="1 0"/>
+<text x="785.0" y="318.0" class="t t-s t-b k-warm" text-anchor="middle">sombra correcta</text>
+<line x1="720.0" y1="334.0" x2="770.0" y2="334.0" class="s-fis" style="stroke-width:4"/>
+<text x="745.0" y="352.0" class="t t-s t-b k-fis" text-anchor="middle">luz que se cuela</text>
+<text x="745.0" y="368.0" class="t t-s t-m" text-anchor="middle">(peter panning)</text>
+</svg></div><figcaption><b>Acné y sesgo.</b> Sin sesgo (izquierda), la profundidad guardada es constante dentro de cada texel (línea azul) y la superficie inclinada queda, en la mitad de cada uno, más lejos que lo guardado: ahí se ensombrece a sí misma (tramos rojos). Con un sesgo del tamaño justo (centro), la superficie entera queda más cerca que lo guardado y el acné desaparece. Con un sesgo demasiado grande (derecha), la sombra de un objeto sobre el piso empieza lejos de su base.</figcaption></figure><div class="prose"><p>El tamaño del texel manda: depende de la resolución del mapa, del ángulo de visión de la luz y de la distancia. En el laboratorio, con un mapa de 256 × 256 y la luz de la escena, un texel cubre unas 0,043 unidades a la distancia de la tetera. Con sesgo 0 el acné cubre la tetera y el piso; con 0,10 (unos 2,3 texeles) desaparece, con 7,0 % de los puntos que miran a la luz en sombra y 8,4 % del piso visible; con 1,2 (unos 28 texeles) las sombras se despegan. La regla práctica es el tamaño del texel, no el número: con un mapa de 64 × 64, un texel es cuatro veces más grande (unas 0,17 unidades) y el sesgo de 0,10 son solo 0,6 texeles, así que el acné vuelve; hace falta un sesgo de unos 2 texeles, cerca de 0,35. Otros dos problemas tienen su remedio. Los bordes de la sombra salen en escalera cuando el mapa tiene menos texeles que los píxeles que lo miran; el remedio más usado es el <b>filtrado por porcentaje más cercano</b> (<i>percentage-closer filtering</i>, PCF, de Reeves, Salesin y Cook, 1987): comparar con varios texeles vecinos y promediar los resultados (0 o 1 de cada uno), lo que da un borde suave. Y una luz direccional como el Sol necesita mapas <b>en cascada</b> (<i>cascaded shadow maps</i>) para que haya más texeles cerca de la cámara que lejos. La alternativa que no tiene resolución es lanzar un rayo de sombra desde cada punto hacia la luz, que es lo que hace el trazado de rayos del <a href="10-trazado-de-rayos.html">capítulo 10</a>.</p></div><div class="lab" id="06-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un mapa de sombras visto desde la luz, y el acné de sombra al cambiar el sesgo</h3></div><p class="hint">La escena parte con sesgo 0: la tetera y el piso se llenan de acné. Sube el sesgo a 0,10 y desaparece; súbelo a 1,2 y la sombra se despega de la base. Cambia la resolución del mapa de 256 a 64 y mira los bordes en escalera: con sesgo 0,10 el acné vuelve y hacen falta unos 2 texeles (cerca de 0,35); activa el PCF para suavizarlos. Elige «Solo el resultado de la prueba» para ver la visibilidad en blanco y negro, y mueve la luz en x y en z: la sombra y el mapa (a la derecha) se mueven juntos.</p><style>
+[id="06-lab-3"] .g06c-dos{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px;align-items:start}
+[id="06-lab-3"] .g06c-dos figure{margin:0;display:grid;gap:4px;font:600 .8rem var(--f-display);color:var(--muted);text-align:center}
+[id="06-lab-3"] .g06c-dos canvas{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--paper);image-rendering:pixelated}
+[id="06-lab-3"] .g06c-chk{display:flex;align-items:center;gap:8px;font:600 .82rem var(--f-display);color:var(--muted)}
+@media (max-width:560px){[id="06-lab-3"] .g06c-dos{grid-template-columns:1fr}}
+</style>
+<div class="opciones">
+  <label>Resolución del mapa de sombras
+    <select id="g06c-res">
+      <option value="64">64 × 64</option>
+      <option value="128">128 × 128</option>
+      <option value="256" selected>256 × 256</option>
+      <option value="512">512 × 512</option>
+    </select>
+  </label>
+  <label>Qué se ve en la escena
+    <select id="g06c-ver">
+      <option value="esc" selected>La escena iluminada</option>
+      <option value="prueba">Solo el resultado de la prueba (blanco: luz, negro: sombra)</option>
+    </select>
+  </label>
+  <label class="ctl">Sesgo (bias), en unidades del mundo <output id="g06c-b-o">0,00</output><input id="g06c-b" type="range" min="0" max="1.5" step="0.01" value="0"></label>
+  <label class="ctl">Luz, x <output id="g06c-lx-o">5,0</output><input id="g06c-lx" type="range" min="-8" max="8" step="0.5" value="5"></label>
+  <label class="ctl">Luz, z <output id="g06c-lz-o">6,0</output><input id="g06c-lz" type="range" min="-8" max="8" step="0.5" value="6"></label>
+  <label class="g06c-chk"><input type="checkbox" id="g06c-pcf"> Suavizar con PCF de 3 × 3</label>
+</div>
+<div class="g06c-dos">
+  <figure><canvas id="g06c-cv" width="320" height="240" role="img" aria-label="La tetera y el piso con las sombras que calcula el mapa de sombras"></canvas>Vista de la cámara</figure>
+  <figure><canvas id="g06c-mp" width="256" height="256" role="img" aria-label="El mapa de sombras: la profundidad de cada punto vista desde la luz, más claro es más cerca"></canvas>El mapa de sombras: lo que ve la luz</figure>
+</div>
+<div class="readout texto" id="g06c-out" aria-live="polite"></div>
+<p class="hint">Primera pasada: la escena se dibuja desde la luz (ojo en la luz, mirando a (0; 0,8; 0), lente de 55°) y en cada píxel se guarda la distancia al plano de la luz, no el color. Segunda pasada: cada punto que ve la cámara se lleva al mapa y está en sombra si su distancia supera, más el sesgo, la guardada. Con la luz en (5; 8; 6) y sesgo 0 aparece el acné de sombra.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mira el mapa de sombras de dos luces en un ejemplo público de three.js</h3></div><p>Los dos mapas de sombras que dibuja three.js, una de las bibliotecas de WebGL más usadas, se pueden ver en un ejemplo público que no pide registrarse. Hace falta un navegador con WebGL; abre <code>https://threejs.org/examples/webgl_shadowmap_viewer.html</code>, y si no ves la escena, mira <code>chrome://gpu</code> (o la página equivalente de tu navegador) para ver si WebGL está activo.</p><ol class="steps"><li><span>Arrastra el ratón para girar la cámara y mira las sombras de los objetos sobre el piso.</span></li><li><span>En la parte inferior izquierda hay dos recuadros pequeños en blanco y negro: son los mapas de sombras de las dos luces (una focal y una direccional). Compáralos con la vista principal.</span></li><li><span>Acerca la cámara a una sombra y busca los bordes dentados, y observa cómo cambian cuando los objetos se mueven.</span></li></ol><p><b>Qué observar:</b> cada recuadro es la escena vista desde una luz, con la distancia al objeto más cercano como brillo, lo mismo que el lienzo de la derecha del laboratorio. La zona en la que el mapa se queda sin información es la zona sin sombra. El ejemplo usa un mapa de 1024 × 1024 texeles y objetos con material Phong; los bordes de las sombras muestran el tamaño del texel. Los detalles del ejemplo pueden cambiar con las versiones de three.js.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Casi todo motor de tiempo real calcula las sombras con mapas de sombras, con cascadas para el Sol, PCF y variantes suaves (los de penumbra variable, <i>percentage-closer soft shadows</i>), y aplica la ecuación de Blinn-Phong, o su versión basada en física del capítulo 11, <b>por píxel</b>, en el <i>shader</i> de fragmentos del <a href="08-shaders-webgl.html">capítulo 8</a>. El sombreado de Gouraud sobrevive en dispositivos muy baratos y en las partes de un <i>shader</i> que se calculan por vértice por rendimiento. Cuando se suma una imagen de la luz que rebota de verdad (iluminación global), las sombras salen solas: los trazadores de rayos como los de los motores de cine las obtienen lanzando un rayo hacia cada luz, sin mapas, sin sesgo y sin acné.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El color de una superficie es la suma de lo que refleja de cada luz según el ángulo con la normal: un término <b>ambiente</b> constante <span class="math">k_a k_d</span>, un término <b>difuso</b> <span class="math">k_d\,\max(0, \mathbf{N}\cdot\mathbf{L})</span> que no depende del ojo (Lambert) y un término <b>especular</b> <span class="math">k_s\,\max(0, \mathbf{N}\cdot\mathbf{H})^n</span> que sí depende (Blinn-Phong; con el exponente cuatro veces el de Phong para el mismo brillo). Se calcula en lineal, y se puede evaluar por cara, por vértice (Gouraud) o por píxel con la normal interpolada (Phong), que es el único que no pierde los reflejos de una malla gruesa. Las sombras no vienen en la ecuación: se agregan con un <b>mapa de sombras</b>, una segunda pasada de dibujo desde la luz que guarda las distancias y las compara, con el sesgo como contrapeso del acné. El color de una superficie es la suma de lo que refleja de cada luz según el ángulo con la normal.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>En la cima de la esfera del curso, <span class="math">\mathbf{N}\cdot\mathbf{L} = 0{,}6092</span>. ¿Qué ángulo forman la normal y la luz y qué color difuso lineal resulta para la tetera (<span class="math">k_d</span> = 0,6939; 0,1845; 0,0437)?</summary><p><span class="math">\arccos(0{,}6092) = 52{,}5°</span>. El difuso es <span class="math">k_d \times 0{,}6092 = (0{,}4227;\ 0{,}1124;\ 0{,}0266)</span>.</p></details><details><summary>¿Por qué el especular de Blinn-Phong con <span class="math">n = 128</span> se parece al de Phong con <span class="math">n = 32</span>?</summary><p>Porque el ángulo entre <span class="math">\mathbf{N}</span> y <span class="math">\mathbf{H}</span> es la mitad del ángulo entre <span class="math">\mathbf{R}</span> y <span class="math">\mathbf{V}</span>: <span class="math">\cos(\beta)^{4n} \approx \cos(2\beta)^n</span>, y el exponente de Blinn-Phong tiene que ser unas cuatro veces el de Phong.</p></details><details><summary>Un píxel de la tetera tiene <span class="math">\mathbf{N}\cdot\mathbf{L} = 0{,}9221</span> y <span class="math">\mathbf{N}\cdot\mathbf{H} = 1</span>. ¿Qué color lineal da con el material del curso?</summary><p><span class="math">0{,}1\,k_d + k_d \cdot 0{,}9221 + 0{,}5 \cdot 1 = (1{,}2092;\ 0{,}6885;\ 0{,}5447)</span>, que tras el recorte y sRGB es (255, 216, 195).</p></details><details><summary>La luz del curso está a unas 11 unidades de la tetera. Si se duplicara esa distancia, ¿cuánta luz llegaría con el modelo del curso y cuánta con atenuación <span class="math">1/d^2</span>?</summary><p>Con el modelo del curso (sin atenuación), la misma. Con <span class="math">1/d^2</span>, la cuarta parte.</p></details><details><summary>En una malla gruesa, el reflejo especular desaparece con Gouraud pero no con Phong. ¿Por qué?</summary><p>Gouraud solo calcula la luz en los vértices e interpola el color; si el centro del reflejo cae dentro de un triángulo y los vértices quedan fuera, ninguno lo ve y la interpolación lo borra. Phong interpola la normal y evalúa en cada píxel.</p></details><details><summary>Un mapa de sombras de 256 × 256 muestra acné con sesgo 0. ¿Qué pasa si subes el sesgo a un valor enorme y qué cambiar para necesitar menos sesgo?</summary><p>Las sombras se despegan de los objetos (<i>peter panning</i>). Con más resolución, el texel es más chico y el error máximo, menor, así que basta un sesgo más pequeño.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la normalización de energía en Blinn-Phong, el factor <span class="math">(n+8)/(8\pi)</span>, y por qué un reflejo más estrecho debe ser más intenso para repartir la misma luz?<small>Pista: busca «normalized Blinn-Phong (n+8)/8π energy conserving».</small></li><li>¿Cómo estima la oclusión ambiental en pantalla (SSAO, <i>screen-space ambient occlusion</i>) cuánto está tapado un rincón?<small>Pista: busca «SSAO screen space ambient occlusion Crytek hemisphere sampling».</small></li><li>¿Qué son los mapas de sombras en cascada y cómo se reparten los rangos?<small>Pista: busca «cascaded shadow maps split scheme practical logarithmic».</small></li><li>¿Qué son las bandas de Mach y cómo se relacionan con la interpolación de Gouraud?<small>Pista: busca «Mach bands Gouraud shading artifact».</small></li><li>¿Qué es el sesgo con pendiente (<i>slope-scaled bias</i>) y por qué ayuda con el acné y el <i>peter panning</i>?<small>Pista: busca «slope scaled depth bias shadow mapping glPolygonOffset».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://users.cs.northwestern.edu/~ago820/cs395/Papers/Phong_1975.pdf" target="_blank" rel="noopener">Phong, «Illumination for Computer Generated Pictures» (1975) <small>el artículo original del modelo de reflexión y del sombreado, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Phong_reflection_model" target="_blank" rel="noopener">Wikipedia, «Phong reflection model» <small>el modelo con sus fórmulas, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Blinn%E2%80%93Phong_reflection_model" target="_blank" rel="noopener">Wikipedia, «Blinn–Phong reflection model» <small>la variante del vector medio y por qué el exponente cambia, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Gouraud_shading" target="_blank" rel="noopener">Wikipedia, «Gouraud shading» <small>el sombreado por vértice, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Shadow_mapping" target="_blank" rel="noopener">Wikipedia, «Shadow mapping» <small>el algoritmo de Williams, el acné y las variantes, en inglés</small></a><a class="vid" href="https://www.pbr-book.org/4ed/Light_Sources" target="_blank" rel="noopener">Pharr, Jakob y Humphreys, «Physically Based Rendering: Light Sources» <small>los tipos de luz con su rigor físico, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="06-lab-1"]');
+  var $ = function (id) { return raiz.querySelector('#g06a-' + id); };
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  // ---- La tetera de Utah (renderizador/tetera.js) ----
+  // La tetera de Utah (Martin Newell, 1975): 32 parches de Bézier bicúbicos sobre 290 puntos de control.
+  // Datos de dominio público, tomados de TeapotGeometry.js de three.js (licencia MIT), que deja 290 puntos únicos
+  // de los 306 originales. Coordenadas de Newell: z hacia arriba; teselarTetera las pasa a y hacia arriba.
+  // Copia este archivo tal cual dentro de la IIFE de un laboratorio que necesite la tetera.
+  var TETERA_VERTICES = [1.4,0,2.4,1.4,-0.784,2.4,0.784,-1.4,2.4,0,-1.4,2.4,1.3375,0,2.53125,1.3375,-0.749,2.53125,0.749,-1.3375,2.53125,0,-1.3375,2.53125,1.4375,0,2.53125,1.4375,-0.805,2.53125,0.805,-1.4375,2.53125,0,-1.4375,2.53125,1.5,0,2.4,1.5,-0.84,2.4,0.84,-1.5,2.4,0,-1.5,2.4,-0.784,-1.4,2.4,-1.4,-0.784,2.4,-1.4,0,2.4,-0.749,-1.3375,2.53125,-1.3375,-0.749,2.53125,-1.3375,0,2.53125,-0.805,-1.4375,2.53125,-1.4375,-0.805,2.53125,-1.4375,0,2.53125,-0.84,-1.5,2.4,-1.5,-0.84,2.4,-1.5,0,2.4,-1.4,0.784,2.4,-0.784,1.4,2.4,0,1.4,2.4,-1.3375,0.749,2.53125,-0.749,1.3375,2.53125,0,1.3375,2.53125,-1.4375,0.805,2.53125,-0.805,1.4375,2.53125,0,1.4375,2.53125,-1.5,0.84,2.4,-0.84,1.5,2.4,0,1.5,2.4,0.784,1.4,2.4,1.4,0.784,2.4,0.749,1.3375,2.53125,1.3375,0.749,2.53125,0.805,1.4375,2.53125,1.4375,0.805,2.53125,0.84,1.5,2.4,1.5,0.84,2.4,1.75,0,1.875,1.75,-0.98,1.875,0.98,-1.75,1.875,0,-1.75,1.875,2,0,1.35,2,-1.12,1.35,1.12,-2,1.35,0,-2,1.35,2,0,0.9,2,-1.12,0.9,1.12,-2,0.9,0,-2,0.9,-0.98,-1.75,1.875,-1.75,-0.98,1.875,-1.75,0,1.875,-1.12,-2,1.35,-2,-1.12,1.35,-2,0,1.35,-1.12,-2,0.9,-2,-1.12,0.9,-2,0,0.9,-1.75,0.98,1.875,-0.98,1.75,1.875,0,1.75,1.875,-2,1.12,1.35,-1.12,2,1.35,0,2,1.35,-2,1.12,0.9,-1.12,2,0.9,0,2,0.9,0.98,1.75,1.875,1.75,0.98,1.875,1.12,2,1.35,2,1.12,1.35,1.12,2,0.9,2,1.12,0.9,2,0,0.45,2,-1.12,0.45,1.12,-2,0.45,0,-2,0.45,1.5,0,0.225,1.5,-0.84,0.225,0.84,-1.5,0.225,0,-1.5,0.225,1.5,0,0.15,1.5,-0.84,0.15,0.84,-1.5,0.15,0,-1.5,0.15,-1.12,-2,0.45,-2,-1.12,0.45,-2,0,0.45,-0.84,-1.5,0.225,-1.5,-0.84,0.225,-1.5,0,0.225,-0.84,-1.5,0.15,-1.5,-0.84,0.15,-1.5,0,0.15,-2,1.12,0.45,-1.12,2,0.45,0,2,0.45,-1.5,0.84,0.225,-0.84,1.5,0.225,0,1.5,0.225,-1.5,0.84,0.15,-0.84,1.5,0.15,0,1.5,0.15,1.12,2,0.45,2,1.12,0.45,0.84,1.5,0.225,1.5,0.84,0.225,0.84,1.5,0.15,1.5,0.84,0.15,-1.6,0,2.025,-1.6,-0.3,2.025,-1.5,-0.3,2.25,-1.5,0,2.25,-2.3,0,2.025,-2.3,-0.3,2.025,-2.5,-0.3,2.25,-2.5,0,2.25,-2.7,0,2.025,-2.7,-0.3,2.025,-3,-0.3,2.25,-3,0,2.25,-2.7,0,1.8,-2.7,-0.3,1.8,-3,-0.3,1.8,-3,0,1.8,-1.5,0.3,2.25,-1.6,0.3,2.025,-2.5,0.3,2.25,-2.3,0.3,2.025,-3,0.3,2.25,-2.7,0.3,2.025,-3,0.3,1.8,-2.7,0.3,1.8,-2.7,0,1.575,-2.7,-0.3,1.575,-3,-0.3,1.35,-3,0,1.35,-2.5,0,1.125,-2.5,-0.3,1.125,-2.65,-0.3,0.9375,-2.65,0,0.9375,-2,-0.3,0.9,-1.9,-0.3,0.6,-1.9,0,0.6,-3,0.3,1.35,-2.7,0.3,1.575,-2.65,0.3,0.9375,-2.5,0.3,1.125,-1.9,0.3,0.6,-2,0.3,0.9,1.7,0,1.425,1.7,-0.66,1.425,1.7,-0.66,0.6,1.7,0,0.6,2.6,0,1.425,2.6,-0.66,1.425,3.1,-0.66,0.825,3.1,0,0.825,2.3,0,2.1,2.3,-0.25,2.1,2.4,-0.25,2.025,2.4,0,2.025,2.7,0,2.4,2.7,-0.25,2.4,3.3,-0.25,2.4,3.3,0,2.4,1.7,0.66,0.6,1.7,0.66,1.425,3.1,0.66,0.825,2.6,0.66,1.425,2.4,0.25,2.025,2.3,0.25,2.1,3.3,0.25,2.4,2.7,0.25,2.4,2.8,0,2.475,2.8,-0.25,2.475,3.525,-0.25,2.49375,3.525,0,2.49375,2.9,0,2.475,2.9,-0.15,2.475,3.45,-0.15,2.5125,3.45,0,2.5125,2.8,0,2.4,2.8,-0.15,2.4,3.2,-0.15,2.4,3.2,0,2.4,3.525,0.25,2.49375,2.8,0.25,2.475,3.45,0.15,2.5125,2.9,0.15,2.475,3.2,0.15,2.4,2.8,0.15,2.4,0,0,3.15,0.8,0,3.15,0.8,-0.45,3.15,0.45,-0.8,3.15,0,-0.8,3.15,0,0,2.85,0.2,0,2.7,0.2,-0.112,2.7,0.112,-0.2,2.7,0,-0.2,2.7,-0.45,-0.8,3.15,-0.8,-0.45,3.15,-0.8,0,3.15,-0.112,-0.2,2.7,-0.2,-0.112,2.7,-0.2,0,2.7,-0.8,0.45,3.15,-0.45,0.8,3.15,0,0.8,3.15,-0.2,0.112,2.7,-0.112,0.2,2.7,0,0.2,2.7,0.45,0.8,3.15,0.8,0.45,3.15,0.112,0.2,2.7,0.2,0.112,2.7,0.4,0,2.55,0.4,-0.224,2.55,0.224,-0.4,2.55,0,-0.4,2.55,1.3,0,2.55,1.3,-0.728,2.55,0.728,-1.3,2.55,0,-1.3,2.55,1.3,0,2.4,1.3,-0.728,2.4,0.728,-1.3,2.4,0,-1.3,2.4,-0.224,-0.4,2.55,-0.4,-0.224,2.55,-0.4,0,2.55,-0.728,-1.3,2.55,-1.3,-0.728,2.55,-1.3,0,2.55,-0.728,-1.3,2.4,-1.3,-0.728,2.4,-1.3,0,2.4,-0.4,0.224,2.55,-0.224,0.4,2.55,0,0.4,2.55,-1.3,0.728,2.55,-0.728,1.3,2.55,0,1.3,2.55,-1.3,0.728,2.4,-0.728,1.3,2.4,0,1.3,2.4,0.224,0.4,2.55,0.4,0.224,2.55,0.728,1.3,2.55,1.3,0.728,2.55,0.728,1.3,2.4,1.3,0.728,2.4,0,0,0,1.425,0,0,1.425,0.798,0,0.798,1.425,0,0,1.425,0,1.5,0,0.075,1.5,0.84,0.075,0.84,1.5,0.075,0,1.5,0.075,-0.798,1.425,0,-1.425,0.798,0,-1.425,0,0,-0.84,1.5,0.075,-1.5,0.84,0.075,-1.5,0,0.075,-1.425,-0.798,0,-0.798,-1.425,0,0,-1.425,0,-1.5,-0.84,0.075,-0.84,-1.5,0.075,0,-1.5,0.075,0.798,-1.425,0,1.425,-0.798,0,0.84,-1.5,0.075,1.5,-0.84,0.075];
+  var TETERA_PARCHES = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,3,16,17,18,7,19,20,21,11,22,23,24,15,25,26,27,18,28,29,30,21,31,32,33,24,34,35,36,27,37,38,39,30,40,41,0,33,42,43,4,36,44,45,8,39,46,47,12,12,13,14,15,48,49,50,51,52,53,54,55,56,57,58,59,15,25,26,27,51,60,61,62,55,63,64,65,59,66,67,68,27,37,38,39,62,69,70,71,65,72,73,74,68,75,76,77,39,46,47,12,71,78,79,48,74,80,81,52,77,82,83,56,56,57,58,59,84,85,86,87,88,89,90,91,92,93,94,95,59,66,67,68,87,96,97,98,91,99,100,101,95,102,103,104,68,75,76,77,98,105,106,107,101,108,109,110,104,111,112,113,77,82,83,56,107,114,115,84,110,116,117,88,113,118,119,92,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,123,136,137,120,127,138,139,124,131,140,141,128,135,142,143,132,132,133,134,135,144,145,146,147,148,149,150,151,68,152,153,154,135,142,143,132,147,155,156,144,151,157,158,148,154,159,160,68,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,164,177,178,161,168,179,180,165,172,181,182,169,176,183,184,173,173,174,175,176,185,186,187,188,189,190,191,192,193,194,195,196,176,183,184,173,188,197,198,185,192,199,200,189,196,201,202,193,203,203,203,203,204,205,206,207,208,208,208,208,209,210,211,212,203,203,203,203,207,213,214,215,208,208,208,208,212,216,217,218,203,203,203,203,215,219,220,221,208,208,208,208,218,222,223,224,203,203,203,203,221,225,226,204,208,208,208,208,224,227,228,209,209,210,211,212,229,230,231,232,233,234,235,236,237,238,239,240,212,216,217,218,232,241,242,243,236,244,245,246,240,247,248,249,218,222,223,224,243,250,251,252,246,253,254,255,249,256,257,258,224,227,228,209,252,259,260,229,255,261,262,233,258,263,264,237,265,265,265,265,266,267,268,269,270,271,272,273,92,119,118,113,265,265,265,265,269,274,275,276,273,277,278,279,113,112,111,104,265,265,265,265,276,280,281,282,279,283,284,285,104,103,102,95,265,265,265,265,282,286,287,266,285,288,289,270,95,94,93,92];
+
+  // Teselado: n segmentos por lado de cada parche (n = 6 por omisión en el curso).
+  // Devuelve {posiciones: Float32Array (x,y,z), normales: Float32Array, indices: Uint32Array} con y hacia arriba
+  // (x, y, z)_mundo = (x, z, -y)_Newell. Quita los triángulos degenerados de las cúspides (tapa y fondo).
+  function teselarTetera(n) {
+    n = n || 6;
+    var B = function (t) { var s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
+    var dB = function (t) { var s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
+    var pos = [], nor = [], idx = [];
+    for (var p = 0; p < 32; p++) {
+      var base = pos.length / 3;
+      var P = [];
+      for (var k = 0; k < 16; k++) {
+        var i3 = TETERA_PARCHES[p * 16 + k] * 3;
+        P.push([TETERA_VERTICES[i3], TETERA_VERTICES[i3 + 2], -TETERA_VERTICES[i3 + 1]]);
+      }
+      for (var a = 0; a <= n; a++) {
+        var u = a / n, bu = B(u), dbu = dB(u);
+        for (var b = 0; b <= n; b++) {
+          var w = b / n, bw = B(w), dbw = dB(w);
+          var q = [0, 0, 0], du = [0, 0, 0], dw = [0, 0, 0];
+          for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+            var cp = P[r * 4 + c];
+            for (var e = 0; e < 3; e++) {
+              q[e] += bu[r] * bw[c] * cp[e];
+              du[e] += dbu[r] * bw[c] * cp[e];
+              dw[e] += bu[r] * dbw[c] * cp[e];
+            }
+          }
+          // normal hacia afuera = dw × du (con el orden de los parches de Newell, du × dw apunta hacia adentro)
+          var nx = dw[1] * du[2] - dw[2] * du[1], ny = dw[2] * du[0] - dw[0] * du[2], nz = dw[0] * du[1] - dw[1] * du[0];
+          var L = Math.hypot(nx, ny, nz);
+          if (L < 1e-9) { // cúspide (centro de la tapa o del fondo): la normal apunta hacia arriba o hacia abajo
+            nx = 0; nz = 0; ny = q[1] > 1.5 ? 1 : -1; L = 1;
+          }
+          pos.push(q[0], q[1], q[2]);
+          nor.push(nx / L, ny / L, nz / L);
+        }
+      }
+      for (var a2 = 0; a2 < n; a2++) for (var b2 = 0; b2 < n; b2++) {
+        var i0 = base + a2 * (n + 1) + b2, i1 = i0 + 1, i2 = i0 + n + 1, i3b = i2 + 1;
+        var tris = [[i0, i1, i2], [i1, i3b, i2]]; // antihorario visto desde afuera (cara frontal de WebGL)
+        for (var t = 0; t < 2; t++) {
+          var T = tris[t];
+          var x0 = pos.slice(T[0] * 3, T[0] * 3 + 3), x1 = pos.slice(T[1] * 3, T[1] * 3 + 3), x2 = pos.slice(T[2] * 3, T[2] * 3 + 3);
+          var ux = x1[0] - x0[0], uy = x1[1] - x0[1], uz = x1[2] - x0[2], vx = x2[0] - x0[0], vy = x2[1] - x0[1], vz = x2[2] - x0[2];
+          var area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+          if (area > 1e-12) idx.push(T[0], T[1], T[2]);
+        }
+      }
+    }
+    return { posiciones: new Float32Array(pos), normales: new Float32Array(nor), indices: new Uint32Array(idx) };
+  }
+  // ---- Vectores y matrices (copiados de renderizador/mat.js, sin cambiar nombres ni convenciones) ----
+  function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+  function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+  function rad(grados) { return grados * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+      var s = 0;
+      for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+      r[c * 4 + f] = s;
+    }
+    return r;
+  }
+  function aplicar(m, p) {
+    var r = [0, 0, 0, 0];
+    for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+    return r;
+  }
+  function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+  function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+  function inversa(m) {
+    var a = [], i, j, k;
+    for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+    for (i = 0; i < 4; i++) {
+      var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+      if (Math.abs(a[p][i]) < 1e-12) return null;
+      var t = a[i]; a[i] = a[p]; a[p] = t;
+      var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+      for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+    }
+    var r = new Float32Array(16);
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+    return r;
+  }
+  function matrizNormal(m) { return transpuesta(inversa(m)); }
+  function lookAt(ojo, objetivo, arriba) {
+    var z = normalizar(restar(ojo, objetivo));
+    var x = normalizar(cruz(arriba, z));
+    var y = cruz(z, x);
+    var m = identidad();
+    m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+    m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+    m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+    m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+    return m;
+  }
+  function perspectiva(fovy, aspecto, cerca, lejos) {
+    var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+    m[0] = f / aspecto; m[5] = f;
+    m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+    m[14] = 2 * lejos * cerca / (cerca - lejos);
+    return m;
+  }
+  function aPantalla(clip, ancho, alto) {
+    var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+    return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+  }
+  function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+
+  // ---- Imagen y rasterizador (capítulos 1 y 4) ----
+  function crearImagen(ancho, alto) { return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) }; }
+  function ponerPixel(img, x, y, r, g, b) {
+    var i = (y * img.ancho + x) * 4;
+    img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;
+  }
+  function limpiar(img, r, g, b) { for (var y = 0; y < img.alto; y++) for (var x = 0; x < img.ancho; x++) ponerPixel(img, x, y, r, g, b); }
+  function crearZbuf(img) { return new Float32Array(img.ancho * img.alto).fill(Infinity); }
+  function dibujarLinea(img, x0, y0, x1, y1, color) { // Bresenham
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (;;) {
+      if (x0 >= 0 && y0 >= 0 && x0 < img.ancho && y0 < img.alto) ponerPixel(img, x0, y0, color[0], color[1], color[2]);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+  function funcionArista(a, b, p) { return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); }
+  // v0, v1, v2: [x, y, z, w] en pantalla (de aPantalla). El sombreador recibe (x, y, b0, b1, b2, z) con las
+  // coordenadas baricéntricas ya corregidas por la perspectiva y devuelve [r, g, b] (0 a 255) o null.
+  function dibujarTriangulo(img, zbuf, v0, v1, v2, sombreador) {
+    var area = funcionArista(v0, v1, v2);
+    if (area === 0 || !(v0[3] > 0 && v1[3] > 0 && v2[3] > 0)) return;
+    if (area < 0) { var t = v1; v1 = v2; v2 = t; area = -area; var sw = true; }
+    var minx = Math.max(0, Math.floor(Math.min(v0[0], v1[0], v2[0])));
+    var maxx = Math.min(img.ancho - 1, Math.ceil(Math.max(v0[0], v1[0], v2[0])));
+    var miny = Math.max(0, Math.floor(Math.min(v0[1], v1[1], v2[1])));
+    var maxy = Math.min(img.alto - 1, Math.ceil(Math.max(v0[1], v1[1], v2[1])));
+    // regla de arriba a la izquierda: en una arista a→b (área positiva), el borde cuenta si es superior o izquierdo
+    function propia(a, b) { var dy = b[1] - a[1], dx = b[0] - a[0]; return dy < 0 || (dy === 0 && dx > 0); }
+    var p0 = propia(v1, v2), p1 = propia(v2, v0), p2 = propia(v0, v1);
+    var iw0 = 1 / v0[3], iw1 = 1 / v1[3], iw2 = 1 / v2[3];
+    for (var y = miny; y <= maxy; y++) for (var x = minx; x <= maxx; x++) {
+      var p = [x + 0.5, y + 0.5];
+      var e0 = funcionArista(v1, v2, p), e1 = funcionArista(v2, v0, p), e2 = funcionArista(v0, v1, p);
+      if (!(e0 > 0 || (e0 === 0 && p0)) || !(e1 > 0 || (e1 === 0 && p1)) || !(e2 > 0 || (e2 === 0 && p2))) continue;
+      var l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
+      var z = l0 * v0[2] + l1 * v1[2] + l2 * v2[2];
+      var k = y * img.ancho + x;
+      if (z >= zbuf[k]) continue;
+      var q0 = l0 * iw0, q1 = l1 * iw1, q2 = l2 * iw2, s = q0 + q1 + q2;
+      var c = sw ? sombreador(x, y, q0 / s, q2 / s, q1 / s, z) : sombreador(x, y, q0 / s, q1 / s, q2 / s, z);
+      if (c) { zbuf[k] = z; ponerPixel(img, x, y, c[0], c[1], c[2]); }
+    }
+  }
+  // Dibuja una malla: pos y nor en el espacio del mundo (Float32Array), pv = P·V. colorear(p, n, x, y, w) -> [r, g, b] o null
+  function dibujarMalla(img, zbuf, pv, pos, nor, idx, colorear) {
+    var n = pos.length / 3, S = new Array(n), i;
+    for (i = 0; i < n; i++) S[i] = aPantalla(aplicar(pv, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1]), img.ancho, img.alto);
+    for (var t = 0; t < idx.length; t += 3) {
+      var a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      dibujarTriangulo(img, zbuf, S[a], S[b], S[c], function (x, y, b0, b1, b2) {
+        var p = [b0 * pos[a * 3] + b1 * pos[b * 3] + b2 * pos[c * 3], b0 * pos[a * 3 + 1] + b1 * pos[b * 3 + 1] + b2 * pos[c * 3 + 1], b0 * pos[a * 3 + 2] + b1 * pos[b * 3 + 2] + b2 * pos[c * 3 + 2]];
+        var nn = normalizar([b0 * nor[a * 3] + b1 * nor[b * 3] + b2 * nor[c * 3], b0 * nor[a * 3 + 1] + b1 * nor[b * 3 + 1] + b2 * nor[c * 3 + 1], b0 * nor[a * 3 + 2] + b1 * nor[b * 3 + 2] + b2 * nor[c * 3 + 2]]);
+        return colorear(p, nn, x, y, b0 * S[a][3] + b1 * S[b][3] + b2 * S[c][3]);
+      });
+    }
+  }
+
+  // ---- La escena del curso (capítulos 1 a 9) ----
+  var ANCHO = 320, ALTO = 240;
+  var OJO = [0, 4, 9];
+  var VISTA = lookAt(OJO, [0, 1.5, 0], [0, 1, 0]);
+  var PROY = perspectiva(rad(45), 4 / 3, 0.5, 50);
+  var PV = mul(PROY, VISTA);
+  var LUZ = { posicion: [5, 8, 6], intensidad: 1 };
+  var TETERA = { kd: [srgbALineal(217 / 255), srgbALineal(119 / 255), srgbALineal(59 / 255)], ks: 0.5, brillo: 128, ka: 0.1, modelo: "blinn" };
+  var PISO = { kd: [srgbALineal(0.74), srgbALineal(0.74), srgbALineal(0.74)], ks: 0, brillo: 1, ka: 0.1, modelo: "blinn" };
+
+  // Pieza del capítulo 6. visibilidad (0 a 1) multiplica la luz directa; parte: "amb", "dif" o "esp" para ver un solo término
+  function sombrearBlinnPhong(p, n, v, luz, material, visibilidad, parte) {
+    var l = normalizar(restar(luz.posicion, p));
+    var nl = Math.max(0, punto(n, l)), esp = 0;
+    if (nl > 0) {
+      if (material.modelo === "phong") esp = Math.pow(Math.max(0, punto(reflejar(escalar(l, -1), n), v)), material.brillo);
+      else esp = Math.pow(Math.max(0, punto(n, normalizar(sumar(l, v)))), material.brillo);
+    }
+    var vis = visibilidad === undefined ? 1 : visibilidad, c = [0, 0, 0];
+    for (var k = 0; k < 3; k++) {
+      var amb = material.ka * material.kd[k], dif = vis * luz.intensidad * material.kd[k] * nl, es = vis * luz.intensidad * material.ks * esp;
+      c[k] = parte === "amb" ? amb : parte === "dif" ? dif : parte === "esp" ? es : amb + dif + es;
+    }
+    return c;
+  }
+  function aBytes(c) { return [Math.round(linealASrgb(c[0]) * 255), Math.round(linealASrgb(c[1]) * 255), Math.round(linealASrgb(c[2]) * 255)]; }
+
+  // Mallas en el espacio del mundo
+  var MODELO = rotacionY(rad(30)), MN = matrizNormal(MODELO);
+  var MALLA = teselarTetera(6);
+  var TPOS = new Float32Array(MALLA.posiciones.length), TNOR = new Float32Array(MALLA.normales.length);
+  (function () {
+    for (var i = 0; i < MALLA.posiciones.length; i += 3) {
+      var p = aplicar(MODELO, [MALLA.posiciones[i], MALLA.posiciones[i + 1], MALLA.posiciones[i + 2], 1]);
+      var n = normalizar(aplicar(MN, [MALLA.normales[i], MALLA.normales[i + 1], MALLA.normales[i + 2], 0]));
+      TPOS[i] = p[0]; TPOS[i + 1] = p[1]; TPOS[i + 2] = p[2]; TNOR[i] = n[0]; TNOR[i + 1] = n[1]; TNOR[i + 2] = n[2];
+    }
+  })();
+  // El piso termina en z = 8 (no en 10) para no cruzar el plano cercano: el recorte llega en el capítulo 4
+  var FPOS = new Float32Array([-10, 0, -10, 10, 0, -10, 10, 0, 8, -10, 0, 8]);
+  var FNOR = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  var FIDX = new Uint32Array([0, 3, 2, 0, 2, 1]);
+  var img = crearImagen(ANCHO, ALTO), zb = crearZbuf(img);
+  var G = new Float32Array(ANCHO * ALTO * 6), M = new Uint8Array(ANCHO * ALTO);
+  (function geometria() {
+    function guardar(tipo) {
+      return function (p, n, x, y) {
+        var v = normalizar(restar(OJO, p)); if (punto(n, v) < 0) n = escalar(n, -1); // se dibujan las dos caras
+        var k = y * ANCHO + x; M[k] = tipo;
+        G[k * 6] = p[0]; G[k * 6 + 1] = p[1]; G[k * 6 + 2] = p[2]; G[k * 6 + 3] = n[0]; G[k * 6 + 4] = n[1]; G[k * 6 + 5] = n[2];
+        return [0, 0, 0];
+      };
+    }
+    dibujarMalla(img, zb, PV, FPOS, FNOR, FIDX, guardar(2));
+    dibujarMalla(img, zb, PV, TPOS, TNOR, MALLA.indices, guardar(1));
+  })();
+  var sonda = null;
+  function material() { var m = Object.assign({}, TETERA); m.modelo = $('mod').value; m.brillo = +$('n').value; m.ks = +$('ks').value; return m; }
+  function luz() { return { posicion: [+$('lx').value, +$('ly').value, +$('lz').value], intensidad: 1 }; }
+  function lum(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function dibujar() {
+    var mat = material(), L = luz(), ver = $('ver').value, parte = ver === 'todo' ? undefined : ver;
+    $('n-o').textContent = $('n').value; $('ks-o').textContent = nf(+$('ks').value, 2);
+    $('lx-o').textContent = nf(L.posicion[0], 1); $('ly-o').textContent = nf(L.posicion[1], 1); $('lz-o').textContent = nf(L.posicion[2], 1);
+    var cv = $('cv'), ctx = cv.getContext('2d'), im = ctx.createImageData(ANCHO, ALTO);
+    var suma = [0, 0, 0], tp = 0, brillantes = 0;
+    for (var k = 0; k < ANCHO * ALTO; k++) {
+      var o = k * 4, c;
+      if (M[k] === 0) { im.data[o] = 20; im.data[o + 1] = 20; im.data[o + 2] = 30; im.data[o + 3] = 255; continue; }
+      var p = [G[k * 6], G[k * 6 + 1], G[k * 6 + 2]], n = [G[k * 6 + 3], G[k * 6 + 4], G[k * 6 + 5]], v = normalizar(restar(OJO, p));
+      var m = M[k] === 1 ? mat : PISO;
+      var b = aBytes(sombrearBlinnPhong(p, n, v, L, m, 1, parte));
+      im.data[o] = b[0]; im.data[o + 1] = b[1]; im.data[o + 2] = b[2]; im.data[o + 3] = 255;
+      if (M[k] === 1) {
+        tp++;
+        suma[0] += lum(sombrearBlinnPhong(p, n, v, L, m, 1, 'amb')); suma[1] += lum(sombrearBlinnPhong(p, n, v, L, m, 1, 'dif')); suma[2] += lum(sombrearBlinnPhong(p, n, v, L, m, 1, 'esp'));
+        if (lum(sombrearBlinnPhong(p, n, v, L, m, 1, 'esp')) > 0.05) brillantes++;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+    var s = aPantalla(aplicar(PV, [L.posicion[0], L.posicion[1], L.posicion[2], 1]), ANCHO, ALTO);
+    if (s[3] > 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, 7); ctx.stroke(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s[0], s[1], 6.5, 0, 7); ctx.stroke(); }
+    if (sonda !== null && M[sonda] !== 0) { ctx.strokeStyle = '#0f0'; ctx.lineWidth = 1; ctx.strokeRect((sonda % ANCHO) - 3, Math.floor(sonda / ANCHO) - 3, 7, 7); }
+    var tot = suma[0] + suma[1] + suma[2] || 1;
+    var msg = 'La tetera ocupa ' + nf(tp) + ' píxeles de ' + nf(ANCHO * ALTO) + '. De la luz que refleja (luminancia lineal media), el ambiente es el ' + nf(100 * suma[0] / tot, 0) + ' %, el difuso el ' + nf(100 * suma[1] / tot, 0) + ' % y el especular el ' + nf(100 * suma[2] / tot, 1) + ' %; el brillo cubre ' + nf(brillantes) + ' píxeles (' + nf(100 * brillantes / (tp || 1), 1) + ' % de la tetera). ';
+    if (sonda !== null && M[sonda] !== 0) {
+      var q = [G[sonda * 6], G[sonda * 6 + 1], G[sonda * 6 + 2]], nn = [G[sonda * 6 + 3], G[sonda * 6 + 4], G[sonda * 6 + 5]], vv = normalizar(restar(OJO, q)), ll = normalizar(restar(L.posicion, q));
+      var hh = normalizar(sumar(ll, vv)), rr = reflejar(escalar(ll, -1), nn), mm = M[sonda] === 1 ? mat : PISO;
+      var nl = Math.max(0, punto(nn, ll)), nh = Math.max(0, punto(nn, hh)), rv = Math.max(0, punto(rr, vv));
+      var col = aBytes(sombrearBlinnPhong(q, nn, vv, L, mm));
+      msg += 'Píxel (' + (sonda % ANCHO) + ', ' + Math.floor(sonda / ANCHO) + '): N·L = ' + nf(nl, 4) + ' (' + nf(Math.acos(Math.min(1, nl)) * 180 / Math.PI, 1) + '°), N·H = ' + nf(nh, 4) + ', R·V = ' + nf(rv, 4) + '; ' + (M[sonda] === 1 ? (mat.modelo === 'phong' ? '(R·V)^' + mat.brillo + ' = ' + nf(Math.pow(rv, mat.brillo), 4) : '(N·H)^' + mat.brillo + ' = ' + nf(Math.pow(nh, mat.brillo), 4)) : 'el piso no tiene especular') + '; color final sRGB (' + col.join(', ') + ').';
+    } else msg += 'Haz clic en un píxel para ver N·L, N·H y R·V.';
+    $('out').innerHTML = '<span>' + msg + '</span>';
+  }
+  $('cv').addEventListener('click', function (e) {
+    var r = this.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * ANCHO), y = Math.floor((e.clientY - r.top) / r.height * ALTO);
+    sonda = y * ANCHO + x; dibujar();
+  });
+  ['ver', 'ks', 'lx', 'ly', 'lz', 'n'].forEach(function (id) { $(id).addEventListener('input', dibujar); });
+  $('mod').addEventListener('change', function () { $('n').value = $('mod').value === 'phong' ? 32 : 128; dibujar(); });
+  $('rest').addEventListener('click', function () {
+    $('ver').value = 'todo'; $('mod').value = 'blinn'; $('n').value = 128; $('ks').value = 0.5; $('lx').value = 5; $('ly').value = 8; $('lz').value = 6; sonda = null; dibujar();
+  });
+  dibujar();
+})();
+</script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="06-lab-2"]');
+  var $ = function (id) { return raiz.querySelector('#g06b-' + id); };
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  // ---- La tetera de Utah (renderizador/tetera.js) ----
+  // La tetera de Utah (Martin Newell, 1975): 32 parches de Bézier bicúbicos sobre 290 puntos de control.
+  // Datos de dominio público, tomados de TeapotGeometry.js de three.js (licencia MIT), que deja 290 puntos únicos
+  // de los 306 originales. Coordenadas de Newell: z hacia arriba; teselarTetera las pasa a y hacia arriba.
+  // Copia este archivo tal cual dentro de la IIFE de un laboratorio que necesite la tetera.
+  var TETERA_VERTICES = [1.4,0,2.4,1.4,-0.784,2.4,0.784,-1.4,2.4,0,-1.4,2.4,1.3375,0,2.53125,1.3375,-0.749,2.53125,0.749,-1.3375,2.53125,0,-1.3375,2.53125,1.4375,0,2.53125,1.4375,-0.805,2.53125,0.805,-1.4375,2.53125,0,-1.4375,2.53125,1.5,0,2.4,1.5,-0.84,2.4,0.84,-1.5,2.4,0,-1.5,2.4,-0.784,-1.4,2.4,-1.4,-0.784,2.4,-1.4,0,2.4,-0.749,-1.3375,2.53125,-1.3375,-0.749,2.53125,-1.3375,0,2.53125,-0.805,-1.4375,2.53125,-1.4375,-0.805,2.53125,-1.4375,0,2.53125,-0.84,-1.5,2.4,-1.5,-0.84,2.4,-1.5,0,2.4,-1.4,0.784,2.4,-0.784,1.4,2.4,0,1.4,2.4,-1.3375,0.749,2.53125,-0.749,1.3375,2.53125,0,1.3375,2.53125,-1.4375,0.805,2.53125,-0.805,1.4375,2.53125,0,1.4375,2.53125,-1.5,0.84,2.4,-0.84,1.5,2.4,0,1.5,2.4,0.784,1.4,2.4,1.4,0.784,2.4,0.749,1.3375,2.53125,1.3375,0.749,2.53125,0.805,1.4375,2.53125,1.4375,0.805,2.53125,0.84,1.5,2.4,1.5,0.84,2.4,1.75,0,1.875,1.75,-0.98,1.875,0.98,-1.75,1.875,0,-1.75,1.875,2,0,1.35,2,-1.12,1.35,1.12,-2,1.35,0,-2,1.35,2,0,0.9,2,-1.12,0.9,1.12,-2,0.9,0,-2,0.9,-0.98,-1.75,1.875,-1.75,-0.98,1.875,-1.75,0,1.875,-1.12,-2,1.35,-2,-1.12,1.35,-2,0,1.35,-1.12,-2,0.9,-2,-1.12,0.9,-2,0,0.9,-1.75,0.98,1.875,-0.98,1.75,1.875,0,1.75,1.875,-2,1.12,1.35,-1.12,2,1.35,0,2,1.35,-2,1.12,0.9,-1.12,2,0.9,0,2,0.9,0.98,1.75,1.875,1.75,0.98,1.875,1.12,2,1.35,2,1.12,1.35,1.12,2,0.9,2,1.12,0.9,2,0,0.45,2,-1.12,0.45,1.12,-2,0.45,0,-2,0.45,1.5,0,0.225,1.5,-0.84,0.225,0.84,-1.5,0.225,0,-1.5,0.225,1.5,0,0.15,1.5,-0.84,0.15,0.84,-1.5,0.15,0,-1.5,0.15,-1.12,-2,0.45,-2,-1.12,0.45,-2,0,0.45,-0.84,-1.5,0.225,-1.5,-0.84,0.225,-1.5,0,0.225,-0.84,-1.5,0.15,-1.5,-0.84,0.15,-1.5,0,0.15,-2,1.12,0.45,-1.12,2,0.45,0,2,0.45,-1.5,0.84,0.225,-0.84,1.5,0.225,0,1.5,0.225,-1.5,0.84,0.15,-0.84,1.5,0.15,0,1.5,0.15,1.12,2,0.45,2,1.12,0.45,0.84,1.5,0.225,1.5,0.84,0.225,0.84,1.5,0.15,1.5,0.84,0.15,-1.6,0,2.025,-1.6,-0.3,2.025,-1.5,-0.3,2.25,-1.5,0,2.25,-2.3,0,2.025,-2.3,-0.3,2.025,-2.5,-0.3,2.25,-2.5,0,2.25,-2.7,0,2.025,-2.7,-0.3,2.025,-3,-0.3,2.25,-3,0,2.25,-2.7,0,1.8,-2.7,-0.3,1.8,-3,-0.3,1.8,-3,0,1.8,-1.5,0.3,2.25,-1.6,0.3,2.025,-2.5,0.3,2.25,-2.3,0.3,2.025,-3,0.3,2.25,-2.7,0.3,2.025,-3,0.3,1.8,-2.7,0.3,1.8,-2.7,0,1.575,-2.7,-0.3,1.575,-3,-0.3,1.35,-3,0,1.35,-2.5,0,1.125,-2.5,-0.3,1.125,-2.65,-0.3,0.9375,-2.65,0,0.9375,-2,-0.3,0.9,-1.9,-0.3,0.6,-1.9,0,0.6,-3,0.3,1.35,-2.7,0.3,1.575,-2.65,0.3,0.9375,-2.5,0.3,1.125,-1.9,0.3,0.6,-2,0.3,0.9,1.7,0,1.425,1.7,-0.66,1.425,1.7,-0.66,0.6,1.7,0,0.6,2.6,0,1.425,2.6,-0.66,1.425,3.1,-0.66,0.825,3.1,0,0.825,2.3,0,2.1,2.3,-0.25,2.1,2.4,-0.25,2.025,2.4,0,2.025,2.7,0,2.4,2.7,-0.25,2.4,3.3,-0.25,2.4,3.3,0,2.4,1.7,0.66,0.6,1.7,0.66,1.425,3.1,0.66,0.825,2.6,0.66,1.425,2.4,0.25,2.025,2.3,0.25,2.1,3.3,0.25,2.4,2.7,0.25,2.4,2.8,0,2.475,2.8,-0.25,2.475,3.525,-0.25,2.49375,3.525,0,2.49375,2.9,0,2.475,2.9,-0.15,2.475,3.45,-0.15,2.5125,3.45,0,2.5125,2.8,0,2.4,2.8,-0.15,2.4,3.2,-0.15,2.4,3.2,0,2.4,3.525,0.25,2.49375,2.8,0.25,2.475,3.45,0.15,2.5125,2.9,0.15,2.475,3.2,0.15,2.4,2.8,0.15,2.4,0,0,3.15,0.8,0,3.15,0.8,-0.45,3.15,0.45,-0.8,3.15,0,-0.8,3.15,0,0,2.85,0.2,0,2.7,0.2,-0.112,2.7,0.112,-0.2,2.7,0,-0.2,2.7,-0.45,-0.8,3.15,-0.8,-0.45,3.15,-0.8,0,3.15,-0.112,-0.2,2.7,-0.2,-0.112,2.7,-0.2,0,2.7,-0.8,0.45,3.15,-0.45,0.8,3.15,0,0.8,3.15,-0.2,0.112,2.7,-0.112,0.2,2.7,0,0.2,2.7,0.45,0.8,3.15,0.8,0.45,3.15,0.112,0.2,2.7,0.2,0.112,2.7,0.4,0,2.55,0.4,-0.224,2.55,0.224,-0.4,2.55,0,-0.4,2.55,1.3,0,2.55,1.3,-0.728,2.55,0.728,-1.3,2.55,0,-1.3,2.55,1.3,0,2.4,1.3,-0.728,2.4,0.728,-1.3,2.4,0,-1.3,2.4,-0.224,-0.4,2.55,-0.4,-0.224,2.55,-0.4,0,2.55,-0.728,-1.3,2.55,-1.3,-0.728,2.55,-1.3,0,2.55,-0.728,-1.3,2.4,-1.3,-0.728,2.4,-1.3,0,2.4,-0.4,0.224,2.55,-0.224,0.4,2.55,0,0.4,2.55,-1.3,0.728,2.55,-0.728,1.3,2.55,0,1.3,2.55,-1.3,0.728,2.4,-0.728,1.3,2.4,0,1.3,2.4,0.224,0.4,2.55,0.4,0.224,2.55,0.728,1.3,2.55,1.3,0.728,2.55,0.728,1.3,2.4,1.3,0.728,2.4,0,0,0,1.425,0,0,1.425,0.798,0,0.798,1.425,0,0,1.425,0,1.5,0,0.075,1.5,0.84,0.075,0.84,1.5,0.075,0,1.5,0.075,-0.798,1.425,0,-1.425,0.798,0,-1.425,0,0,-0.84,1.5,0.075,-1.5,0.84,0.075,-1.5,0,0.075,-1.425,-0.798,0,-0.798,-1.425,0,0,-1.425,0,-1.5,-0.84,0.075,-0.84,-1.5,0.075,0,-1.5,0.075,0.798,-1.425,0,1.425,-0.798,0,0.84,-1.5,0.075,1.5,-0.84,0.075];
+  var TETERA_PARCHES = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,3,16,17,18,7,19,20,21,11,22,23,24,15,25,26,27,18,28,29,30,21,31,32,33,24,34,35,36,27,37,38,39,30,40,41,0,33,42,43,4,36,44,45,8,39,46,47,12,12,13,14,15,48,49,50,51,52,53,54,55,56,57,58,59,15,25,26,27,51,60,61,62,55,63,64,65,59,66,67,68,27,37,38,39,62,69,70,71,65,72,73,74,68,75,76,77,39,46,47,12,71,78,79,48,74,80,81,52,77,82,83,56,56,57,58,59,84,85,86,87,88,89,90,91,92,93,94,95,59,66,67,68,87,96,97,98,91,99,100,101,95,102,103,104,68,75,76,77,98,105,106,107,101,108,109,110,104,111,112,113,77,82,83,56,107,114,115,84,110,116,117,88,113,118,119,92,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,123,136,137,120,127,138,139,124,131,140,141,128,135,142,143,132,132,133,134,135,144,145,146,147,148,149,150,151,68,152,153,154,135,142,143,132,147,155,156,144,151,157,158,148,154,159,160,68,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,164,177,178,161,168,179,180,165,172,181,182,169,176,183,184,173,173,174,175,176,185,186,187,188,189,190,191,192,193,194,195,196,176,183,184,173,188,197,198,185,192,199,200,189,196,201,202,193,203,203,203,203,204,205,206,207,208,208,208,208,209,210,211,212,203,203,203,203,207,213,214,215,208,208,208,208,212,216,217,218,203,203,203,203,215,219,220,221,208,208,208,208,218,222,223,224,203,203,203,203,221,225,226,204,208,208,208,208,224,227,228,209,209,210,211,212,229,230,231,232,233,234,235,236,237,238,239,240,212,216,217,218,232,241,242,243,236,244,245,246,240,247,248,249,218,222,223,224,243,250,251,252,246,253,254,255,249,256,257,258,224,227,228,209,252,259,260,229,255,261,262,233,258,263,264,237,265,265,265,265,266,267,268,269,270,271,272,273,92,119,118,113,265,265,265,265,269,274,275,276,273,277,278,279,113,112,111,104,265,265,265,265,276,280,281,282,279,283,284,285,104,103,102,95,265,265,265,265,282,286,287,266,285,288,289,270,95,94,93,92];
+
+  // Teselado: n segmentos por lado de cada parche (n = 6 por omisión en el curso).
+  // Devuelve {posiciones: Float32Array (x,y,z), normales: Float32Array, indices: Uint32Array} con y hacia arriba
+  // (x, y, z)_mundo = (x, z, -y)_Newell. Quita los triángulos degenerados de las cúspides (tapa y fondo).
+  function teselarTetera(n) {
+    n = n || 6;
+    var B = function (t) { var s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
+    var dB = function (t) { var s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
+    var pos = [], nor = [], idx = [];
+    for (var p = 0; p < 32; p++) {
+      var base = pos.length / 3;
+      var P = [];
+      for (var k = 0; k < 16; k++) {
+        var i3 = TETERA_PARCHES[p * 16 + k] * 3;
+        P.push([TETERA_VERTICES[i3], TETERA_VERTICES[i3 + 2], -TETERA_VERTICES[i3 + 1]]);
+      }
+      for (var a = 0; a <= n; a++) {
+        var u = a / n, bu = B(u), dbu = dB(u);
+        for (var b = 0; b <= n; b++) {
+          var w = b / n, bw = B(w), dbw = dB(w);
+          var q = [0, 0, 0], du = [0, 0, 0], dw = [0, 0, 0];
+          for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+            var cp = P[r * 4 + c];
+            for (var e = 0; e < 3; e++) {
+              q[e] += bu[r] * bw[c] * cp[e];
+              du[e] += dbu[r] * bw[c] * cp[e];
+              dw[e] += bu[r] * dbw[c] * cp[e];
+            }
+          }
+          // normal hacia afuera = dw × du (con el orden de los parches de Newell, du × dw apunta hacia adentro)
+          var nx = dw[1] * du[2] - dw[2] * du[1], ny = dw[2] * du[0] - dw[0] * du[2], nz = dw[0] * du[1] - dw[1] * du[0];
+          var L = Math.hypot(nx, ny, nz);
+          if (L < 1e-9) { // cúspide (centro de la tapa o del fondo): la normal apunta hacia arriba o hacia abajo
+            nx = 0; nz = 0; ny = q[1] > 1.5 ? 1 : -1; L = 1;
+          }
+          pos.push(q[0], q[1], q[2]);
+          nor.push(nx / L, ny / L, nz / L);
+        }
+      }
+      for (var a2 = 0; a2 < n; a2++) for (var b2 = 0; b2 < n; b2++) {
+        var i0 = base + a2 * (n + 1) + b2, i1 = i0 + 1, i2 = i0 + n + 1, i3b = i2 + 1;
+        var tris = [[i0, i1, i2], [i1, i3b, i2]]; // antihorario visto desde afuera (cara frontal de WebGL)
+        for (var t = 0; t < 2; t++) {
+          var T = tris[t];
+          var x0 = pos.slice(T[0] * 3, T[0] * 3 + 3), x1 = pos.slice(T[1] * 3, T[1] * 3 + 3), x2 = pos.slice(T[2] * 3, T[2] * 3 + 3);
+          var ux = x1[0] - x0[0], uy = x1[1] - x0[1], uz = x1[2] - x0[2], vx = x2[0] - x0[0], vy = x2[1] - x0[1], vz = x2[2] - x0[2];
+          var area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+          if (area > 1e-12) idx.push(T[0], T[1], T[2]);
+        }
+      }
+    }
+    return { posiciones: new Float32Array(pos), normales: new Float32Array(nor), indices: new Uint32Array(idx) };
+  }
+  // ---- Vectores y matrices (copiados de renderizador/mat.js, sin cambiar nombres ni convenciones) ----
+  function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+  function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+  function rad(grados) { return grados * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+      var s = 0;
+      for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+      r[c * 4 + f] = s;
+    }
+    return r;
+  }
+  function aplicar(m, p) {
+    var r = [0, 0, 0, 0];
+    for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+    return r;
+  }
+  function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+  function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+  function inversa(m) {
+    var a = [], i, j, k;
+    for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+    for (i = 0; i < 4; i++) {
+      var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+      if (Math.abs(a[p][i]) < 1e-12) return null;
+      var t = a[i]; a[i] = a[p]; a[p] = t;
+      var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+      for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+    }
+    var r = new Float32Array(16);
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+    return r;
+  }
+  function matrizNormal(m) { return transpuesta(inversa(m)); }
+  function lookAt(ojo, objetivo, arriba) {
+    var z = normalizar(restar(ojo, objetivo));
+    var x = normalizar(cruz(arriba, z));
+    var y = cruz(z, x);
+    var m = identidad();
+    m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+    m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+    m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+    m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+    return m;
+  }
+  function perspectiva(fovy, aspecto, cerca, lejos) {
+    var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+    m[0] = f / aspecto; m[5] = f;
+    m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+    m[14] = 2 * lejos * cerca / (cerca - lejos);
+    return m;
+  }
+  function aPantalla(clip, ancho, alto) {
+    var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+    return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+  }
+  function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+
+  // ---- Imagen y rasterizador (capítulos 1 y 4) ----
+  function crearImagen(ancho, alto) { return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) }; }
+  function ponerPixel(img, x, y, r, g, b) {
+    var i = (y * img.ancho + x) * 4;
+    img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;
+  }
+  function limpiar(img, r, g, b) { for (var y = 0; y < img.alto; y++) for (var x = 0; x < img.ancho; x++) ponerPixel(img, x, y, r, g, b); }
+  function crearZbuf(img) { return new Float32Array(img.ancho * img.alto).fill(Infinity); }
+  function dibujarLinea(img, x0, y0, x1, y1, color) { // Bresenham
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (;;) {
+      if (x0 >= 0 && y0 >= 0 && x0 < img.ancho && y0 < img.alto) ponerPixel(img, x0, y0, color[0], color[1], color[2]);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+  function funcionArista(a, b, p) { return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); }
+  // v0, v1, v2: [x, y, z, w] en pantalla (de aPantalla). El sombreador recibe (x, y, b0, b1, b2, z) con las
+  // coordenadas baricéntricas ya corregidas por la perspectiva y devuelve [r, g, b] (0 a 255) o null.
+  function dibujarTriangulo(img, zbuf, v0, v1, v2, sombreador) {
+    var area = funcionArista(v0, v1, v2);
+    if (area === 0 || !(v0[3] > 0 && v1[3] > 0 && v2[3] > 0)) return;
+    if (area < 0) { var t = v1; v1 = v2; v2 = t; area = -area; var sw = true; }
+    var minx = Math.max(0, Math.floor(Math.min(v0[0], v1[0], v2[0])));
+    var maxx = Math.min(img.ancho - 1, Math.ceil(Math.max(v0[0], v1[0], v2[0])));
+    var miny = Math.max(0, Math.floor(Math.min(v0[1], v1[1], v2[1])));
+    var maxy = Math.min(img.alto - 1, Math.ceil(Math.max(v0[1], v1[1], v2[1])));
+    // regla de arriba a la izquierda: en una arista a→b (área positiva), el borde cuenta si es superior o izquierdo
+    function propia(a, b) { var dy = b[1] - a[1], dx = b[0] - a[0]; return dy < 0 || (dy === 0 && dx > 0); }
+    var p0 = propia(v1, v2), p1 = propia(v2, v0), p2 = propia(v0, v1);
+    var iw0 = 1 / v0[3], iw1 = 1 / v1[3], iw2 = 1 / v2[3];
+    for (var y = miny; y <= maxy; y++) for (var x = minx; x <= maxx; x++) {
+      var p = [x + 0.5, y + 0.5];
+      var e0 = funcionArista(v1, v2, p), e1 = funcionArista(v2, v0, p), e2 = funcionArista(v0, v1, p);
+      if (!(e0 > 0 || (e0 === 0 && p0)) || !(e1 > 0 || (e1 === 0 && p1)) || !(e2 > 0 || (e2 === 0 && p2))) continue;
+      var l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
+      var z = l0 * v0[2] + l1 * v1[2] + l2 * v2[2];
+      var k = y * img.ancho + x;
+      if (z >= zbuf[k]) continue;
+      var q0 = l0 * iw0, q1 = l1 * iw1, q2 = l2 * iw2, s = q0 + q1 + q2;
+      var c = sw ? sombreador(x, y, q0 / s, q2 / s, q1 / s, z) : sombreador(x, y, q0 / s, q1 / s, q2 / s, z);
+      if (c) { zbuf[k] = z; ponerPixel(img, x, y, c[0], c[1], c[2]); }
+    }
+  }
+  // Dibuja una malla: pos y nor en el espacio del mundo (Float32Array), pv = P·V. colorear(p, n, x, y, w) -> [r, g, b] o null
+  function dibujarMalla(img, zbuf, pv, pos, nor, idx, colorear) {
+    var n = pos.length / 3, S = new Array(n), i;
+    for (i = 0; i < n; i++) S[i] = aPantalla(aplicar(pv, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1]), img.ancho, img.alto);
+    for (var t = 0; t < idx.length; t += 3) {
+      var a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      dibujarTriangulo(img, zbuf, S[a], S[b], S[c], function (x, y, b0, b1, b2) {
+        var p = [b0 * pos[a * 3] + b1 * pos[b * 3] + b2 * pos[c * 3], b0 * pos[a * 3 + 1] + b1 * pos[b * 3 + 1] + b2 * pos[c * 3 + 1], b0 * pos[a * 3 + 2] + b1 * pos[b * 3 + 2] + b2 * pos[c * 3 + 2]];
+        var nn = normalizar([b0 * nor[a * 3] + b1 * nor[b * 3] + b2 * nor[c * 3], b0 * nor[a * 3 + 1] + b1 * nor[b * 3 + 1] + b2 * nor[c * 3 + 1], b0 * nor[a * 3 + 2] + b1 * nor[b * 3 + 2] + b2 * nor[c * 3 + 2]]);
+        return colorear(p, nn, x, y, b0 * S[a][3] + b1 * S[b][3] + b2 * S[c][3]);
+      });
+    }
+  }
+
+  // ---- La escena del curso (capítulos 1 a 9) ----
+  var ANCHO = 320, ALTO = 240;
+  var OJO = [0, 4, 9];
+  var VISTA = lookAt(OJO, [0, 1.5, 0], [0, 1, 0]);
+  var PROY = perspectiva(rad(45), 4 / 3, 0.5, 50);
+  var PV = mul(PROY, VISTA);
+  var LUZ = { posicion: [5, 8, 6], intensidad: 1 };
+  var TETERA = { kd: [srgbALineal(217 / 255), srgbALineal(119 / 255), srgbALineal(59 / 255)], ks: 0.5, brillo: 128, ka: 0.1, modelo: "blinn" };
+  var PISO = { kd: [srgbALineal(0.74), srgbALineal(0.74), srgbALineal(0.74)], ks: 0, brillo: 1, ka: 0.1, modelo: "blinn" };
+
+  // Pieza del capítulo 6. visibilidad (0 a 1) multiplica la luz directa; parte: "amb", "dif" o "esp" para ver un solo término
+  function sombrearBlinnPhong(p, n, v, luz, material, visibilidad, parte) {
+    var l = normalizar(restar(luz.posicion, p));
+    var nl = Math.max(0, punto(n, l)), esp = 0;
+    if (nl > 0) {
+      if (material.modelo === "phong") esp = Math.pow(Math.max(0, punto(reflejar(escalar(l, -1), n), v)), material.brillo);
+      else esp = Math.pow(Math.max(0, punto(n, normalizar(sumar(l, v)))), material.brillo);
+    }
+    var vis = visibilidad === undefined ? 1 : visibilidad, c = [0, 0, 0];
+    for (var k = 0; k < 3; k++) {
+      var amb = material.ka * material.kd[k], dif = vis * luz.intensidad * material.kd[k] * nl, es = vis * luz.intensidad * material.ks * esp;
+      c[k] = parte === "amb" ? amb : parte === "dif" ? dif : parte === "esp" ? es : amb + dif + es;
+    }
+    return c;
+  }
+  function aBytes(c) { return [Math.round(linealASrgb(c[0]) * 255), Math.round(linealASrgb(c[1]) * 255), Math.round(linealASrgb(c[2]) * 255)]; }
+
+  // Mallas en el espacio del mundo
+  var MODELO = rotacionY(rad(30)), MN = matrizNormal(MODELO);
+  var MALLA = teselarTetera(6);
+  var TPOS = new Float32Array(MALLA.posiciones.length), TNOR = new Float32Array(MALLA.normales.length);
+  (function () {
+    for (var i = 0; i < MALLA.posiciones.length; i += 3) {
+      var p = aplicar(MODELO, [MALLA.posiciones[i], MALLA.posiciones[i + 1], MALLA.posiciones[i + 2], 1]);
+      var n = normalizar(aplicar(MN, [MALLA.normales[i], MALLA.normales[i + 1], MALLA.normales[i + 2], 0]));
+      TPOS[i] = p[0]; TPOS[i + 1] = p[1]; TPOS[i + 2] = p[2]; TNOR[i] = n[0]; TNOR[i + 1] = n[1]; TNOR[i + 2] = n[2];
+    }
+  })();
+  // El piso termina en z = 8 (no en 10) para no cruzar el plano cercano: el recorte llega en el capítulo 4
+  var FPOS = new Float32Array([-10, 0, -10, 10, 0, -10, 10, 0, 8, -10, 0, 8]);
+  var FNOR = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  var FIDX = new Uint32Array([0, 3, 2, 0, 2, 1]);
+  var AN = 200, AL = 150, CENTRO = [0, 1, 0];
+  var VP = mul(perspectiva(rad(14), 4 / 3, 0.5, 50), lookAt(OJO, CENTRO, [0, 1, 0]));
+  function esfera(mer) {
+    var par = Math.max(2, Math.round(mer / 2)), pos = [], idx = [];
+    for (var i = 0; i <= par; i++) for (var j = 0; j <= mer; j++) {
+      var th = Math.PI * i / par, ph = 2 * Math.PI * j / mer;
+      pos.push([CENTRO[0] + Math.sin(th) * Math.cos(ph), CENTRO[1] + Math.cos(th), CENTRO[2] + Math.sin(th) * Math.sin(ph)]);
+    }
+    for (i = 0; i < par; i++) for (j = 0; j < mer; j++) {
+      var a = i * (mer + 1) + j, b = a + 1, c = a + mer + 1, d = c + 1;
+      idx.push([a, c, b], [b, c, d]);
+    }
+    return { pos: pos, idx: idx, par: par };
+  }
+  function lum(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function dibujar() {
+    var mer = +$('m').value, mat = Object.assign({}, TETERA, { brillo: +$('n').value }), E = esfera(mer);
+    $('m-o').textContent = mer; $('n-o').textContent = $('n').value;
+    var S = E.pos.map(function (p) { return aPantalla(aplicar(VP, [p[0], p[1], p[2], 1]), AN, AL); });
+    var maximos = [];
+    for (var modo = 0; modo < 3; modo++) {
+      var img = crearImagen(AN, AL), zb = crearZbuf(img), mx = 0, o;
+      limpiar(img, 20, 20, 30);
+      for (var t = 0; t < E.idx.length; t++) {
+        var T = E.idx[t], P = [E.pos[T[0]], E.pos[T[1]], E.pos[T[2]]];
+        var nf0 = normalizar(cruz(restar(P[1], P[0]), restar(P[2], P[0])));
+        var cen = escalar(sumar(sumar(P[0], P[1]), P[2]), 1 / 3);
+        if (punto(nf0, restar(cen, CENTRO)) < 0) nf0 = escalar(nf0, -1);
+        if (!isFinite(nf0[0])) continue;
+        var sh;
+        if (modo === 0) {
+          var cp = sombrearBlinnPhong(cen, nf0, normalizar(restar(OJO, cen)), LUZ, mat), bp = aBytes(cp);
+          sh = function (bb) { return function () { return bb; }; }(bp);
+        } else if (modo === 1) {
+          var cv = P.map(function (p) { return sombrearBlinnPhong(p, normalizar(restar(p, CENTRO)), normalizar(restar(OJO, p)), LUZ, mat); });
+          sh = function (cc) { return function (x, y, b0, b1, b2) { return aBytes([b0 * cc[0][0] + b1 * cc[1][0] + b2 * cc[2][0], b0 * cc[0][1] + b1 * cc[1][1] + b2 * cc[2][1], b0 * cc[0][2] + b1 * cc[1][2] + b2 * cc[2][2]]); }; }(cv);
+        } else {
+          sh = function (PP) { return function (x, y, b0, b1, b2) {
+            var p = [b0 * PP[0][0] + b1 * PP[1][0] + b2 * PP[2][0], b0 * PP[0][1] + b1 * PP[1][1] + b2 * PP[2][1], b0 * PP[0][2] + b1 * PP[1][2] + b2 * PP[2][2]];
+            return aBytes(sombrearBlinnPhong(p, normalizar(restar(p, CENTRO)), normalizar(restar(OJO, p)), LUZ, mat));
+          }; }(P);
+        }
+        dibujarTriangulo(img, zb, S[T[0]], S[T[1]], S[T[2]], sh);
+      }
+      if ($('w').checked) for (t = 0; t < E.idx.length; t++) {
+        var Q = E.idx[t];
+        for (var e = 0; e < 3; e++) { var A = S[Q[e]], B = S[Q[(e + 1) % 3]]; dibujarLinea(img, A[0], A[1], B[0], B[1], [235, 235, 120]); }
+      }
+      // el reflejo: píxeles donde el canal azul (que el material casi no refleja) supera 0,3 en lineal, es decir, donde manda el especular
+      for (var y = 0; y < AL; y++) for (var x = 0; x < AN; x++) {
+        o = (y * AN + x) * 4;
+        if (srgbALineal(img.datos[o + 2] / 255) > 0.3) mx++;
+      }
+      maximos.push(mx);
+      $('c' + modo).getContext('2d').putImageData(new ImageData(img.datos, AN, AL), 0, 0);
+    }
+    var tri = E.idx.length;
+    $('out').innerHTML = '<span>La malla tiene ' + nf(mer + 1) + ' × ' + nf(E.par + 1) + ' vértices y ' + nf(tri) + ' triángulos. Píxeles del reflejo (donde el especular domina): ' + nf(maximos[0]) + ' con sombreado plano, ' + nf(maximos[1]) + ' con Gouraud y ' + nf(maximos[2]) + ' con Phong. ' +
+      (maximos[1] < maximos[2] * 0.3 ? 'Gouraud casi no ve el reflejo: su centro cae dentro de un triángulo y los vértices, que son los únicos puntos donde se calcula la luz, quedan fuera de él.' : maximos[1] < maximos[2] * 0.85 ? 'Gouraud muestra un reflejo más chico y más tenue que Phong: solo ve lo que alcanzan sus vértices.' : 'Con esta malla los vértices caen cerca del reflejo y Gouraud casi lo reproduce.') + ' Cambia los meridianos y mira dónde el plano se acerca a la esfera.</span>';
+  }
+  ['m', 'n', 'w'].forEach(function (id) { $(id).addEventListener('input', dibujar); $(id).addEventListener('change', dibujar); });
+  dibujar();
+})();
+</script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="06-lab-3"]');
+  var $ = function (id) { return raiz.querySelector('#g06c-' + id); };
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  // ---- La tetera de Utah (renderizador/tetera.js) ----
+  // La tetera de Utah (Martin Newell, 1975): 32 parches de Bézier bicúbicos sobre 290 puntos de control.
+  // Datos de dominio público, tomados de TeapotGeometry.js de three.js (licencia MIT), que deja 290 puntos únicos
+  // de los 306 originales. Coordenadas de Newell: z hacia arriba; teselarTetera las pasa a y hacia arriba.
+  // Copia este archivo tal cual dentro de la IIFE de un laboratorio que necesite la tetera.
+  var TETERA_VERTICES = [1.4,0,2.4,1.4,-0.784,2.4,0.784,-1.4,2.4,0,-1.4,2.4,1.3375,0,2.53125,1.3375,-0.749,2.53125,0.749,-1.3375,2.53125,0,-1.3375,2.53125,1.4375,0,2.53125,1.4375,-0.805,2.53125,0.805,-1.4375,2.53125,0,-1.4375,2.53125,1.5,0,2.4,1.5,-0.84,2.4,0.84,-1.5,2.4,0,-1.5,2.4,-0.784,-1.4,2.4,-1.4,-0.784,2.4,-1.4,0,2.4,-0.749,-1.3375,2.53125,-1.3375,-0.749,2.53125,-1.3375,0,2.53125,-0.805,-1.4375,2.53125,-1.4375,-0.805,2.53125,-1.4375,0,2.53125,-0.84,-1.5,2.4,-1.5,-0.84,2.4,-1.5,0,2.4,-1.4,0.784,2.4,-0.784,1.4,2.4,0,1.4,2.4,-1.3375,0.749,2.53125,-0.749,1.3375,2.53125,0,1.3375,2.53125,-1.4375,0.805,2.53125,-0.805,1.4375,2.53125,0,1.4375,2.53125,-1.5,0.84,2.4,-0.84,1.5,2.4,0,1.5,2.4,0.784,1.4,2.4,1.4,0.784,2.4,0.749,1.3375,2.53125,1.3375,0.749,2.53125,0.805,1.4375,2.53125,1.4375,0.805,2.53125,0.84,1.5,2.4,1.5,0.84,2.4,1.75,0,1.875,1.75,-0.98,1.875,0.98,-1.75,1.875,0,-1.75,1.875,2,0,1.35,2,-1.12,1.35,1.12,-2,1.35,0,-2,1.35,2,0,0.9,2,-1.12,0.9,1.12,-2,0.9,0,-2,0.9,-0.98,-1.75,1.875,-1.75,-0.98,1.875,-1.75,0,1.875,-1.12,-2,1.35,-2,-1.12,1.35,-2,0,1.35,-1.12,-2,0.9,-2,-1.12,0.9,-2,0,0.9,-1.75,0.98,1.875,-0.98,1.75,1.875,0,1.75,1.875,-2,1.12,1.35,-1.12,2,1.35,0,2,1.35,-2,1.12,0.9,-1.12,2,0.9,0,2,0.9,0.98,1.75,1.875,1.75,0.98,1.875,1.12,2,1.35,2,1.12,1.35,1.12,2,0.9,2,1.12,0.9,2,0,0.45,2,-1.12,0.45,1.12,-2,0.45,0,-2,0.45,1.5,0,0.225,1.5,-0.84,0.225,0.84,-1.5,0.225,0,-1.5,0.225,1.5,0,0.15,1.5,-0.84,0.15,0.84,-1.5,0.15,0,-1.5,0.15,-1.12,-2,0.45,-2,-1.12,0.45,-2,0,0.45,-0.84,-1.5,0.225,-1.5,-0.84,0.225,-1.5,0,0.225,-0.84,-1.5,0.15,-1.5,-0.84,0.15,-1.5,0,0.15,-2,1.12,0.45,-1.12,2,0.45,0,2,0.45,-1.5,0.84,0.225,-0.84,1.5,0.225,0,1.5,0.225,-1.5,0.84,0.15,-0.84,1.5,0.15,0,1.5,0.15,1.12,2,0.45,2,1.12,0.45,0.84,1.5,0.225,1.5,0.84,0.225,0.84,1.5,0.15,1.5,0.84,0.15,-1.6,0,2.025,-1.6,-0.3,2.025,-1.5,-0.3,2.25,-1.5,0,2.25,-2.3,0,2.025,-2.3,-0.3,2.025,-2.5,-0.3,2.25,-2.5,0,2.25,-2.7,0,2.025,-2.7,-0.3,2.025,-3,-0.3,2.25,-3,0,2.25,-2.7,0,1.8,-2.7,-0.3,1.8,-3,-0.3,1.8,-3,0,1.8,-1.5,0.3,2.25,-1.6,0.3,2.025,-2.5,0.3,2.25,-2.3,0.3,2.025,-3,0.3,2.25,-2.7,0.3,2.025,-3,0.3,1.8,-2.7,0.3,1.8,-2.7,0,1.575,-2.7,-0.3,1.575,-3,-0.3,1.35,-3,0,1.35,-2.5,0,1.125,-2.5,-0.3,1.125,-2.65,-0.3,0.9375,-2.65,0,0.9375,-2,-0.3,0.9,-1.9,-0.3,0.6,-1.9,0,0.6,-3,0.3,1.35,-2.7,0.3,1.575,-2.65,0.3,0.9375,-2.5,0.3,1.125,-1.9,0.3,0.6,-2,0.3,0.9,1.7,0,1.425,1.7,-0.66,1.425,1.7,-0.66,0.6,1.7,0,0.6,2.6,0,1.425,2.6,-0.66,1.425,3.1,-0.66,0.825,3.1,0,0.825,2.3,0,2.1,2.3,-0.25,2.1,2.4,-0.25,2.025,2.4,0,2.025,2.7,0,2.4,2.7,-0.25,2.4,3.3,-0.25,2.4,3.3,0,2.4,1.7,0.66,0.6,1.7,0.66,1.425,3.1,0.66,0.825,2.6,0.66,1.425,2.4,0.25,2.025,2.3,0.25,2.1,3.3,0.25,2.4,2.7,0.25,2.4,2.8,0,2.475,2.8,-0.25,2.475,3.525,-0.25,2.49375,3.525,0,2.49375,2.9,0,2.475,2.9,-0.15,2.475,3.45,-0.15,2.5125,3.45,0,2.5125,2.8,0,2.4,2.8,-0.15,2.4,3.2,-0.15,2.4,3.2,0,2.4,3.525,0.25,2.49375,2.8,0.25,2.475,3.45,0.15,2.5125,2.9,0.15,2.475,3.2,0.15,2.4,2.8,0.15,2.4,0,0,3.15,0.8,0,3.15,0.8,-0.45,3.15,0.45,-0.8,3.15,0,-0.8,3.15,0,0,2.85,0.2,0,2.7,0.2,-0.112,2.7,0.112,-0.2,2.7,0,-0.2,2.7,-0.45,-0.8,3.15,-0.8,-0.45,3.15,-0.8,0,3.15,-0.112,-0.2,2.7,-0.2,-0.112,2.7,-0.2,0,2.7,-0.8,0.45,3.15,-0.45,0.8,3.15,0,0.8,3.15,-0.2,0.112,2.7,-0.112,0.2,2.7,0,0.2,2.7,0.45,0.8,3.15,0.8,0.45,3.15,0.112,0.2,2.7,0.2,0.112,2.7,0.4,0,2.55,0.4,-0.224,2.55,0.224,-0.4,2.55,0,-0.4,2.55,1.3,0,2.55,1.3,-0.728,2.55,0.728,-1.3,2.55,0,-1.3,2.55,1.3,0,2.4,1.3,-0.728,2.4,0.728,-1.3,2.4,0,-1.3,2.4,-0.224,-0.4,2.55,-0.4,-0.224,2.55,-0.4,0,2.55,-0.728,-1.3,2.55,-1.3,-0.728,2.55,-1.3,0,2.55,-0.728,-1.3,2.4,-1.3,-0.728,2.4,-1.3,0,2.4,-0.4,0.224,2.55,-0.224,0.4,2.55,0,0.4,2.55,-1.3,0.728,2.55,-0.728,1.3,2.55,0,1.3,2.55,-1.3,0.728,2.4,-0.728,1.3,2.4,0,1.3,2.4,0.224,0.4,2.55,0.4,0.224,2.55,0.728,1.3,2.55,1.3,0.728,2.55,0.728,1.3,2.4,1.3,0.728,2.4,0,0,0,1.425,0,0,1.425,0.798,0,0.798,1.425,0,0,1.425,0,1.5,0,0.075,1.5,0.84,0.075,0.84,1.5,0.075,0,1.5,0.075,-0.798,1.425,0,-1.425,0.798,0,-1.425,0,0,-0.84,1.5,0.075,-1.5,0.84,0.075,-1.5,0,0.075,-1.425,-0.798,0,-0.798,-1.425,0,0,-1.425,0,-1.5,-0.84,0.075,-0.84,-1.5,0.075,0,-1.5,0.075,0.798,-1.425,0,1.425,-0.798,0,0.84,-1.5,0.075,1.5,-0.84,0.075];
+  var TETERA_PARCHES = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,3,16,17,18,7,19,20,21,11,22,23,24,15,25,26,27,18,28,29,30,21,31,32,33,24,34,35,36,27,37,38,39,30,40,41,0,33,42,43,4,36,44,45,8,39,46,47,12,12,13,14,15,48,49,50,51,52,53,54,55,56,57,58,59,15,25,26,27,51,60,61,62,55,63,64,65,59,66,67,68,27,37,38,39,62,69,70,71,65,72,73,74,68,75,76,77,39,46,47,12,71,78,79,48,74,80,81,52,77,82,83,56,56,57,58,59,84,85,86,87,88,89,90,91,92,93,94,95,59,66,67,68,87,96,97,98,91,99,100,101,95,102,103,104,68,75,76,77,98,105,106,107,101,108,109,110,104,111,112,113,77,82,83,56,107,114,115,84,110,116,117,88,113,118,119,92,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,123,136,137,120,127,138,139,124,131,140,141,128,135,142,143,132,132,133,134,135,144,145,146,147,148,149,150,151,68,152,153,154,135,142,143,132,147,155,156,144,151,157,158,148,154,159,160,68,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,164,177,178,161,168,179,180,165,172,181,182,169,176,183,184,173,173,174,175,176,185,186,187,188,189,190,191,192,193,194,195,196,176,183,184,173,188,197,198,185,192,199,200,189,196,201,202,193,203,203,203,203,204,205,206,207,208,208,208,208,209,210,211,212,203,203,203,203,207,213,214,215,208,208,208,208,212,216,217,218,203,203,203,203,215,219,220,221,208,208,208,208,218,222,223,224,203,203,203,203,221,225,226,204,208,208,208,208,224,227,228,209,209,210,211,212,229,230,231,232,233,234,235,236,237,238,239,240,212,216,217,218,232,241,242,243,236,244,245,246,240,247,248,249,218,222,223,224,243,250,251,252,246,253,254,255,249,256,257,258,224,227,228,209,252,259,260,229,255,261,262,233,258,263,264,237,265,265,265,265,266,267,268,269,270,271,272,273,92,119,118,113,265,265,265,265,269,274,275,276,273,277,278,279,113,112,111,104,265,265,265,265,276,280,281,282,279,283,284,285,104,103,102,95,265,265,265,265,282,286,287,266,285,288,289,270,95,94,93,92];
+
+  // Teselado: n segmentos por lado de cada parche (n = 6 por omisión en el curso).
+  // Devuelve {posiciones: Float32Array (x,y,z), normales: Float32Array, indices: Uint32Array} con y hacia arriba
+  // (x, y, z)_mundo = (x, z, -y)_Newell. Quita los triángulos degenerados de las cúspides (tapa y fondo).
+  function teselarTetera(n) {
+    n = n || 6;
+    var B = function (t) { var s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
+    var dB = function (t) { var s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
+    var pos = [], nor = [], idx = [];
+    for (var p = 0; p < 32; p++) {
+      var base = pos.length / 3;
+      var P = [];
+      for (var k = 0; k < 16; k++) {
+        var i3 = TETERA_PARCHES[p * 16 + k] * 3;
+        P.push([TETERA_VERTICES[i3], TETERA_VERTICES[i3 + 2], -TETERA_VERTICES[i3 + 1]]);
+      }
+      for (var a = 0; a <= n; a++) {
+        var u = a / n, bu = B(u), dbu = dB(u);
+        for (var b = 0; b <= n; b++) {
+          var w = b / n, bw = B(w), dbw = dB(w);
+          var q = [0, 0, 0], du = [0, 0, 0], dw = [0, 0, 0];
+          for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+            var cp = P[r * 4 + c];
+            for (var e = 0; e < 3; e++) {
+              q[e] += bu[r] * bw[c] * cp[e];
+              du[e] += dbu[r] * bw[c] * cp[e];
+              dw[e] += bu[r] * dbw[c] * cp[e];
+            }
+          }
+          // normal hacia afuera = dw × du (con el orden de los parches de Newell, du × dw apunta hacia adentro)
+          var nx = dw[1] * du[2] - dw[2] * du[1], ny = dw[2] * du[0] - dw[0] * du[2], nz = dw[0] * du[1] - dw[1] * du[0];
+          var L = Math.hypot(nx, ny, nz);
+          if (L < 1e-9) { // cúspide (centro de la tapa o del fondo): la normal apunta hacia arriba o hacia abajo
+            nx = 0; nz = 0; ny = q[1] > 1.5 ? 1 : -1; L = 1;
+          }
+          pos.push(q[0], q[1], q[2]);
+          nor.push(nx / L, ny / L, nz / L);
+        }
+      }
+      for (var a2 = 0; a2 < n; a2++) for (var b2 = 0; b2 < n; b2++) {
+        var i0 = base + a2 * (n + 1) + b2, i1 = i0 + 1, i2 = i0 + n + 1, i3b = i2 + 1;
+        var tris = [[i0, i1, i2], [i1, i3b, i2]]; // antihorario visto desde afuera (cara frontal de WebGL)
+        for (var t = 0; t < 2; t++) {
+          var T = tris[t];
+          var x0 = pos.slice(T[0] * 3, T[0] * 3 + 3), x1 = pos.slice(T[1] * 3, T[1] * 3 + 3), x2 = pos.slice(T[2] * 3, T[2] * 3 + 3);
+          var ux = x1[0] - x0[0], uy = x1[1] - x0[1], uz = x1[2] - x0[2], vx = x2[0] - x0[0], vy = x2[1] - x0[1], vz = x2[2] - x0[2];
+          var area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+          if (area > 1e-12) idx.push(T[0], T[1], T[2]);
+        }
+      }
+    }
+    return { posiciones: new Float32Array(pos), normales: new Float32Array(nor), indices: new Uint32Array(idx) };
+  }
+  // ---- Vectores y matrices (copiados de renderizador/mat.js, sin cambiar nombres ni convenciones) ----
+  function sumar(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function restar(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function escalar(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function punto(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function largo(a) { return Math.hypot(a[0], a[1], a[2]); }
+  function normalizar(a) { var l = largo(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function reflejar(i, n) { return restar(i, escalar(n, 2 * punto(i, n))); } // i incide sobre la superficie
+  function rad(grados) { return grados * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) {
+      var s = 0;
+      for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k];
+      r[c * 4 + f] = s;
+    }
+    return r;
+  }
+  function aplicar(m, p) {
+    var r = [0, 0, 0, 0];
+    for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];
+    return r;
+  }
+  function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+  function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }
+  function inversa(m) {
+    var a = [], i, j, k;
+    for (i = 0; i < 4; i++) { a.push([]); for (j = 0; j < 4; j++) a[i].push(m[j * 4 + i]); for (j = 0; j < 4; j++) a[i].push(i === j ? 1 : 0); }
+    for (i = 0; i < 4; i++) {
+      var p = i; for (k = i + 1; k < 4; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+      if (Math.abs(a[p][i]) < 1e-12) return null;
+      var t = a[i]; a[i] = a[p]; a[p] = t;
+      var d = a[i][i]; for (j = 0; j < 8; j++) a[i][j] /= d;
+      for (k = 0; k < 4; k++) if (k !== i) { var f = a[k][i]; for (j = 0; j < 8; j++) a[k][j] -= f * a[i][j]; }
+    }
+    var r = new Float32Array(16);
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) r[j * 4 + i] = a[i][j + 4];
+    return r;
+  }
+  function matrizNormal(m) { return transpuesta(inversa(m)); }
+  function lookAt(ojo, objetivo, arriba) {
+    var z = normalizar(restar(ojo, objetivo));
+    var x = normalizar(cruz(arriba, z));
+    var y = cruz(z, x);
+    var m = identidad();
+    m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+    m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+    m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+    m[12] = -punto(x, ojo); m[13] = -punto(y, ojo); m[14] = -punto(z, ojo);
+    return m;
+  }
+  function perspectiva(fovy, aspecto, cerca, lejos) {
+    var f = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+    m[0] = f / aspecto; m[5] = f;
+    m[10] = (lejos + cerca) / (cerca - lejos); m[11] = -1;
+    m[14] = 2 * lejos * cerca / (cerca - lejos);
+    return m;
+  }
+  function aPantalla(clip, ancho, alto) {
+    var w = clip[3], x = clip[0] / w, y = clip[1] / w, z = clip[2] / w;
+    return [(x + 1) / 2 * ancho, (1 - y) / 2 * alto, z, w];
+  }
+  function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+
+  // ---- Imagen y rasterizador (capítulos 1 y 4) ----
+  function crearImagen(ancho, alto) { return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) }; }
+  function ponerPixel(img, x, y, r, g, b) {
+    var i = (y * img.ancho + x) * 4;
+    img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;
+  }
+  function limpiar(img, r, g, b) { for (var y = 0; y < img.alto; y++) for (var x = 0; x < img.ancho; x++) ponerPixel(img, x, y, r, g, b); }
+  function crearZbuf(img) { return new Float32Array(img.ancho * img.alto).fill(Infinity); }
+  function dibujarLinea(img, x0, y0, x1, y1, color) { // Bresenham
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (;;) {
+      if (x0 >= 0 && y0 >= 0 && x0 < img.ancho && y0 < img.alto) ponerPixel(img, x0, y0, color[0], color[1], color[2]);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+  function funcionArista(a, b, p) { return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); }
+  // v0, v1, v2: [x, y, z, w] en pantalla (de aPantalla). El sombreador recibe (x, y, b0, b1, b2, z) con las
+  // coordenadas baricéntricas ya corregidas por la perspectiva y devuelve [r, g, b] (0 a 255) o null.
+  function dibujarTriangulo(img, zbuf, v0, v1, v2, sombreador) {
+    var area = funcionArista(v0, v1, v2);
+    if (area === 0 || !(v0[3] > 0 && v1[3] > 0 && v2[3] > 0)) return;
+    if (area < 0) { var t = v1; v1 = v2; v2 = t; area = -area; var sw = true; }
+    var minx = Math.max(0, Math.floor(Math.min(v0[0], v1[0], v2[0])));
+    var maxx = Math.min(img.ancho - 1, Math.ceil(Math.max(v0[0], v1[0], v2[0])));
+    var miny = Math.max(0, Math.floor(Math.min(v0[1], v1[1], v2[1])));
+    var maxy = Math.min(img.alto - 1, Math.ceil(Math.max(v0[1], v1[1], v2[1])));
+    // regla de arriba a la izquierda: en una arista a→b (área positiva), el borde cuenta si es superior o izquierdo
+    function propia(a, b) { var dy = b[1] - a[1], dx = b[0] - a[0]; return dy < 0 || (dy === 0 && dx > 0); }
+    var p0 = propia(v1, v2), p1 = propia(v2, v0), p2 = propia(v0, v1);
+    var iw0 = 1 / v0[3], iw1 = 1 / v1[3], iw2 = 1 / v2[3];
+    for (var y = miny; y <= maxy; y++) for (var x = minx; x <= maxx; x++) {
+      var p = [x + 0.5, y + 0.5];
+      var e0 = funcionArista(v1, v2, p), e1 = funcionArista(v2, v0, p), e2 = funcionArista(v0, v1, p);
+      if (!(e0 > 0 || (e0 === 0 && p0)) || !(e1 > 0 || (e1 === 0 && p1)) || !(e2 > 0 || (e2 === 0 && p2))) continue;
+      var l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
+      var z = l0 * v0[2] + l1 * v1[2] + l2 * v2[2];
+      var k = y * img.ancho + x;
+      if (z >= zbuf[k]) continue;
+      var q0 = l0 * iw0, q1 = l1 * iw1, q2 = l2 * iw2, s = q0 + q1 + q2;
+      var c = sw ? sombreador(x, y, q0 / s, q2 / s, q1 / s, z) : sombreador(x, y, q0 / s, q1 / s, q2 / s, z);
+      if (c) { zbuf[k] = z; ponerPixel(img, x, y, c[0], c[1], c[2]); }
+    }
+  }
+  // Dibuja una malla: pos y nor en el espacio del mundo (Float32Array), pv = P·V. colorear(p, n, x, y, w) -> [r, g, b] o null
+  function dibujarMalla(img, zbuf, pv, pos, nor, idx, colorear) {
+    var n = pos.length / 3, S = new Array(n), i;
+    for (i = 0; i < n; i++) S[i] = aPantalla(aplicar(pv, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1]), img.ancho, img.alto);
+    for (var t = 0; t < idx.length; t += 3) {
+      var a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      dibujarTriangulo(img, zbuf, S[a], S[b], S[c], function (x, y, b0, b1, b2) {
+        var p = [b0 * pos[a * 3] + b1 * pos[b * 3] + b2 * pos[c * 3], b0 * pos[a * 3 + 1] + b1 * pos[b * 3 + 1] + b2 * pos[c * 3 + 1], b0 * pos[a * 3 + 2] + b1 * pos[b * 3 + 2] + b2 * pos[c * 3 + 2]];
+        var nn = normalizar([b0 * nor[a * 3] + b1 * nor[b * 3] + b2 * nor[c * 3], b0 * nor[a * 3 + 1] + b1 * nor[b * 3 + 1] + b2 * nor[c * 3 + 1], b0 * nor[a * 3 + 2] + b1 * nor[b * 3 + 2] + b2 * nor[c * 3 + 2]]);
+        return colorear(p, nn, x, y, b0 * S[a][3] + b1 * S[b][3] + b2 * S[c][3]);
+      });
+    }
+  }
+
+  // ---- La escena del curso (capítulos 1 a 9) ----
+  var ANCHO = 320, ALTO = 240;
+  var OJO = [0, 4, 9];
+  var VISTA = lookAt(OJO, [0, 1.5, 0], [0, 1, 0]);
+  var PROY = perspectiva(rad(45), 4 / 3, 0.5, 50);
+  var PV = mul(PROY, VISTA);
+  var LUZ = { posicion: [5, 8, 6], intensidad: 1 };
+  var TETERA = { kd: [srgbALineal(217 / 255), srgbALineal(119 / 255), srgbALineal(59 / 255)], ks: 0.5, brillo: 128, ka: 0.1, modelo: "blinn" };
+  var PISO = { kd: [srgbALineal(0.74), srgbALineal(0.74), srgbALineal(0.74)], ks: 0, brillo: 1, ka: 0.1, modelo: "blinn" };
+
+  // Pieza del capítulo 6. visibilidad (0 a 1) multiplica la luz directa; parte: "amb", "dif" o "esp" para ver un solo término
+  function sombrearBlinnPhong(p, n, v, luz, material, visibilidad, parte) {
+    var l = normalizar(restar(luz.posicion, p));
+    var nl = Math.max(0, punto(n, l)), esp = 0;
+    if (nl > 0) {
+      if (material.modelo === "phong") esp = Math.pow(Math.max(0, punto(reflejar(escalar(l, -1), n), v)), material.brillo);
+      else esp = Math.pow(Math.max(0, punto(n, normalizar(sumar(l, v)))), material.brillo);
+    }
+    var vis = visibilidad === undefined ? 1 : visibilidad, c = [0, 0, 0];
+    for (var k = 0; k < 3; k++) {
+      var amb = material.ka * material.kd[k], dif = vis * luz.intensidad * material.kd[k] * nl, es = vis * luz.intensidad * material.ks * esp;
+      c[k] = parte === "amb" ? amb : parte === "dif" ? dif : parte === "esp" ? es : amb + dif + es;
+    }
+    return c;
+  }
+  function aBytes(c) { return [Math.round(linealASrgb(c[0]) * 255), Math.round(linealASrgb(c[1]) * 255), Math.round(linealASrgb(c[2]) * 255)]; }
+
+  // Mallas en el espacio del mundo
+  var MODELO = rotacionY(rad(30)), MN = matrizNormal(MODELO);
+  var MALLA = teselarTetera(6);
+  var TPOS = new Float32Array(MALLA.posiciones.length), TNOR = new Float32Array(MALLA.normales.length);
+  (function () {
+    for (var i = 0; i < MALLA.posiciones.length; i += 3) {
+      var p = aplicar(MODELO, [MALLA.posiciones[i], MALLA.posiciones[i + 1], MALLA.posiciones[i + 2], 1]);
+      var n = normalizar(aplicar(MN, [MALLA.normales[i], MALLA.normales[i + 1], MALLA.normales[i + 2], 0]));
+      TPOS[i] = p[0]; TPOS[i + 1] = p[1]; TPOS[i + 2] = p[2]; TNOR[i] = n[0]; TNOR[i + 1] = n[1]; TNOR[i + 2] = n[2];
+    }
+  })();
+  // El piso termina en z = 8 (no en 10) para no cruzar el plano cercano: el recorte llega en el capítulo 4
+  var FPOS = new Float32Array([-10, 0, -10, 10, 0, -10, 10, 0, 8, -10, 0, 8]);
+  var FNOR = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  var FIDX = new Uint32Array([0, 3, 2, 0, 2, 1]);
+  var img = crearImagen(ANCHO, ALTO), zb = crearZbuf(img);
+  var G = new Float32Array(ANCHO * ALTO * 6), M = new Uint8Array(ANCHO * ALTO);
+  (function geometria() {
+    function guardar(tipo) {
+      return function (p, n, x, y) {
+        var v = normalizar(restar(OJO, p)); if (punto(n, v) < 0) n = escalar(n, -1);
+        var k = y * ANCHO + x; M[k] = tipo;
+        G[k * 6] = p[0]; G[k * 6 + 1] = p[1]; G[k * 6 + 2] = p[2]; G[k * 6 + 3] = n[0]; G[k * 6 + 4] = n[1]; G[k * 6 + 5] = n[2];
+        return [0, 0, 0];
+      };
+    }
+    dibujarMalla(img, zb, PV, FPOS, FNOR, FIDX, guardar(2));
+    dibujarMalla(img, zb, PV, TPOS, TNOR, MALLA.indices, guardar(1));
+  })();
+  var FOV_LUZ = 55, N = 256, prof = null, PVL = null, luzPos = LUZ.posicion;
+  function pasadaDeLuz() {
+    N = +$('res').value; luzPos = [+$('lx').value, 8, +$('lz').value];
+    PVL = mul(perspectiva(rad(FOV_LUZ), 1, 1, 40), lookAt(luzPos, [0, 0.8, 0], [0, 1, 0]));
+    var im = crearImagen(N, N), z2 = crearZbuf(im); prof = new Float32Array(N * N).fill(Infinity);
+    var guardar = function (p, n, x, y, w) { prof[y * N + x] = w; return [0, 0, 0]; };
+    dibujarMalla(im, z2, PVL, FPOS, FNOR, FIDX, guardar);
+    dibujarMalla(im, z2, PVL, TPOS, TNOR, MALLA.indices, guardar);
+    var mp = $('mp'); mp.width = N; mp.height = N;
+    var lo = Infinity, hi = 0, i;
+    for (i = 0; i < prof.length; i++) if (prof[i] < Infinity) { if (prof[i] < lo) lo = prof[i]; if (prof[i] > hi) hi = prof[i]; }
+    var d = mp.getContext('2d'), id = d.createImageData(N, N);
+    for (i = 0; i < prof.length; i++) {
+      var g = prof[i] === Infinity ? 0 : Math.round(255 - 215 * (prof[i] - lo) / (hi - lo || 1));
+      id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = g; id.data[i * 4 + 3] = 255;
+    }
+    d.putImageData(id, 0, 0);
+  }
+  function visibilidad(p, sesgo, pcf) {
+    var c = aplicar(PVL, [p[0], p[1], p[2], 1]), w = c[3];
+    if (w <= 0) return 1;
+    var sx = (c[0] / w + 1) / 2 * N, sy = (1 - c[1] / w) / 2 * N;
+    if (sx < 0 || sy < 0 || sx >= N || sy >= N) return 1;
+    var cx = Math.floor(sx), cy = Math.floor(sy), luzs = 0, tot = 0, r = pcf ? 1 : 0;
+    for (var dy = -r; dy <= r; dy++) for (var dx = -r; dx <= r; dx++) {
+      var x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= N || y >= N) continue;
+      tot++; if (!(w - sesgo > prof[y * N + x])) luzs++;
+    }
+    return luzs / tot;
+  }
+  function render() {
+    var sesgo = +$('b').value, pcf = $('pcf').checked, prueba = $('ver').value === 'prueba';
+    $('b-o').textContent = nf(sesgo, 2); $('lx-o').textContent = nf(+$('lx').value, 1); $('lz-o').textContent = nf(+$('lz').value, 1);
+    var L = { posicion: luzPos, intensidad: 1 };
+    var cv = $('cv'), ctx = cv.getContext('2d'), im = ctx.createImageData(ANCHO, ALTO);
+    var enLuz = 0, enSombra = 0, pisoSombra = 0, pisoTot = 0;
+    for (var k = 0; k < ANCHO * ALTO; k++) {
+      var o = k * 4;
+      if (M[k] === 0) { im.data[o] = 20; im.data[o + 1] = 20; im.data[o + 2] = 30; im.data[o + 3] = 255; continue; }
+      var p = [G[k * 6], G[k * 6 + 1], G[k * 6 + 2]], n = [G[k * 6 + 3], G[k * 6 + 4], G[k * 6 + 5]], v = normalizar(restar(OJO, p));
+      var cara = punto(n, normalizar(restar(L.posicion, p))) > 0;
+      var vis = cara ? visibilidad(p, sesgo, pcf) : 0;
+      var b;
+      if (prueba) { var g = Math.round(255 * vis); b = [g, g, g]; if (!cara) b = [90, 90, 120]; }
+      else b = aBytes(sombrearBlinnPhong(p, n, v, L, M[k] === 1 ? TETERA : PISO, vis));
+      if (cara) { if (vis < 0.5) enSombra++; else enLuz++; }
+      if (M[k] === 2) { pisoTot++; if (vis < 0.5) pisoSombra++; }
+      im.data[o] = b[0]; im.data[o + 1] = b[1]; im.data[o + 2] = b[2]; im.data[o + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+    var dist = Math.hypot(luzPos[0], luzPos[1] - 0.8, luzPos[2]), texel = 2 * dist * Math.tan(rad(FOV_LUZ / 2)) / N;
+    var rel = sesgo / texel, diag;
+    if (rel < 2) diag = 'El sesgo es de menos de unos 2 texeles: la superficie todavía se tapa a sí misma y aparece el acné de sombra (franjas y puntos oscuros sobre las caras que sí ven la luz).';
+    else if (rel > 15) diag = 'El sesgo es demasiado grande: las sombras se despegan de los objetos (<i>peter panning</i>) y la tetera parece flotar sobre el piso.';
+    else diag = 'El sesgo es el justo para este mapa (de unos 2 a 15 texeles): sin acné y con la sombra pegada a la base de la tetera.';
+    $('out').innerHTML = '<span>El mapa mide ' + N + ' × ' + N + ' y un texel cubre unos ' + nf(texel, 3) + ' unidades a la distancia de la tetera (' + nf(dist, 1) + '); con sesgo ' + nf(sesgo, 2) + ' son ' + nf(rel, 1) + ' texeles. De los puntos que miran hacia la luz, ' + nf(100 * enSombra / ((enSombra + enLuz) || 1), 1) + ' % quedan en sombra y ' + nf(100 * pisoSombra / (pisoTot || 1), 1) + ' % del piso visible. ' + diag + '</span>';
+  }
+  $('res').addEventListener('change', function () { pasadaDeLuz(); render(); });
+  ['lx', 'lz'].forEach(function (id) { $(id).addEventListener('input', function () { pasadaDeLuz(); render(); }); });
+  ['b', 'pcf', 'ver'].forEach(function (id) { $(id).addEventListener('input', render); $(id).addEventListener('change', render); });
+  pasadaDeLuz(); render();
+})();
+</script>
+</body>
+</html>

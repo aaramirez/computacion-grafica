@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Color y luz · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="color-y-luz">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 05 DE 13</span><h1>Color y luz: del espectro al píxel</h1><p class="lede">Mezcla rojo puro y verde puro a partes iguales y un programa ingenuo te da (128, 128, 0), un verde oliva oscuro; la luz de verdad, mezclada a partes iguales, es (188, 188, 0), un amarillo claro. La diferencia no es un error de redondeo: un píxel de 8 bits no guarda la luz tal cual, la guarda *codificada*, y sumar números codificados no es sumar luz. Este capítulo recorre el camino entero del color en el renderizador: qué mide el ojo, en qué espacios se escribe un color, por qué hay que calcular en lineal, cuánta luz cabe en una escena y cómo se aprieta en 256 niveles para la pantalla.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>La luz como espectro y el ojo con tres tipos de conos; la percepción a fondo está en Interacción humano-computador</h2><div class="prose"><p>Hasta aquí el renderizador del curso trató el color como tres números que alguien puso en un triángulo. Pero el color no existe en la física: existe la <b>luz</b>, una mezcla de ondas electromagnéticas de distintas <b>longitudes de onda</b> (<i>wavelength</i>), que el ojo recibe y el cerebro convierte en una sensación. Lo que una escena emite o refleja es un <b>espectro</b> (<i>spectrum</i>): cuánta energía hay en cada longitud de onda, más o menos entre 400 nanómetros (violeta) y 700 nanómetros (rojo).</p></div><div class="analogia"><b>Imagínalo así</b><p>Un piano toca un acorde: muchas notas a la vez, cada una con su volumen. El espectro es el acorde completo de una luz, con un volumen para cada «nota» (longitud de onda). El ojo, en cambio, no es un oído con cientos de cuerdas: es un instrumento con solo tres teclas anchas. Oye el acorde a través de tres filtros y le entrega al cerebro tres números. Dos acordes distintos que aprietan las tres teclas igual suenan, para ese ojo, como la misma nota.</p></div><div class="prose"><p>Esas tres teclas son los <b>conos</b> (<i>cones</i>), las células de la retina que funcionan con luz de día. Hay tres clases, y cada una responde a casi todo el espectro pero con un pico distinto: los <b>S</b> (<i>short</i>, ondas cortas, pico cerca de 445 nm), los <b>M</b> (<i>medium</i>, cerca de 540 nm) y los <b>L</b> (<i>long</i>, cerca de 568 nm). Los <b>bastones</b> (<i>rods</i>), mucho más numerosos (unos 120 millones frente a unos 6 millones de conos), sirven con poca luz y no distinguen colores. Todo lo que el ojo sabe de una luz es el trío de respuestas (L, M, S): cada cono suma, longitud de onda por longitud de onda, el espectro multiplicado por su curva de sensibilidad.</p></div><figure class="fig fig-esquema" id="05-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="La luz como espectro y el ojo con tres conos. A la izquierda, las curvas esquemáticas de sensibilidad de los conos S, M y L entre 400 y 700 nanómetros: S con pico cerca de 445, M cerca de 540 y L cerca de 568, sobre una franja con los colores del espectro. A la derecha, dos luces con espectros distintos, una de un solo color amarillo de 580 nanómetros y otra con verde de 540 y rojo de 610, producen la misma respuesta de los tres conos (L 0,96; M 0,57; S 0,00) y se ven como el mismo amarillo: metamería." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g051-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g051-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g051-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g051-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g051-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g051-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g051-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">EL OJO MIDE TRES NÚMEROS, NO UN ESPECTRO</text>
+<defs><linearGradient id="g051-esp" x1="0" x2="1" y1="0" y2="0"><stop offset="0.000" stop-color="rgb(135,0,186)"/><stop offset="0.067" stop-color="rgb(106,0,255)"/><stop offset="0.133" stop-color="rgb(0,0,255)"/><stop offset="0.200" stop-color="rgb(0,123,255)"/><stop offset="0.267" stop-color="rgb(0,213,255)"/><stop offset="0.333" stop-color="rgb(0,255,146)"/><stop offset="0.400" stop-color="rgb(54,255,0)"/><stop offset="0.467" stop-color="rgb(129,255,0)"/><stop offset="0.533" stop-color="rgb(195,255,0)"/><stop offset="0.600" stop-color="rgb(255,255,0)"/><stop offset="0.667" stop-color="rgb(255,190,0)"/><stop offset="0.733" stop-color="rgb(255,119,0)"/><stop offset="0.800" stop-color="rgb(255,33,0)"/><stop offset="0.867" stop-color="rgb(255,0,0)"/><stop offset="0.933" stop-color="rgb(255,0,0)"/><stop offset="1.000" stop-color="rgb(255,0,0)"/></linearGradient></defs>
+<rect x="60" y="308" width="460" height="16" rx="3" fill="url(#g051-esp)"/>
+<line x1="60.0" y1="300.0" x2="530.0" y2="300.0" class="ln"/>
+<line x1="60.0" y1="300.0" x2="60.0" y2="60.0" class="ln"/>
+<line x1="60.0" y1="300.0" x2="60.0" y2="305.0" class="ln"/>
+<text x="60.0" y="340.0" class="t t-s t-m" text-anchor="middle">400</text>
+<line x1="136.7" y1="300.0" x2="136.7" y2="305.0" class="ln"/>
+<text x="136.7" y="340.0" class="t t-s t-m" text-anchor="middle">450</text>
+<line x1="213.3" y1="300.0" x2="213.3" y2="305.0" class="ln"/>
+<text x="213.3" y="340.0" class="t t-s t-m" text-anchor="middle">500</text>
+<line x1="290.0" y1="300.0" x2="290.0" y2="305.0" class="ln"/>
+<text x="290.0" y="340.0" class="t t-s t-m" text-anchor="middle">550</text>
+<line x1="366.7" y1="300.0" x2="366.7" y2="305.0" class="ln"/>
+<text x="366.7" y="340.0" class="t t-s t-m" text-anchor="middle">600</text>
+<line x1="443.3" y1="300.0" x2="443.3" y2="305.0" class="ln"/>
+<text x="443.3" y="340.0" class="t t-s t-m" text-anchor="middle">650</text>
+<line x1="520.0" y1="300.0" x2="520.0" y2="305.0" class="ln"/>
+<text x="520.0" y="340.0" class="t t-s t-m" text-anchor="middle">700</text>
+<text x="290.0" y="362.0" class="t t-s t-m" text-anchor="middle">longitud de onda (nm)</text>
+<text x="52.0" y="76.0" class="t t-s t-m" text-anchor="end">1</text>
+<text x="52.0" y="304.0" class="t t-s t-m" text-anchor="end">0</text>
+<text x="52.0" y="185.0" class="t t-s t-m" text-anchor="end" transform="rotate(-90 22 185)">sensibilidad</text>
+<path d="M60.0 271.6 L67.7 256.0 L75.3 235.1 L83.0 209.2 L90.7 179.4 L98.3 147.9 L106.0 117.7 L113.7 92.6 L121.3 75.9 L129.0 70.0 L136.7 75.9 L144.3 92.6 L152.0 117.7 L159.7 147.9 L167.3 179.4 L175.0 209.2 L182.7 235.1 L190.3 256.0 L198.0 271.6 L205.7 282.6 L213.3 289.9 L221.0 294.4 L228.7 297.1 L236.3 298.5 L244.0 299.3 L251.7 299.7 L259.3 299.9 L267.0 299.9 L274.7 300.0 L282.3 300.0 L290.0 300.0 L297.7 300.0 L305.3 300.0 L313.0 300.0 L320.7 300.0 L328.3 300.0 L336.0 300.0 L343.7 300.0 L351.3 300.0 L359.0 300.0 L366.7 300.0 L374.3 300.0 L382.0 300.0 L389.7 300.0 L397.3 300.0 L405.0 300.0 L412.7 300.0 L420.3 300.0 L428.0 300.0 L435.7 300.0 L443.3 300.0 L451.0 300.0 L458.7 300.0 L466.3 300.0 L474.0 300.0 L481.7 300.0 L489.3 300.0 L497.0 300.0 L504.7 300.0 L512.3 300.0 L520.0 300.0" class="s-tra" fill="none" style="stroke-width:3"/>
+<path d="M60.0 299.7 L67.7 299.6 L75.3 299.3 L83.0 299.0 L90.7 298.4 L98.3 297.6 L106.0 296.5 L113.7 294.9 L121.3 292.8 L129.0 289.9 L136.7 286.1 L144.3 281.2 L152.0 274.9 L159.7 267.2 L167.3 257.8 L175.0 246.7 L182.7 233.9 L190.3 219.3 L198.0 203.2 L205.7 185.9 L213.3 167.8 L221.0 149.5 L228.7 131.6 L236.3 114.8 L244.0 99.7 L251.7 87.2 L259.3 77.8 L267.0 72.0 L274.7 70.0 L282.3 72.0 L290.0 77.8 L297.7 87.2 L305.3 99.7 L313.0 114.8 L320.7 131.6 L328.3 149.5 L336.0 167.8 L343.7 185.9 L351.3 203.2 L359.0 219.3 L366.7 233.9 L374.3 246.7 L382.0 257.8 L389.7 267.2 L397.3 274.9 L405.0 281.2 L412.7 286.1 L420.3 289.9 L428.0 292.8 L435.7 294.9 L443.3 296.5 L451.0 297.6 L458.7 298.4 L466.3 299.0 L474.0 299.3 L481.7 299.6 L489.3 299.7 L497.0 299.8 L504.7 299.9 L512.3 299.9 L520.0 300.0" class="s-enl" fill="none" style="stroke-width:3"/>
+<path d="M60.0 299.9 L67.7 299.9 L75.3 299.8 L83.0 299.7 L90.7 299.5 L98.3 299.3 L106.0 299.0 L113.7 298.5 L121.3 297.8 L129.0 296.8 L136.7 295.6 L144.3 293.8 L152.0 291.6 L159.7 288.6 L167.3 284.9 L175.0 280.2 L182.7 274.4 L190.3 267.4 L198.0 259.0 L205.7 249.2 L213.3 238.0 L221.0 225.3 L228.7 211.4 L236.3 196.3 L244.0 180.3 L251.7 163.8 L259.3 147.3 L267.0 131.1 L274.7 115.8 L282.3 102.0 L290.0 90.2 L297.7 80.8 L305.3 74.1 L313.0 70.6 L320.7 70.3 L328.3 73.2 L336.0 79.2 L343.7 88.1 L351.3 99.5 L359.0 112.9 L366.7 127.9 L374.3 144.0 L382.0 160.5 L389.7 177.0 L397.3 193.1 L405.0 208.4 L412.7 222.6 L420.3 235.6 L428.0 247.1 L435.7 257.2 L443.3 265.8 L451.0 273.1 L458.7 279.1 L466.3 284.0 L474.0 287.9 L481.7 291.0 L489.3 293.4 L497.0 295.3 L504.7 296.6 L512.3 297.6 L520.0 298.4" class="s-apl" fill="none" style="stroke-width:3"/>
+<text x="129.0" y="66.0" class="t t-b k-tra" text-anchor="middle">S</text>
+<text x="252.7" y="66.0" class="t t-b k-enl" text-anchor="middle">M</text>
+<text x="339.6" y="66.0" class="t t-b k-apl" text-anchor="middle">L</text>
+<text x="512.0" y="110.0" class="t t-s t-b k-tra" text-anchor="end">S: ondas cortas (azul)</text>
+<text x="512.0" y="128.0" class="t t-s t-b k-enl" text-anchor="end">M: ondas medias (verde)</text>
+<text x="512.0" y="146.0" class="t t-s t-b k-apl" text-anchor="end">L: ondas largas (rojo)</text>
+<text x="290.0" y="50.0" class="t t-b" text-anchor="middle">Sensibilidad de los tres conos (curvas esquemáticas)</text>
+<text x="730.0" y="50.0" class="t t-b" text-anchor="middle">Dos luces distintas, el mismo color</text>
+<text x="600.0" y="82.0" class="t t-s t-m" text-anchor="start">Luz A: un solo color, 580 nm</text>
+<line x1="600.0" y1="150.0" x2="860.0" y2="150.0" class="ln"/>
+<line x1="756.0" y1="150.0" x2="756.0" y2="105.0" class="s-warm" style="stroke-width:4"/>
+<text x="600.0" y="192.0" class="t t-s t-m" text-anchor="start">Luz B: verde 540 nm + rojo 610 nm</text>
+<line x1="600.0" y1="260.0" x2="860.0" y2="260.0" class="ln"/>
+<line x1="721.3" y1="260.0" x2="721.3" y2="243.1" class="s-enl" style="stroke-width:4"/>
+<line x1="782.0" y1="260.0" x2="782.0" y2="211.1" class="s-apl" style="stroke-width:4"/>
+<rect x="600.0" y="290.0" width="260.0" height="62.0" rx="6" class="caja"/>
+<text x="730.0" y="312.0" class="t t-s t-b" text-anchor="middle">Respuesta de los conos (L; M; S)</text>
+<text x="730.0" y="331.0" class="t t-mono t-s" text-anchor="middle">A: (0,96; 0,57; 0,00)</text>
+<text x="730.0" y="346.0" class="t t-mono t-s" text-anchor="middle">B: (0,96; 0,57; 0,00)</text>
+<rect x="605" y="364" width="70" height="22" rx="4" fill="rgb(255,235,0)"/>
+<text x="685.0" y="380.0" class="t t-s t-b" text-anchor="start">el mismo amarillo: metamería</text>
+</svg></div><figcaption><b>Tres sensores anchos, no un espectrómetro.</b> A la izquierda, las curvas (esquemáticas, con forma de campana y normalizadas a 1) de los conos S, M y L sobre los colores del espectro de 400 a 700 nm. A la derecha, la consecuencia: una luz A de un solo color amarillo (580 nm) y una luz B que mezcla verde (540 nm) y rojo (610 nm) con las amplitudes justas producen en los tres conos la misma respuesta, (0,96; 0,57; 0,00), y se ven del mismo amarillo.</figcaption></figure><div class="prose"><p>Esa coincidencia se llama <b>metamería</b> (<i>metamerism</i>), y es la razón por la que existe una pantalla de tres colores. Un monitor no reproduce el espectro del amarillo: enciende un poco de rojo y un poco de verde, el ojo recibe el mismo trío (L, M, S) y la ilusión funciona. Un color, para el ojo, es un punto en un espacio de <b>tres dimensiones</b>, y eso es lo que permite que una imagen se guarde con tres números por píxel. También explica por qué dos objetos que combinan bajo una lámpara dejan de combinar bajo el Sol: sus espectros distintos coincidían en los tres conos solo bajo la primera luz.</p><p>Hay dos consecuencias que el renderizador hereda. La primera: el ojo suma la luz que le llega, así que <b>la luz se combina sumando</b>: dos linternas encendidas sobre la misma pared dan el doble. Eso es una propiedad física, no del ojo, y la usaremos todo el capítulo. La segunda: los tres números del ojo no son los tres números del monitor, y pasar de unos a otros exige un espacio de color. La percepción a fondo (adaptación, contraste simultáneo, daltonismo, cómo juzga el cerebro un gris) es el tema de <a href="https://aaramirez.github.io/interaccion-humano-computador/temario.html" target="_blank" rel="noopener">Interacción humano-computador</a>; aquí solo se necesita lo que mide el sensor.</p></div></section>
+<section><h2>Espacios de color: RGB, CIE XYZ, HSV y los de percepción uniforme</h2><div class="prose"><p>Un <b>espacio de color</b> (<i>color space</i>) es una receta para convertir un color en tres números y viceversa. Hay que distinguir dos cosas que se confunden con facilidad: el <b>modelo</b> (cuántos números y qué significan) y el <b>espacio</b> propiamente dicho (qué <b>primarios</b> (<i>primaries</i>: los tres colores puros con que se mezclan los demás) y qué blanco, es decir, qué luz exacta es «rojo 1, verde 0, azul 0»). Cuando un archivo dice «RGB» (<i>red, green, blue</i>, rojo, verde y azul) sin más, falta la mitad de la información.</p><p><b>RGB.</b> Es el espacio del hardware: tres primarios (rojo, verde y azul) que se mezclan sumando. Su rango de colores posibles (el <b>gamut</b>, la «gama») es un triángulo dentro del conjunto de colores visibles, y cada espacio RGB tiene el suyo. El estándar de la web y de casi todas las pantallas de escritorio es <b>sRGB</b> (<i>standard RGB</i>, RGB estándar, propuesto por HP y Microsoft en 1996 y estandarizado por la Comisión Electrotécnica Internacional, IEC, <i>International Electrotechnical Commission</i>, como 61966-2-1), que usa los primarios de la norma de televisión Rec. 709 (<i>Recommendation</i> BT.709 de la UIT, la recomendación para televisión de alta definición) y un blanco llamado D65 (una luz de día de 6.504 K). Pantallas más modernas usan gamas más anchas, como Display P3 (la gama del cine digital adaptada a pantallas, en teléfonos, tabletas y portátiles de Apple) o Rec. 2020 (la recomendación BT.2020 de la UIT, para televisión de ultra alta definición). El renderizador del curso trabaja con los primarios de sRGB.</p><p><b>CIE XYZ.</b> Es el espacio de referencia, definido por la Comisión Internacional de la Iluminación (CIE, <i>Commission Internationale de l'Éclairage</i>) en 1931 a partir de experimentos en que personas igualaban colores con tres luces. No es de primarios reales: sus tres curvas, llamadas X, Y y Z, están elegidas para que todos los colores visibles tengan valores positivos y para que la segunda, <span class="math">Y</span>, sea la <b>luminancia</b> (<i>luminance</i>), la sensación de claridad. Sirve de puente entre espacios: pasar de RGB lineal de sRGB a XYZ es una multiplicación de matrices,</p><div class="math-display">\begin{pmatrix} X \\ Y \\ Z \end{pmatrix} = \begin{pmatrix} 0{,}4124 &amp; 0{,}3576 &amp; 0{,}1805 \\ 0{,}2126 &amp; 0{,}7152 &amp; 0{,}0722 \\ 0{,}0193 &amp; 0{,}1192 &amp; 0{,}9505 \end{pmatrix} \begin{pmatrix} R \\ G \\ B \end{pmatrix},</div><p>y la fila del medio es la fórmula de la luminancia que ya se usa en todo el curso: <span class="math">Y = 0{,}2126\,R + 0{,}7152\,G + 0{,}0722\,B</span>. El verde pesa más de tres veces que el rojo y diez veces que el azul porque el ojo es mucho más sensible a él. El color naranja de la tetera, en lineal <span class="math">(0{,}6939;\ 0{,}1845;\ 0{,}0437)</span>, tiene luminancia <span class="math">Y = 0{,}2826</span>. Dividiendo <span class="math">X</span> y <span class="math">Y</span> entre la suma <span class="math">X+Y+Z</span> se obtiene la <b>cromaticidad</b> (<i>chromaticity</i>) <span class="math">(x, y)</span>, el «tono y saturación» sin el brillo, y la herradura que se ve en los libros es el conjunto de todas las cromaticidades visibles.</p><p><b>HSV</b> (<i>hue, saturation, value</i>: tono, saturación y valor), propuesto por Alvy Ray Smith en 1978, reordena el cubo RGB en un cono pensando en el selector de colores de un programa de dibujo: un ángulo para el tono, y dos números para «cuán pálido» y «cuán claro». Es cómodo para elegir colores y malo para calcular: sus ejes no corresponden a una magnitud física ni a una percepción uniforme (el amarillo y el azul con el mismo valor se ven de claridad muy distinta). Por eso en un renderizador no se hacen cuentas en HSV.</p><p><b>Espacios de percepción uniforme.</b> Quien edita imágenes querría que un paso numérico igual fuera un cambio visual igual. <b>CIELAB</b> (<i>CIE 1976 Lab</i>, de la CIE, 1976) lo intenta con tres ejes, <span class="math">L^*</span> (claridad), <span class="math">a^*</span> y <span class="math">b^*</span> (los ejes verde-rojo y azul-amarillo), y una distancia <span class="math">\Delta E</span> entre colores. <b>Oklab</b> (Björn Ottosson, 2020) es una versión más reciente y simple, con mejor comportamiento del tono, y ya está en CSS (<i>Cascading Style Sheets</i>, hojas de estilo en cascada, el lenguaje de estilos de la web). Se usan para lo que sí debe parecer parejo: degradados, paletas y comparar colores. Con el mismo par de colores, mezclar a la mitad en tres espacios da tres resultados:</p><div class="tbl"><table><thead><tr><th>Rojo (255, 0, 0) y verde (0, 255, 0), a la mitad</th><th>Resultado (sRGB, 8 bits)</th></tr></thead><tbody><tr><td>Promediando los bytes de sRGB</td><td>(128, 128, 0)</td></tr><tr><td>Promediando la luz (RGB lineal)</td><td>(188, 188, 0)</td></tr><tr><td>En Oklab</td><td>(208, 168, 0)</td></tr></tbody></table></div><p>Ninguno es «el» correcto en abstracto: depende de qué se quiere conservar. Para sumar luz, el segundo. Para un degradado agradable en una interfaz, quizá el tercero. Lo que no tiene defensa es el primero cuando lo que se mezcla es luz, y es el que sale cuando uno no piensa en el espacio. La siguiente sección explica por qué.</p></div></section>
+<section><h2>Gamma y sRGB: por qué hay que calcular en lineal</h2><div class="prose"><p>Un byte guarda 256 niveles. Si el nivel 128 guardara «la mitad de la luz», el byte sería <b>lineal</b> (<i>linear</i>): el valor es proporcional a la cantidad de luz. Pero el byte de una imagen no es lineal. Los monitores de tubo de rayos catódicos (CRT, <i>cathode-ray tube</i>) de los años ochenta convertían voltaje en luz con una curva aproximadamente <span class="math">\text{luz} \propto \text{voltaje}^{2{,}2}</span>; para compensarla, las cámaras y los programas guardaban el valor ya elevado a <span class="math">1/2{,}2</span>, y así la imagen salía derecha. Esa elevación se llama <b>gamma</b> (<i>gamma</i>). Cuando desaparecieron los tubos la convención se quedó, porque resultó una coincidencia afortunada: el ojo distingue mucho mejor las diferencias en las sombras que en las luces, y una curva de este tipo reparte los 256 códigos donde más se notan.</p><p><b>sRGB</b> formaliza una curva de este tipo, con un tramo recto cerca del negro para no explotar en cero. Para pasar de un código sRGB <span class="math">c \in [0, 1]</span> (el byte dividido entre 255) a luz lineal <span class="math">x</span>:</p><div class="math-display">x = \begin{cases} c / 12{,}92 &amp; c \le 0{,}04045 \\ \left(\dfrac{c + 0{,}055}{1{,}055}\right)^{2{,}4} &amp; c &gt; 0{,}04045 \end{cases}</div><p>y la inversa, de luz lineal a código, es <span class="math">c = 12{,}92\,x</span> si <span class="math">x \le 0{,}0031308</span> y <span class="math">c = 1{,}055\,x^{1/2{,}4} - 0{,}055</span> en el resto. Son las dos funciones que <code>mat.js</code> ya trae, y que el renderizador usará en todo lo que sigue:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function srgbALineal(c) { return c &lt;= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }</span>
+<span class="ln">function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c &lt;= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El exponente real es 2,4 pero, por el tramo recto, la curva completa se parece a un 2,2. La consecuencia, que conviene grabarse con números, es que <b>un código no es una cantidad de luz</b>: el código 128 (la mitad del rango) es solo 0,2159 de luz lineal, y la mitad de la luz, 0,5, se guarda como 188. Un gris del 18 %, el que usan los fotógrafos como «gris medio», se guarda como 118. La mitad de los códigos de un byte (0 a 127) sirve para describir apenas el 21,6 % más oscuro de la luz; con un byte lineal serían el 50 %.</p></div><figure class="fig fig-comparacion" id="05-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Gamma y sRGB. A la izquierda, la curva de codificación sRGB: en el eje horizontal la luz lineal de 0 a 1 y en el vertical el código de 0 a 255, que sube muy rápido cerca del negro; marcados el lineal 0,5 que se guarda como 188, el lineal 0,18 como 118 y el código 128 que corresponde a solo 0,2159 de la luz. A la derecha, una barra con los 256 códigos partida en 128 y otra con la luz lineal partida en 21,6 por ciento: la mitad de los códigos guarda solo el 21,6 por ciento más oscuro de la luz." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g052-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g052-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g052-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g052-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g052-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g052-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g052-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">SRGB REPARTE LOS 256 CÓDIGOS DONDE EL OJO MÁS LOS NECESITA</text>
+<line x1="70.0" y1="350.0" x2="450.0" y2="350.0" class="ln"/>
+<line x1="70.0" y1="350.0" x2="70.0" y2="50.0" class="ln"/>
+<line x1="70.0" y1="350.0" x2="70.0" y2="355.0" class="ln"/>
+<text x="70.0" y="370.0" class="t t-s t-m" text-anchor="middle">0,00</text>
+<line x1="65.0" y1="350.0" x2="70.0" y2="350.0" class="ln"/>
+<text x="61.0" y="354.0" class="t t-s t-m" text-anchor="end">0</text>
+<line x1="162.5" y1="350.0" x2="162.5" y2="355.0" class="ln"/>
+<text x="162.5" y="370.0" class="t t-s t-m" text-anchor="middle">0,25</text>
+<line x1="65.0" y1="277.5" x2="70.0" y2="277.5" class="ln"/>
+<text x="61.0" y="281.5" class="t t-s t-m" text-anchor="end">64</text>
+<line x1="255.0" y1="350.0" x2="255.0" y2="355.0" class="ln"/>
+<text x="255.0" y="370.0" class="t t-s t-m" text-anchor="middle">0,50</text>
+<line x1="65.0" y1="205.0" x2="70.0" y2="205.0" class="ln"/>
+<text x="61.0" y="209.0" class="t t-s t-m" text-anchor="end">128</text>
+<line x1="347.5" y1="350.0" x2="347.5" y2="355.0" class="ln"/>
+<text x="347.5" y="370.0" class="t t-s t-m" text-anchor="middle">0,75</text>
+<line x1="65.0" y1="132.5" x2="70.0" y2="132.5" class="ln"/>
+<text x="61.0" y="136.5" class="t t-s t-m" text-anchor="end">191</text>
+<line x1="440.0" y1="350.0" x2="440.0" y2="355.0" class="ln"/>
+<text x="440.0" y="370.0" class="t t-s t-m" text-anchor="middle">1,00</text>
+<line x1="65.0" y1="60.0" x2="70.0" y2="60.0" class="ln"/>
+<text x="61.0" y="64.0" class="t t-s t-m" text-anchor="end">255</text>
+<text x="255.0" y="392.0" class="t t-s t-m" text-anchor="middle">luz lineal (lo que suma la física)</text>
+<text x="30.0" y="205.0" class="t t-s t-m" text-anchor="middle" transform="rotate(-90 30 205)">código guardado (0 a 255)</text>
+<path d="M70.0 350.0 L440.0 60.0" class="ln ln-d" fill="none"/>
+<path d="M70.0 350.0 L71.8 332.3 L73.7 321.0 L75.5 312.8 L77.4 306.0 L79.2 300.2 L81.1 295.0 L83.0 290.3 L84.8 285.9 L86.7 281.9 L88.5 278.1 L90.3 274.6 L92.2 271.2 L94.0 268.0 L95.9 264.9 L97.8 262.0 L99.6 259.1 L101.5 256.4 L103.3 253.8 L105.2 251.2 L107.0 248.7 L108.8 246.3 L110.7 244.0 L112.6 241.7 L114.4 239.5 L116.2 237.3 L118.1 235.2 L120.0 233.1 L121.8 231.1 L123.7 229.1 L125.5 227.2 L127.3 225.3 L129.2 223.4 L131.1 221.5 L132.9 219.7 L134.8 218.0 L136.6 216.2 L138.4 214.5 L140.3 212.8 L142.2 211.1 L144.0 209.5 L145.8 207.9 L147.7 206.3 L149.6 204.7 L151.4 203.1 L153.2 201.6 L155.1 200.1 L156.9 198.6 L158.8 197.1 L160.6 195.7 L162.5 194.2 L164.4 192.8 L166.2 191.4 L168.1 190.0 L169.9 188.6 L171.8 187.3 L173.6 185.9 L175.4 184.6 L177.3 183.3 L179.1 182.0 L181.0 180.7 L182.8 179.4 L184.7 178.1 L186.6 176.9 L188.4 175.6 L190.2 174.4 L192.1 173.2 L193.9 172.0 L195.8 170.8 L197.6 169.6 L199.5 168.4 L201.3 167.2 L203.2 166.1 L205.0 164.9 L206.9 163.8 L208.8 162.6 L210.6 161.5 L212.5 160.4 L214.3 159.3 L216.2 158.2 L218.0 157.1 L219.9 156.0 L221.7 154.9 L223.5 153.9 L225.4 152.8 L227.2 151.8 L229.1 150.7 L230.9 149.7 L232.8 148.6 L234.7 147.6 L236.5 146.6 L238.3 145.6 L240.2 144.6 L242.1 143.6 L243.9 142.6 L245.8 141.6 L247.6 140.6 L249.4 139.6 L251.3 138.7 L253.2 137.7 L255.0 136.7 L256.9 135.8 L258.7 134.8 L260.6 133.9 L262.4 133.0 L264.2 132.0 L266.1 131.1 L268.0 130.2 L269.8 129.3 L271.6 128.4 L273.5 127.5 L275.4 126.6 L277.2 125.7 L279.0 124.8 L280.9 123.9 L282.8 123.0 L284.6 122.1 L286.4 121.3 L288.3 120.4 L290.1 119.5 L292.0 118.7 L293.9 117.8 L295.7 116.9 L297.5 116.1 L299.4 115.3 L301.2 114.4 L303.1 113.6 L305.0 112.7 L306.8 111.9 L308.6 111.1 L310.5 110.3 L312.4 109.5 L314.2 108.6 L316.1 107.8 L317.9 107.0 L319.8 106.2 L321.6 105.4 L323.5 104.6 L325.3 103.8 L327.1 103.0 L329.0 102.3 L330.8 101.5 L332.7 100.7 L334.6 99.9 L336.4 99.1 L338.2 98.4 L340.1 97.6 L341.9 96.8 L343.8 96.1 L345.6 95.3 L347.5 94.6 L349.4 93.8 L351.2 93.1 L353.1 92.3 L354.9 91.6 L356.8 90.8 L358.6 90.1 L360.4 89.4 L362.3 88.6 L364.2 87.9 L366.0 87.2 L367.9 86.4 L369.7 85.7 L371.5 85.0 L373.4 84.3 L375.2 83.6 L377.1 82.9 L378.9 82.1 L380.8 81.4 L382.6 80.7 L384.5 80.0 L386.3 79.3 L388.2 78.6 L390.1 77.9 L391.9 77.2 L393.8 76.6 L395.6 75.9 L397.4 75.2 L399.3 74.5 L401.2 73.8 L403.0 73.1 L404.9 72.5 L406.7 71.8 L408.6 71.1 L410.4 70.4 L412.2 69.8 L414.1 69.1 L416.0 68.4 L417.8 67.8 L419.6 67.1 L421.5 66.5 L423.3 65.8 L425.2 65.2 L427.1 64.5 L428.9 63.9 L430.8 63.2 L432.6 62.6 L434.4 61.9 L436.3 61.3 L438.1 60.6 L440.0 60.0" class="s-red" fill="none" style="stroke-width:3"/>
+<text x="284.6" y="245.6" class="t t-s t-m" text-anchor="start">recta: el código sería la luz</text>
+<text x="235.0" y="65.9" class="t t-s t-b k-red" text-anchor="end">curva sRGB</text>
+<line x1="136.6" y1="350.0" x2="136.6" y2="216.2" class="s-warm" stroke-dasharray="3 3"/>
+<line x1="70.0" y1="216.2" x2="136.6" y2="216.2" class="s-warm" stroke-dasharray="3 3"/>
+<circle cx="136.6" cy="216.2" r="5" class="k-warm"/>
+<line x1="255.0" y1="350.0" x2="255.0" y2="136.7" class="s-warm" stroke-dasharray="3 3"/>
+<line x1="70.0" y1="136.7" x2="255.0" y2="136.7" class="s-warm" stroke-dasharray="3 3"/>
+<circle cx="255.0" cy="136.7" r="5" class="k-warm"/>
+<text x="146.6" y="236.2" class="t t-s t-b k-warm" text-anchor="start">0,18 → 118</text>
+<text x="265.0" y="156.7" class="t t-s t-b k-warm" text-anchor="start">0,5 → 188</text>
+<circle cx="149.9" cy="204.4" r="5" class="k-enl"/>
+<line x1="149.9" y1="204.4" x2="70.0" y2="204.4" class="s-enl" stroke-dasharray="3 3"/>
+<text x="159.9" y="196.4" class="t t-s t-b k-enl" text-anchor="start">128 → 0,2159</text>
+<text x="690.0" y="60.0" class="t t-b" text-anchor="middle">La mitad de los códigos guarda la quinta parte de la luz</text>
+<text x="520.0" y="100.0" class="t t-s t-m" text-anchor="start">Los 256 códigos de un canal</text>
+<rect x="520.0" y="108.0" width="170.0" height="34.0" rx="3" class="c-enl"/>
+<rect x="690.0" y="108.0" width="170.0" height="34.0" rx="3" class="c-fis"/>
+<text x="605.0" y="130.0" class="t t-s t-b" text-anchor="middle">0 a 127</text>
+<text x="775.0" y="130.0" class="t t-s t-b" text-anchor="middle">128 a 255</text>
+<text x="520.0" y="292.0" class="t t-s t-m" text-anchor="start">La luz lineal que representan (0 a 1)</text>
+<rect x="520.0" y="240.0" width="73.4" height="34.0" rx="3" class="c-enl"/>
+<rect x="593.4" y="240.0" width="266.6" height="34.0" rx="3" class="c-fis"/>
+<text x="556.7" y="262.0" class="t t-s t-b" text-anchor="middle">21,6 %</text>
+<text x="726.7" y="262.0" class="t t-s t-b" text-anchor="middle">78,4 % de la luz</text>
+<line x1="690.0" y1="142.0" x2="593.4" y2="240.0" class="ln ln-d"/>
+<line x1="520.0" y1="142.0" x2="520.0" y2="240.0" class="ln ln-d"/>
+<line x1="860.0" y1="142.0" x2="860.0" y2="240.0" class="ln ln-d"/>
+<rect x="520" y="312" width="70" height="42" rx="4" class="caja" style="fill:rgb(188,188,188)"/>
+<rect x="710" y="312" width="70" height="42" rx="4" class="caja" style="fill:rgb(128,128,128)"/>
+<text x="555.0" y="374.0" class="t t-s t-b" text-anchor="middle">código 188</text>
+<text x="555.0" y="390.0" class="t t-s t-m" text-anchor="middle">la mitad de la luz</text>
+<text x="745.0" y="374.0" class="t t-s t-b" text-anchor="middle">código 128</text>
+<text x="745.0" y="390.0" class="t t-s t-m" text-anchor="middle">solo 21,6 % de la luz</text>
+<text x="650.0" y="338.0" class="t t-b" text-anchor="middle">≠</text>
+</svg></div><figcaption><b>Un código no es una cantidad de luz.</b> A la izquierda, la curva de codificación sRGB (azul) frente a la recta que daría un byte lineal (punteada): con 0,18 de luz el código es 118, con 0,5 es 188, y el código 128 corresponde a solo 0,2159. A la derecha, la misma idea en dos barras: la mitad de los 256 códigos (0 a 127) guarda el 21,6 % más oscuro de la luz, y el 78,4 % restante se reparte entre los otros 128.</figcaption></figure><div class="prose"><p>¿Y por qué importa en un renderizador? Porque <b>toda la física de la luz es lineal</b>. Si dos lámparas iguales encienden la misma pared, la luz es el doble; si una superficie refleja la mitad, la luz que sale es la mitad; si se promedian dos colores para suavizar una arista, hay que promediar la luz. Cada una de esas operaciones, aplicada sobre bytes de sRGB, da un resultado equivocado: más oscuro de lo debido, con bordes oscuros en los degradados y halos negros alrededor de objetos claros. La regla del capítulo es una sola, y es la del patrón del final:</p><ol class="steps"><li><span>Todo color que <b>entra</b> (un color de material, una textura de color) viene en sRGB: se decodifica con <code>srgbALineal</code> <i>antes</i> de usarlo.</span></li><li><span>Todo <b>cálculo</b> de luz (productos, sumas, mezclas, promedios de antialiasing, filtrado de texturas) se hace en lineal.</span></li><li><span>Lo que <b>sale</b> a la pantalla se codifica con <code>linealASrgb</code> <i>al final</i>, una sola vez.</span></li></ol><p>El renderizador ya lo hace en el capítulo siguiente: el naranja de la tetera, <code>#D9773B</code> o (217, 119, 59), se decodifica a <span class="math">(0{,}6939;\ 0{,}1845;\ 0{,}0437)</span> y se ilumina en lineal. Dos precisiones sobre las que se tropieza todo el mundo. Una: no todo lo que se guarda en una imagen es un color; un mapa de normales o de rugosidad (<a href="07-texturas.html">capítulo 7</a>) son datos y se leen <i>sin</i> decodificar. Otra: las GPU (<i>graphics processing units</i>, unidades de procesamiento gráfico) ayudan, pero no en todo. En WebGL 2 (<a href="08-shaders-webgl.html">capítulo 8</a>), una textura con formato <code>SRGB8_ALPHA8</code> se decodifica sola al leerla, pero el lienzo por omisión <b>no</b> convierte a sRGB por su cuenta: el <i>shader</i> tiene que codificar al final. En WebGPU (<a href="09-webgpu.html">capítulo 9</a>), los formatos con sufijo <code>-srgb</code> (por ejemplo <code>rgba8unorm-srgb</code>) hacen las dos cosas: decodifican al leer una textura y codifican al escribir en un destino de ese formato, incluido el lienzo si se configura con él. Así el <i>shader</i> trabaja en lineal sin pensarlo.</p></div><div class="lab" id="05-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mezcla dos colores en sRGB y en lineal y compara el degradado</h3></div><p class="hint">Con el rojo y el verde por omisión y t = 0,50 aparecen (128, 128, 0) y (188, 188, 0). Cambia a negro y blanco: el medio de la mezcla ingenua es 128 y el de la física, 188. Mueve t con el deslizador y mira cuánta luz pierde el sRGB a mitad de camino (57 % con rojo y verde), y prueba tus colores con los selectores.</p><style>
+[id="05-lab-1"] .g05a-cv{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+[id="05-lab-1"] .g05a-fila{display:grid;gap:4px}
+[id="05-lab-1"] .g05a-fila b{font:600 .82rem var(--f-display);color:var(--muted)}
+[id="05-lab-1"] .g05a-mues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+[id="05-lab-1"] .g05a-mues div{display:grid;gap:4px;font:600 .8rem var(--f-display);color:var(--muted)}
+[id="05-lab-1"] .g05a-mues i{display:block;height:54px;border:1px solid var(--line);border-radius:6px}
+[id="05-lab-1"] input[type=color]{width:100%;height:34px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+</style>
+<div class="opciones">
+  <label>Pareja de colores
+    <select id="g05a-pre">
+      <option value="rv" selected>Rojo y verde</option>
+      <option value="nb">Negro y blanco</option>
+      <option value="az">Azul y amarillo</option>
+      <option value="pers">Los míos (los selectores de abajo)</option>
+    </select>
+  </label>
+  <label>Color A (t = 0) <input type="color" id="g05a-a" value="#ff0000"></label>
+  <label>Color B (t = 1) <input type="color" id="g05a-b" value="#00ff00"></label>
+  <label class="ctl">Posición de la mezcla t <output id="g05a-t-o">0,50</output><input id="g05a-t" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+</div>
+<div class="g05a-fila"><b>Degradado mezclando los números de sRGB</b><canvas class="g05a-cv" id="g05a-c1" width="600" height="44" role="img" aria-label="Degradado entre los dos colores calculado promediando los valores de sRGB"></canvas></div>
+<div class="g05a-fila"><b>Degradado mezclando la luz (en lineal) y codificando al final</b><canvas class="g05a-cv" id="g05a-c2" width="600" height="44" role="img" aria-label="Degradado entre los dos colores calculado en espacio lineal y codificado a sRGB al final"></canvas></div>
+<div class="g05a-mues">
+  <div>Color A<i id="g05a-sa"></i></div>
+  <div>Mezcla en sRGB<i id="g05a-s1"></i></div>
+  <div>Mezcla en lineal<i id="g05a-s2"></i></div>
+</div>
+<div class="readout texto" id="g05a-out" aria-live="polite"></div>
+<p class="hint">Mezclar «en sRGB» es lo que hace una suma ponderada de los bytes tal como están guardados; mezclar «en lineal» decodifica cada canal con <code>srgbALineal</code>, mezcla y vuelve con <code>linealASrgb</code>. El brillo (la luminancia relativa Y = 0,2126 R + 0,7152 G + 0,0722 B, en lineal) es lo que mide cuánta luz llega al ojo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mezcla colores en el navegador, en sRGB y en lineal</h3></div><p>CSS Color 4 trae la función <code>color-mix()</code>, que mezcla en el espacio que se le pida; no necesita instalar nada ni abrir cuentas (hace falta un navegador reciente: Chrome, Edge, Firefox o Safari). Abre cualquier pestaña en blanco, las herramientas de desarrollo (tecla F12, o Cmd+Opción+I en macOS) y la pestaña «Consola». Escribe las líneas una por una; solo dibujan un píxel en un lienzo invisible y leen su color.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })</span>
+<span class="ln">const px = (color) =&gt; { c.fillStyle = '#000'; c.fillStyle = color; c.clearRect(0, 0, 1, 1); c.fillRect(0, 0, 1, 1); return Array.from(c.getImageData(0, 0, 1, 1).data).slice(0, 3) }</span>
+<span class="ln">px('color-mix(in srgb, red, lime)')</span>
+<span class="ln">px('color-mix(in srgb-linear, red, lime)')</span>
+<span class="ln">px('color-mix(in oklab, red, lime)')</span>
+<span class="ln">px('color-mix(in srgb, black, white)')</span>
+<span class="ln">px('color-mix(in srgb-linear, black, white)')</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Anota los tres resultados del rojo con el verde y compáralos con los del laboratorio.</span></li><li><span>Repite con <code>blue</code> y <code>yellow</code> y con otros pares que se te ocurran.</span></li></ol><p><b>Qué observar:</b> <code>in srgb</code> da (128, 128, 0) y (128, 128, 128): es el promedio de los bytes. <code>in srgb-linear</code> da (188, 188, 0) y (188, 188, 188): es el promedio de la luz. <code>in oklab</code> da (208, 168, 0) para el rojo y el verde. Son las mismas cifras del laboratorio. Los valores exactos de Oklab pueden variar un poco de un navegador a otro.</p></div></section>
+<section><h2>Radiometría mínima: flujo, irradiancia y radiancia</h2><div class="prose"><p>Hasta aquí «luz» fue una palabra vaga. Para que un renderizador calcule cuánta llega a un píxel hace falta nombrar con precisión <b>qué se mide</b>. La <b>radiometría</b> (<i>radiometry</i>) es la parte de la física que mide la energía de la radiación electromagnética; su gemela, la <b>fotometría</b> (<i>photometry</i>), mide lo mismo pesado por la sensibilidad del ojo (lúmenes, lux, candelas). En gráficos se usa la primera y se pesa al final con la luminancia <span class="math">Y</span> de arriba. Bastan tres magnitudes, de la más gruesa a la más fina.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una regadera de jardín. El <b>flujo</b> es cuánta agua sale por segundo de la regadera entera, sin decir adónde va. La <b>irradiancia</b> es cuánta agua cae por segundo sobre cada metro cuadrado de césped: depende de la distancia a la regadera y de qué tan inclinado esté el terreno. La <b>radiancia</b> es lo más fino: cuánta agua, por segundo, por metro cuadrado de césped y por cada «rayito» de dirección, viaja hacia el sitio desde donde mira una persona. Es lo único que una cámara, o un ojo, puede medir.</p></div><div class="prose"><p>El <b>flujo radiante</b> (<i>radiant flux</i>) <span class="math">\Phi</span> es la energía por segundo que atraviesa una superficie imaginaria: se mide en <b>vatios</b> (W). Es la cantidad «total» de una fuente.</p><p>La <b>irradiancia</b> (<i>irradiance</i>) <span class="math">E</span> es el flujo que llega a una superficie <i>por unidad de área</i>: vatios por metro cuadrado (W/m²). Dos cosas la controlan, y las dos ya aparecieron como números en el curso. La primera es la distancia: una fuente puntual de intensidad <span class="math">I</span> reparte su flujo sobre una esfera cuya superficie crece como <span class="math">d^2</span>, así que a distancia doble llega la cuarta parte (<b>ley del inverso del cuadrado</b>, <i>inverse-square law</i>). La segunda es la inclinación: un haz que cae con un ángulo <span class="math">\theta</span> respecto de la normal se reparte sobre una superficie <span class="math">1/\cos\theta</span> veces mayor, así que cada parte recibe <span class="math">\cos\theta</span> veces menos (el capítulo <a href="06-sombreado.html">6</a> lo usa con el nombre de ley de Lambert):</p><div class="math-display">E = \frac{I}{d^2}\cos\theta</div><p>La <b>radiancia</b> (<i>radiance</i>) <span class="math">L</span> añade la dirección: es el flujo por unidad de área <i>proyectada</i> y por unidad de <b>ángulo sólido</b> (<i>solid angle</i>, el equivalente tridimensional del ángulo, que se mide en estereorradianes, sr; la esfera completa tiene <span class="math">4\pi</span> sr):</p><div class="math-display">L = \frac{\mathrm{d}^2\Phi}{\mathrm{d}A\,\cos\theta\ \mathrm{d}\omega}\qquad [\mathrm{W/(m^2\cdot sr)}]</div></div><figure class="fig fig-esquema" id="05-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:760px" role="img" aria-label="Radiometría mínima en tres paneles. Primero, el flujo: la potencia total que sale de una fuente, en vatios. Segundo, la irradiancia: ese flujo repartido sobre una superficie, en vatios por metro cuadrado, que cae con el coseno del ángulo de incidencia y con el cuadrado de la distancia. Tercero, la radiancia: el flujo por unidad de área proyectada y por unidad de ángulo sólido en una dirección, en vatios por metro cuadrado por estereorradián, que es lo que mide un píxel y no cambia a lo largo de un rayo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g053-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g053-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g053-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g053-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g053-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g053-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g053-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">TRES MEDIDAS DE LA LUZ, DE LA MÁS GRUESA A LA MÁS FINA</text>
+<text x="150.0" y="56.0" class="t t-b" text-anchor="middle">Flujo Φ</text>
+<text x="150.0" y="74.0" class="t t-s t-m" text-anchor="middle">energía por segundo: vatios (W)</text>
+<line x1="164.0" y1="170.0" x2="212.0" y2="170.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="162.1" y1="177.0" x2="203.7" y2="201.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="157.0" y1="182.1" x2="181.0" y2="223.7" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="150.0" y1="184.0" x2="150.0" y2="232.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="143.0" y1="182.1" x2="119.0" y2="223.7" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="137.9" y1="177.0" x2="96.3" y2="201.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="136.0" y1="170.0" x2="88.0" y2="170.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="137.9" y1="163.0" x2="96.3" y2="139.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="143.0" y1="157.9" x2="119.0" y2="116.3" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="150.0" y1="156.0" x2="150.0" y2="108.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="157.0" y1="157.9" x2="181.0" y2="116.3" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="162.1" y1="163.0" x2="203.7" y2="139.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<circle cx="150.0" cy="170.0" r="11" class="c-fis"/>
+<text x="150.0" y="268.0" class="t t-s" text-anchor="middle">toda la luz que sale de la fuente</text>
+<text x="150.0" y="286.0" class="t t-s" text-anchor="middle">en todas direcciones</text>
+<text x="150.0" y="320.0" class="t t-s t-m" text-anchor="middle">Ejemplo: la potencia de una lámpara</text>
+<text x="450.0" y="56.0" class="t t-b" text-anchor="middle">Irradiancia E</text>
+<text x="450.0" y="74.0" class="t t-s t-m" text-anchor="middle">flujo por área: W/m²</text>
+<circle cx="380.0" cy="112.0" r="8" class="c-fis"/>
+<line x1="380.0" y1="120.0" x2="380.0" y2="238.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="386.0" y1="118.0" x2="478.0" y2="238.0" class="s-fis" marker-end="url(#g053-fis)"/>
+<line x1="300.0" y1="244.0" x2="560.0" y2="244.0" class="ln" style="stroke-width:3"/>
+<rect x="352" y="238" width="56" height="12" class="c-red" rx="2"/>
+<text x="380.0" y="268.0" class="t t-s t-b k-red" text-anchor="middle">dA</text>
+<line x1="478.0" y1="244.0" x2="478.0" y2="176.0" class="ln ln-d"/>
+<text x="491.0" y="190.0" class="t t-s t-m" text-anchor="start">normal</text>
+<line x1="478.0" y1="244.0" x2="386.0" y2="122.0" class="ln ln-d"/>
+<path d="M478 214 A30 30 0 0 0 459 204" class="ln" fill="none"/>
+<text x="470.0" y="198.0" class="t t-s t-b" text-anchor="end">θ</text>
+<text x="450.0" y="300.0" class="t t-mono t-b" text-anchor="middle">E = (I / d²) · cos θ</text>
+<text x="450.0" y="320.0" class="t t-s t-m" text-anchor="middle">cae con el cuadrado de la distancia d</text>
+<text x="450.0" y="336.0" class="t t-s t-m" text-anchor="middle">y con el coseno del ángulo θ con la normal</text>
+<text x="750.0" y="56.0" class="t t-b" text-anchor="middle">Radiancia L</text>
+<text x="750.0" y="74.0" class="t t-s t-m" text-anchor="middle">por área, por ángulo: W/(m²·sr)</text>
+<line x1="660.0" y1="244.0" x2="860.0" y2="244.0" class="ln" style="stroke-width:3"/>
+<rect x="720" y="238" width="56" height="12" class="c-red" rx="2"/>
+<path d="M748 238 L690 120 L810 120 Z" class="s-apl" fill="none" fill="none" stroke-dasharray="4 3"/>
+<line x1="748.0" y1="236.0" x2="748.0" y2="150.0" class="ln ln-d"/>
+<text x="758.0" y="192.0" class="t t-s t-m" text-anchor="start">N</text>
+<line x1="748.0" y1="236.0" x2="750.0" y2="118.0" class="s-apl" marker-end="url(#g053-apl)" style="stroke-width:2.5"/>
+<ellipse cx="750" cy="108" rx="62" ry="10" class="c-apl"/>
+<text x="750.0" y="112.0" class="t t-s t-b k-apl" text-anchor="middle">dω</text>
+<text x="748.0" y="268.0" class="t t-s t-b k-red" text-anchor="middle">dA</text>
+<text x="750.0" y="296.0" class="t t-mono t-b" text-anchor="middle">L = d²Φ / (dA cos θ · dω)</text>
+<text x="750.0" y="318.0" class="t t-s t-m" text-anchor="middle">es lo que mide un píxel: no cambia</text>
+<text x="750.0" y="334.0" class="t t-s t-m" text-anchor="middle">a lo largo de un rayo en el vacío</text>
+</svg></div><figcaption><b>Tres medidas de la luz.</b> A la izquierda, el flujo <span class="math">\Phi</span>: toda la energía por segundo que sale de la fuente, en vatios. En el centro, la irradiancia <span class="math">E</span>: ese flujo repartido sobre una superficie, que cae con el coseno del ángulo <span class="math">\theta</span> de incidencia y con el cuadrado de la distancia. A la derecha, la radiancia <span class="math">L</span>: lo que viaja por un área <span class="math">\mathrm{d}A</span> dentro de un cono diminuto <span class="math">\mathrm{d}\omega</span> en una dirección, la magnitud que mide un píxel.</figcaption></figure><div class="prose"><p>Por qué importa la radiancia por encima de las otras: <b>es lo que mide un píxel</b>. Una cámara (o el ojo) mira en una dirección y responde a la radiancia que llega por ese rayo. Y tiene una propiedad que da todo el sentido al trazado de rayos del <a href="10-trazado-de-rayos.html">capítulo 10</a>: <i>en el vacío, la radiancia no cambia a lo largo de un rayo</i>. Un objeto visto de cerca o de lejos tiene el mismo brillo por unidad de superficie aparente; lo que cambia con la distancia es cuántos píxeles ocupa. Por eso para calcular el color de un píxel basta preguntar qué radiancia viene por su rayo, y todo lo que hace un renderizador, de principio a fin, es estimar esa pregunta. La relación completa entre la luz que llega a un punto y la que sale es la ecuación de renderizado (<a href="11-iluminacion-global.html">capítulo 11</a>), que integra radiancia sobre todas las direcciones.</p><p>El renderizador del curso trabaja con <b>radiancias relativas</b> en lineal: una superficie blanca difusa iluminada de frente vale 1 y el resto son múltiplos. No se usan vatios reales porque no cambia ningún resultado; sí importa que los valores <i>puedan pasar de 1</i>, como se ve a continuación.</p></div></section>
+<section><h2>Alto rango dinámico y mapeo de tonos</h2><div class="prose"><p>Una escena real tiene un rango de luz enorme. Dentro de una habitación, la pared iluminada puede valer 0,5, la sombra bajo una mesa 0,02 y el cielo visto por la ventana 16, es decir, una razón de 800 a 1 entre la ventana y la sombra, y los exteriores a pleno sol llegan a razones mucho mayores. Un byte de sRGB solo puede guardar números entre 0 y 1, y el monitor solo puede emitir una luz máxima. Este desajuste se resuelve en dos tiempos.</p><p><b>Alto rango dinámico</b> (<i>high dynamic range</i>, HDR). Dentro del renderizador, la radiancia se guarda y se calcula en números de punto flotante <i>sin tope</i>: 16 es 16. Una imagen intermedia así se llama imagen HDR, y se guarda en formatos como OpenEXR (<i>extended range</i>, rango extendido; de Industrial Light &amp; Magic, abierto en 2003) con 16 o 32 bits por canal. Todo el cálculo de luz del capítulo siguiente ocurre en este mundo. Un valor como el centro del brillo de la tetera, <span class="math">(1{,}2092;\ 0{,}6885;\ 0{,}5447)</span>, pasa de 1 sin problema.</p><p><b>Mapeo de tonos</b> (<i>tone mapping</i>). Al final hay que apretar el rango en <span class="math">[0, 1]</span> para el byte. La <b>exposición</b> (<i>exposure</i>) decide qué parte de la escena queda en el centro del rango: se mide en <b>paradas</b> (<i>stops</i>) y cada parada multiplica la luz por 2, igual que la abertura de una cámara: <span class="math">+1</span> parada es <span class="math">\times 2</span>, <span class="math">-2</span> paradas es <span class="math">\times 0{,}25</span>. El <b>operador de mapeo de tonos</b> (<i>tone mapping operator</i>) es la curva que comprime lo que queda por encima. Tres que conviene conocer:</p><ul><li><b>Recorte</b> (<i>clamp</i>): <span class="math">\min(x, 1)</span>. Lo que pasa de 1 se pierde: todo lo que es más brillante que la pared del ejemplo se vuelve blanco puro y se pierde su detalle.</li><li><b>Reinhard</b> (Erik Reinhard y otros, 2002): <span class="math">x / (1 + x)</span>. Nunca llega a 1: lleva el infinito a 1 y comprime suavemente los valores altos, a costa de dejar la imagen algo apagada.</li><li><b>ACES</b> (<i>Academy Color Encoding System</i>, de la Academia de Artes y Ciencias Cinematográficas de Hollywood), en el ajuste de curva de Krzysztof Narkowicz (2016): <span class="math">\dfrac{x(2{,}51x + 0{,}03)}{x(2{,}43x + 0{,}59) + 0{,}14}</span>. Una curva en «S»: más contraste, sombras algo más profundas y los altos comprimidos con suavidad, que es el aspecto del cine.</li></ul><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function reinhard(x) { return x / (1 + x); }</span>
+<span class="ln">function aces(x) { return Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14))); }</span>
+<span class="ln">function exponer(x, paradas) { return x * Math.pow(2, paradas); }</span>
+<span class="ln">// de radiancia lineal a byte: exposición, operador, codificación sRGB</span>
+<span class="ln">function aByte(x, paradas, operador) { return Math.round(linealASrgb(operador(exponer(x, paradas))) * 255); }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Sobre las cifras de la escena, con exposición 0 y ya codificado en sRGB:</p><div class="tbl"><table><thead><tr><th>Radiancia</th><th>Recorte</th><th>Reinhard</th><th>ACES</th></tr></thead><tbody><tr><td>0,18 (gris medio)</td><td>118</td><td>109</td><td>141</td></tr><tr><td>0,5 (la pared)</td><td>188</td><td>156</td><td>206</td></tr><tr><td>1</td><td>255</td><td>188</td><td>232</td></tr><tr><td>4</td><td>255</td><td>231</td><td>252</td></tr><tr><td>16 (la ventana)</td><td>255</td><td>248</td><td>255</td></tr></tbody></table></div></div><figure class="fig fig-comparacion" id="05-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Curvas de mapeo de tonos. Eje horizontal: radiancia lineal de 0,01 a 16 en escala logarítmica. Eje vertical: el valor de 8 bits que se guarda tras codificar a sRGB. El recorte sube con la curva sRGB y se corta en 255 al llegar a 1; Reinhard, x entre 1 más x, llega solo a 248 con 16; ACES, con el ajuste de Narkowicz, es más contrastada y llega a 255 con 16. A la derecha, la tabla: con 0,18 dan 118, 109 y 141; con 0,5, 188, 156 y 206; con 1, 255, 188 y 232; con 16, 255, 248 y 255." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g054-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g054-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g054-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g054-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g054-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g054-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g054-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">UN OPERADOR DE TONOS COMPRIME TODO EL RANGO DE LA ESCENA EN 256 NIVELES</text>
+<line x1="70.0" y1="360.0" x2="570.0" y2="360.0" class="ln"/>
+<line x1="70.0" y1="360.0" x2="70.0" y2="50.0" class="ln"/>
+<line x1="70.0" y1="360.0" x2="70.0" y2="365.0" class="ln"/>
+<text x="70.0" y="380.0" class="t t-s t-m" text-anchor="middle">0,01</text>
+<line x1="222.9" y1="360.0" x2="222.9" y2="365.0" class="ln"/>
+<text x="222.9" y="380.0" class="t t-s t-m" text-anchor="middle">0,1</text>
+<line x1="375.9" y1="360.0" x2="375.9" y2="365.0" class="ln"/>
+<text x="375.9" y="380.0" class="t t-s t-m" text-anchor="middle">1</text>
+<line x1="528.8" y1="360.0" x2="528.8" y2="365.0" class="ln"/>
+<text x="528.8" y="380.0" class="t t-s t-m" text-anchor="middle">10</text>
+<line x1="65.0" y1="360.0" x2="70.0" y2="360.0" class="ln"/>
+<text x="61.0" y="364.0" class="t t-s t-m" text-anchor="end">0</text>
+<line x1="65.0" y1="284.7" x2="70.0" y2="284.7" class="ln"/>
+<text x="61.0" y="288.7" class="t t-s t-m" text-anchor="end">64</text>
+<line x1="65.0" y1="209.4" x2="70.0" y2="209.4" class="ln"/>
+<text x="61.0" y="213.4" class="t t-s t-m" text-anchor="end">128</text>
+<line x1="65.0" y1="134.1" x2="70.0" y2="134.1" class="ln"/>
+<text x="61.0" y="138.1" class="t t-s t-m" text-anchor="end">192</text>
+<line x1="65.0" y1="60.0" x2="70.0" y2="60.0" class="ln"/>
+<text x="61.0" y="64.0" class="t t-s t-m" text-anchor="end">255</text>
+<text x="315.0" y="404.0" class="t t-s t-m" text-anchor="middle">radiancia lineal de la escena (escala logarítmica)</text>
+<text x="26.0" y="210.0" class="t t-s t-m" text-anchor="middle" transform="rotate(-90 26 210)">valor guardado (8 bits)</text>
+<path d="M70.0 330.0 L73.1 329.1 L76.1 328.2 L79.2 327.3 L82.3 326.3 L85.3 325.4 L88.4 324.4 L91.4 323.4 L94.5 322.3 L97.6 321.3 L100.6 320.2 L103.7 319.1 L106.8 318.0 L109.8 316.9 L112.9 315.7 L115.9 314.5 L119.0 313.3 L122.1 312.1 L125.1 310.9 L128.2 309.6 L131.2 308.3 L134.3 307.0 L137.4 305.6 L140.4 304.2 L143.5 302.8 L146.6 301.4 L149.6 299.9 L152.7 298.5 L155.8 296.9 L158.8 295.4 L161.9 293.8 L164.9 292.2 L168.0 290.6 L171.1 288.9 L174.1 287.2 L177.2 285.5 L180.2 283.7 L183.3 281.9 L186.4 280.1 L189.4 278.2 L192.5 276.3 L195.6 274.4 L198.6 272.4 L201.7 270.4 L204.8 268.3 L207.8 266.2 L210.9 264.1 L213.9 261.9 L217.0 259.7 L220.1 257.4 L223.1 255.1 L226.2 252.7 L229.2 250.3 L232.3 247.9 L235.4 245.4 L238.4 242.9 L241.5 240.3 L244.6 237.6 L247.6 234.9 L250.7 232.2 L253.8 229.4 L256.8 226.5 L259.9 223.6 L262.9 220.6 L266.0 217.6 L269.1 214.5 L272.1 211.4 L275.2 208.2 L278.2 204.9 L281.3 201.6 L284.4 198.2 L287.4 194.8 L290.5 191.2 L293.6 187.6 L296.6 184.0 L299.7 180.2 L302.8 176.4 L305.8 172.5 L308.9 168.6 L311.9 164.6 L315.0 160.4 L318.1 156.3 L321.1 152.0 L324.2 147.6 L327.2 143.2 L330.3 138.7 L333.4 134.0 L336.4 129.3 L339.5 124.5 L342.6 119.7 L345.6 114.7 L348.7 109.6 L351.8 104.4 L354.8 99.1 L357.9 93.8 L360.9 88.3 L364.0 82.7 L367.1 77.0 L370.1 71.2 L373.2 65.3 L376.2 60.0 L379.3 60.0 L382.4 60.0 L385.4 60.0 L388.5 60.0 L391.6 60.0 L394.6 60.0 L397.7 60.0 L400.8 60.0 L403.8 60.0 L406.9 60.0 L409.9 60.0 L413.0 60.0 L416.1 60.0 L419.1 60.0 L422.2 60.0 L425.2 60.0 L428.3 60.0 L431.4 60.0 L434.4 60.0 L437.5 60.0 L440.6 60.0 L443.6 60.0 L446.7 60.0 L449.8 60.0 L452.8 60.0 L455.9 60.0 L458.9 60.0 L462.0 60.0 L465.1 60.0 L468.1 60.0 L471.2 60.0 L474.2 60.0 L477.3 60.0 L480.4 60.0 L483.4 60.0 L486.5 60.0 L489.6 60.0 L492.6 60.0 L495.7 60.0 L498.8 60.0 L501.8 60.0 L504.9 60.0 L507.9 60.0 L511.0 60.0 L514.1 60.0 L517.1 60.0 L520.2 60.0 L523.2 60.0 L526.3 60.0 L529.4 60.0 L532.4 60.0 L535.5 60.0 L538.6 60.0 L541.6 60.0 L544.7 60.0 L547.8 60.0 L550.8 60.0 L553.9 60.0 L556.9 60.0 L560.0 60.0" class="s-fis" fill="none" style="stroke-width:3"/>
+<path d="M70.0 330.2 L73.1 329.3 L76.1 328.4 L79.2 327.5 L82.3 326.6 L85.3 325.6 L88.4 324.7 L91.4 323.7 L94.5 322.6 L97.6 321.6 L100.6 320.6 L103.7 319.5 L106.8 318.4 L109.8 317.3 L112.9 316.2 L115.9 315.0 L119.0 313.9 L122.1 312.7 L125.1 311.5 L128.2 310.2 L131.2 309.0 L134.3 307.7 L137.4 306.4 L140.4 305.1 L143.5 303.7 L146.6 302.4 L149.6 301.0 L152.7 299.6 L155.8 298.1 L158.8 296.7 L161.9 295.2 L164.9 293.6 L168.0 292.1 L171.1 290.5 L174.1 288.9 L177.2 287.3 L180.2 285.7 L183.3 284.0 L186.4 282.3 L189.4 280.6 L192.5 278.8 L195.6 277.1 L198.6 275.3 L201.7 273.4 L204.8 271.6 L207.8 269.7 L210.9 267.8 L213.9 265.8 L217.0 263.9 L220.1 261.9 L223.1 259.8 L226.2 257.8 L229.2 255.7 L232.3 253.6 L235.4 251.5 L238.4 249.3 L241.5 247.1 L244.6 244.9 L247.6 242.7 L250.7 240.4 L253.8 238.2 L256.8 235.8 L259.9 233.5 L262.9 231.2 L266.0 228.8 L269.1 226.4 L272.1 224.0 L275.2 221.6 L278.2 219.1 L281.3 216.6 L284.4 214.2 L287.4 211.7 L290.5 209.2 L293.6 206.6 L296.6 204.1 L299.7 201.5 L302.8 199.0 L305.8 196.4 L308.9 193.9 L311.9 191.3 L315.0 188.7 L318.1 186.1 L321.1 183.6 L324.2 181.0 L327.2 178.4 L330.3 175.8 L333.4 173.3 L336.4 170.7 L339.5 168.2 L342.6 165.7 L345.6 163.1 L348.7 160.6 L351.8 158.2 L354.8 155.7 L357.9 153.2 L360.9 150.8 L364.0 148.4 L367.1 146.1 L370.1 143.7 L373.2 141.4 L376.2 139.1 L379.3 136.8 L382.4 134.6 L385.4 132.4 L388.5 130.3 L391.6 128.1 L394.6 126.1 L397.7 124.0 L400.8 122.0 L403.8 120.0 L406.9 118.1 L409.9 116.2 L413.0 114.3 L416.1 112.5 L419.1 110.8 L422.2 109.0 L425.2 107.3 L428.3 105.7 L431.4 104.1 L434.4 102.5 L437.5 101.0 L440.6 99.5 L443.6 98.1 L446.7 96.7 L449.8 95.3 L452.8 94.0 L455.9 92.8 L458.9 91.5 L462.0 90.3 L465.1 89.2 L468.1 88.0 L471.2 86.9 L474.2 85.9 L477.3 84.9 L480.4 83.9 L483.4 82.9 L486.5 82.0 L489.6 81.1 L492.6 80.3 L495.7 79.5 L498.8 78.7 L501.8 77.9 L504.9 77.2 L507.9 76.5 L511.0 75.8 L514.1 75.1 L517.1 74.5 L520.2 73.9 L523.2 73.3 L526.3 72.8 L529.4 72.2 L532.4 71.7 L535.5 71.2 L538.6 70.7 L541.6 70.3 L544.7 69.8 L547.8 69.4 L550.8 69.0 L553.9 68.6 L556.9 68.3 L560.0 67.9" class="s-red" fill="none" style="stroke-width:3"/>
+<path d="M70.0 345.6 L73.1 344.7 L76.1 343.8 L79.2 342.9 L82.3 342.0 L85.3 341.0 L88.4 340.0 L91.4 338.9 L94.5 337.8 L97.6 336.7 L100.6 335.6 L103.7 334.4 L106.8 333.1 L109.8 331.8 L112.9 330.5 L115.9 329.1 L119.0 327.7 L122.1 326.2 L125.1 324.7 L128.2 323.2 L131.2 321.5 L134.3 319.9 L137.4 318.1 L140.4 316.3 L143.5 314.5 L146.6 312.6 L149.6 310.6 L152.7 308.6 L155.8 306.5 L158.8 304.3 L161.9 302.1 L164.9 299.8 L168.0 297.4 L171.1 295.0 L174.1 292.5 L177.2 289.9 L180.2 287.2 L183.3 284.5 L186.4 281.7 L189.4 278.9 L192.5 275.9 L195.6 272.9 L198.6 269.8 L201.7 266.7 L204.8 263.5 L207.8 260.2 L210.9 256.8 L213.9 253.4 L217.0 250.0 L220.1 246.4 L223.1 242.8 L226.2 239.2 L229.2 235.5 L232.3 231.7 L235.4 227.9 L238.4 224.1 L241.5 220.3 L244.6 216.4 L247.6 212.4 L250.7 208.5 L253.8 204.6 L256.8 200.6 L259.9 196.7 L262.9 192.7 L266.0 188.8 L269.1 184.8 L272.1 180.9 L275.2 177.1 L278.2 173.2 L281.3 169.4 L284.4 165.7 L287.4 162.0 L290.5 158.3 L293.6 154.7 L296.6 151.2 L299.7 147.7 L302.8 144.3 L305.8 141.0 L308.9 137.8 L311.9 134.6 L315.0 131.5 L318.1 128.5 L321.1 125.6 L324.2 122.8 L327.2 120.0 L330.3 117.4 L333.4 114.8 L336.4 112.3 L339.5 109.9 L342.6 107.6 L345.6 105.4 L348.7 103.2 L351.8 101.2 L354.8 99.2 L357.9 97.3 L360.9 95.5 L364.0 93.7 L367.1 92.0 L370.1 90.4 L373.2 88.8 L376.2 87.3 L379.3 85.9 L382.4 84.6 L385.4 83.3 L388.5 82.0 L391.6 80.8 L394.6 79.7 L397.7 78.6 L400.8 77.5 L403.8 76.5 L406.9 75.6 L409.9 74.7 L413.0 73.8 L416.1 73.0 L419.1 72.2 L422.2 71.4 L425.2 70.7 L428.3 70.0 L431.4 69.4 L434.4 68.8 L437.5 68.2 L440.6 67.6 L443.6 67.1 L446.7 66.5 L449.8 66.0 L452.8 65.6 L455.9 65.1 L458.9 64.7 L462.0 64.3 L465.1 63.9 L468.1 63.5 L471.2 63.2 L474.2 62.8 L477.3 62.5 L480.4 62.2 L483.4 61.9 L486.5 61.6 L489.6 61.3 L492.6 61.1 L495.7 60.8 L498.8 60.6 L501.8 60.4 L504.9 60.2 L507.9 60.0 L511.0 60.0 L514.1 60.0 L517.1 60.0 L520.2 60.0 L523.2 60.0 L526.3 60.0 L529.4 60.0 L532.4 60.0 L535.5 60.0 L538.6 60.0 L541.6 60.0 L544.7 60.0 L547.8 60.0 L550.8 60.0 L553.9 60.0 L556.9 60.0 L560.0 60.0" class="s-apl" fill="none" style="stroke-width:3"/>
+<line x1="262.0" y1="360.0" x2="262.0" y2="54.0" class="ln ln-d"/>
+<line x1="329.8" y1="360.0" x2="329.8" y2="54.0" class="ln ln-d"/>
+<line x1="375.9" y1="360.0" x2="375.9" y2="54.0" class="ln ln-d"/>
+<line x1="560.0" y1="360.0" x2="560.0" y2="54.0" class="ln ln-d"/>
+<line x1="100.0" y1="90.0" x2="130.0" y2="90.0" class="s-fis" style="stroke-width:3"/>
+<text x="138.0" y="94.0" class="t t-s" text-anchor="start">recorte (clamp)</text>
+<line x1="100.0" y1="110.0" x2="130.0" y2="110.0" class="s-red" style="stroke-width:3"/>
+<text x="138.0" y="114.0" class="t t-s" text-anchor="start">Reinhard: x / (1 + x)</text>
+<line x1="100.0" y1="130.0" x2="130.0" y2="130.0" class="s-apl" style="stroke-width:3"/>
+<text x="138.0" y="134.0" class="t t-s" text-anchor="start">ACES (Narkowicz)</text>
+<text x="750.0" y="56.0" class="t t-b" text-anchor="middle">Valor guardado, exposición 0</text>
+<text x="635.0" y="90.0" class="t t-s t-b t-m" text-anchor="middle">x</text>
+<text x="715.0" y="90.0" class="t t-s t-b t-m" text-anchor="middle">recorte</text>
+<text x="795.0" y="90.0" class="t t-s t-b t-m" text-anchor="middle">Reinhard</text>
+<text x="870.0" y="90.0" class="t t-s t-b t-m" text-anchor="middle">ACES</text>
+<line x1="620.0" y1="98.0" x2="890.0" y2="98.0" class="ln"/>
+<text x="635.0" y="120.0" class="t t-mono t-s" text-anchor="middle">0,18</text>
+<text x="715.0" y="120.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">118</text>
+<text x="795.0" y="120.0" class="t t-mono t-s t-b k-red" text-anchor="middle">109</text>
+<text x="870.0" y="120.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">141</text>
+<text x="635.0" y="146.0" class="t t-mono t-s" text-anchor="middle">0,50</text>
+<text x="715.0" y="146.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">188</text>
+<text x="795.0" y="146.0" class="t t-mono t-s t-b k-red" text-anchor="middle">156</text>
+<text x="870.0" y="146.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">206</text>
+<text x="635.0" y="172.0" class="t t-mono t-s" text-anchor="middle">1,00</text>
+<text x="715.0" y="172.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">255</text>
+<text x="795.0" y="172.0" class="t t-mono t-s t-b k-red" text-anchor="middle">188</text>
+<text x="870.0" y="172.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">232</text>
+<text x="635.0" y="198.0" class="t t-mono t-s" text-anchor="middle">2,00</text>
+<text x="715.0" y="198.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">255</text>
+<text x="795.0" y="198.0" class="t t-mono t-s t-b k-red" text-anchor="middle">213</text>
+<text x="870.0" y="198.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">245</text>
+<text x="635.0" y="224.0" class="t t-mono t-s" text-anchor="middle">4,00</text>
+<text x="715.0" y="224.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">255</text>
+<text x="795.0" y="224.0" class="t t-mono t-s t-b k-red" text-anchor="middle">231</text>
+<text x="870.0" y="224.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">252</text>
+<text x="635.0" y="250.0" class="t t-mono t-s" text-anchor="middle">16,00</text>
+<text x="715.0" y="250.0" class="t t-mono t-s t-b k-fis" text-anchor="middle">255</text>
+<text x="795.0" y="250.0" class="t t-mono t-s t-b k-red" text-anchor="middle">248</text>
+<text x="870.0" y="250.0" class="t t-mono t-s t-b k-apl" text-anchor="middle">255</text>
+<text x="750.0" y="300.0" class="t t-s t-m" text-anchor="middle">Escena de luz intensa del laboratorio:</text>
+<text x="750.0" y="318.0" class="t t-s t-b" text-anchor="middle">ventana 16 · pared 0,5 · sombra 0,02</text>
+<text x="750.0" y="340.0" class="t t-s t-m" text-anchor="middle">El recorte pierde todo lo que pasa de 1;</text>
+<text x="750.0" y="356.0" class="t t-s t-m" text-anchor="middle">Reinhard y ACES lo comprimen</text>
+</svg></div><figcaption><b>Cuatro operadores, una escena.</b> Los tres operadores sobre la radiancia lineal de 0,01 a 16 (escala logarítmica), ya con la codificación sRGB: el recorte (naranja) se corta en 255 al llegar a 1; Reinhard (azul) sube lento y no llega ni con 16 (248); ACES (rosa) tiene más contraste y llega a 255. La tabla de la derecha da los valores de las seis radiancias de referencia.</figcaption></figure><div class="prose"><p>Ninguno es «el» correcto. El recorte es honesto pero feroz; Reinhard conserva detalle y pierde contraste; ACES se ve cinematográfico a costa de desplazar los colores. Hay más opciones (Blender ofrece los operadores Filmic y AgX; Unreal Engine usa por omisión una curva filmica de la familia de ACES), y los estudios eligen el que mejor cuadra con su imagen. Lo importante es que la elección ocurre <i>al final</i> y no cambia la luz que se calculó.</p></div><div class="lab" id="05-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una escena con luz muy intensa: cambia la exposición y el operador de mapeo de tonos y mira qué se recupera</h3></div><p class="hint">Con el recorte y exposición 0, la ventana (16) sale blanca pura (255), la pared (0,5) en 188 y la sombra (0,02) en 39. Baja la exposición cuatro paradas con el recorte: el cielo de la ventana aparece, pero la pared se oscurece. Después cambia a Reinhard y a ACES y mira cuántos niveles distintos tiene el cielo y qué pasa con los objetos de la alcoba. Apaga la codificación sRGB para ver por qué existe.</p><style>
+[id="05-lab-2"] .g05b-cv{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--paper);image-rendering:pixelated}
+[id="05-lab-2"] .g05b-chk{display:flex;align-items:center;gap:8px;font:600 .82rem var(--f-display);color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Operador de mapeo de tonos
+    <select id="g05b-op">
+      <option value="rec" selected>Recorte (clamp): lo que pasa de 1 se pierde</option>
+      <option value="rei">Reinhard: x / (1 + x)</option>
+      <option value="aces">ACES (ajuste de Narkowicz)</option>
+    </select>
+  </label>
+  <label class="ctl">Exposición (paradas) <output id="g05b-e-o">0</output><input id="g05b-e" type="range" min="-4" max="4" step="0.5" value="0"></label>
+  <label class="g05b-chk"><input type="checkbox" id="g05b-g" checked> Codificar a sRGB al final (si lo apagas, los valores lineales se guardan tal cual)</label>
+</div>
+<canvas class="g05b-cv" id="g05b-cv" width="320" height="240" role="img" aria-label="Una habitación con una ventana muy luminosa, una pared de luz media y una alcoba en sombra, mostrada con el operador de mapeo de tonos y la exposición elegidos"></canvas>
+<div class="readout texto" id="g05b-out" aria-live="polite"></div>
+<p class="hint">Las radiancias son lineales: el cielo de la ventana va de 16 (arriba) a 4 (abajo), con los travesaños iluminados como la pared, la pared vale 0,5, el gris de referencia 0,18 y la alcoba en sombra 0,02, con dos objetos de 0,06 y 0,10. Una parada de exposición multiplica la luz por 2; −2 paradas la multiplican por 0,25.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Calcula la tabla de gamma y de mapeo de tonos con Node</h3></div><p>Vas a guardar un programa de JavaScript de unas veinte líneas en un archivo <code>gamma.js</code> y a ejecutarlo con Node.js (se descarga gratis de nodejs.org; con <code>node --version</code> compruebas que está). Solo hace cuentas y escribe en la pantalla: no toca archivos ni red.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const aLineal = (c) =&gt; (c &lt;= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);</span>
+<span class="ln">const aSrgb = (c) =&gt; (c &lt;= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);</span>
+<span class="ln">const byte = (c) =&gt; Math.round(Math.min(Math.max(c, 0), 1) * 255);</span>
+<span class="ln"></span>
+<span class="ln">console.log("codigo sRGB -&gt; luz lineal");</span>
+<span class="ln">for (const b of [0, 32, 64, 128, 188, 255]) console.log(b, aLineal(b / 255).toFixed(4));</span>
+<span class="ln"></span>
+<span class="ln">console.log("mezcla 50 % de rojo (255, 0, 0) y verde (0, 255, 0)");</span>
+<span class="ln">console.log("en sRGB :", byte(0.5), byte(0.5), 0);</span>
+<span class="ln">console.log("en lineal:", byte(aSrgb(0.5)), byte(aSrgb(0.5)), 0);</span>
+<span class="ln"></span>
+<span class="ln">const aces = (x) =&gt; Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)));</span>
+<span class="ln">console.log("radiancia  recorte  Reinhard  ACES");</span>
+<span class="ln">for (const x of [0.18, 0.5, 1, 2, 4, 16]) {</span>
+<span class="ln">  console.log(String(x).padEnd(10), String(byte(aSrgb(Math.min(x, 1)))).padEnd(8), String(byte(aSrgb(x / (1 + x)))).padEnd(9), byte(aSrgb(aces(x))));</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node --version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node gamma.js</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Compara la primera tabla con la curva de la figura: el código 128 da 0,2159 y el 188 da 0,5029.</span></li><li><span>Cambia en el programa 0.5 por 0.25 en la mezcla de colores y razona qué debería pasar con el resultado «en lineal».</span></li><li><span>Agrega la radiancia 0.02 a la lista de la última tabla y compara el valor de ACES con el de Reinhard.</span></li></ol><p><b>Qué observar:</b> el programa reproduce los números de este capítulo: 188 para la mitad de la luz, (128, 128, 0) frente a (188, 188, 0), y las seis filas de la tabla de mapeo de tonos. Con 0.02 (la sombra del laboratorio) salen 39 con recorte, 38 con Reinhard y 26 con ACES: ACES oscurece las sombras. Las cifras son de la aritmética de punto flotante de JavaScript y salen iguales en cualquier sistema operativo.</p></div><div class="prose"><p>Falta atar el recorrido completo. En el renderizador, cada píxel recorre estas estaciones, y el orden importa: el color sale de la entrada en sRGB, se decodifica, se ilumina y se mezcla en lineal, se expone, se comprime con el operador y recién entonces se codifica para el byte.</p></div><figure class="fig fig-flujo" id="05-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 330" style="min-width:760px" role="img" aria-label="El camino del color en el renderizador, de izquierda a derecha, con el ejemplo del centro del brillo de la tetera. Uno: el color del material se guarda en sRGB de 8 bits, (217, 119, 59). Dos: srgbALineal lo convierte a lineal, (0,6939; 0,1845; 0,0437). Tres: la iluminación y las mezclas se calculan en lineal y dan (1,2092; 0,6885; 0,5447). Cuatro: la exposición multiplica por 2 a la e. Cinco: el mapeo de tonos, aquí un recorte, deja (1,0; 0,6885; 0,5447). Seis: linealASrgb codifica y da los bytes (255, 216, 195) del framebuffer. Siete: la pantalla los muestra con su propia curva." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g055-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g055-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g055-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g055-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g055-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g055-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g055-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">SE CALCULA EN LINEAL Y SOLO AL FINAL SE CODIFICA PARA LA PANTALLA</text>
+<rect x="28.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-fis"/>
+<text x="94.0" y="90.0" class="t t-s t-b" text-anchor="middle">1 · Entrada</text>
+<text x="94.0" y="128.0" class="t t-s t-mono" text-anchor="middle">color del material</text>
+<text x="94.0" y="148.0" class="t t-s t-m" text-anchor="middle">sRGB, 8 bits</text>
+<text x="94.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="94.0" y="218.0" class="t t-s t-b" text-anchor="middle">(217; 119; 59)</text>
+<line x1="161.0" y1="161.0" x2="181.0" y2="161.0" class="s-warm" marker-end="url(#g055-warm)" style="stroke-width:2"/>
+<rect x="182.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-red"/>
+<text x="248.0" y="90.0" class="t t-s t-b" text-anchor="middle">2 · Decodificar</text>
+<text x="248.0" y="128.0" class="t t-s t-mono" text-anchor="middle">srgbALineal</text>
+<text x="248.0" y="148.0" class="t t-s t-m" text-anchor="middle">por canal, ÷ 255 antes</text>
+<text x="248.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="248.0" y="218.0" class="t t-s t-b" text-anchor="middle">(0,6939; 0,1845; 0,0437)</text>
+<line x1="315.0" y1="161.0" x2="335.0" y2="161.0" class="s-warm" marker-end="url(#g055-warm)" style="stroke-width:2"/>
+<rect x="336.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-enl"/>
+<text x="402.0" y="90.0" class="t t-s t-b" text-anchor="middle">3 · Iluminar y mezclar</text>
+<text x="402.0" y="128.0" class="t t-s t-mono" text-anchor="middle">sumas y productos</text>
+<text x="402.0" y="148.0" class="t t-s t-m" text-anchor="middle">Blinn-Phong, alfa</text>
+<text x="402.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="402.0" y="218.0" class="t t-s t-b" text-anchor="middle">(1,2092; 0,6885; 0,5447)</text>
+<line x1="469.0" y1="161.0" x2="489.0" y2="161.0" class="s-warm" marker-end="url(#g055-warm)" style="stroke-width:2"/>
+<rect x="490.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-enl"/>
+<text x="556.0" y="90.0" class="t t-s t-b" text-anchor="middle">4 · Exposición</text>
+<text x="556.0" y="128.0" class="t t-s t-mono" text-anchor="middle">× 2^e</text>
+<text x="556.0" y="148.0" class="t t-s t-m" text-anchor="middle">e = 0: sin cambio</text>
+<text x="556.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="556.0" y="218.0" class="t t-s" text-anchor="middle">(1,2092; 0,6885; 0,5447)</text>
+<line x1="623.0" y1="161.0" x2="643.0" y2="161.0" class="s-warm" marker-end="url(#g055-warm)" style="stroke-width:2"/>
+<rect x="644.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-tra"/>
+<text x="710.0" y="90.0" class="t t-s t-b" text-anchor="middle">5 · Mapeo de tonos</text>
+<text x="710.0" y="128.0" class="t t-s t-mono" text-anchor="middle">operador (aquí, recorte)</text>
+<text x="710.0" y="148.0" class="t t-s t-m" text-anchor="middle">x → [0, 1]</text>
+<text x="710.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="710.0" y="218.0" class="t t-s t-b" text-anchor="middle">(1,0000; 0,6885; 0,5447)</text>
+<line x1="777.0" y1="161.0" x2="797.0" y2="161.0" class="s-warm" marker-end="url(#g055-warm)" style="stroke-width:2"/>
+<rect x="798.0" y="66.0" width="132.0" height="190.0" rx="8" class="c-fis"/>
+<text x="864.0" y="90.0" class="t t-s t-b" text-anchor="middle">6 · Codificar</text>
+<text x="864.0" y="128.0" class="t t-s t-mono" text-anchor="middle">linealASrgb × 255</text>
+<text x="864.0" y="148.0" class="t t-s t-m" text-anchor="middle">redondear a 8 bits</text>
+<text x="864.0" y="196.0" class="t t-xs t-m" text-anchor="middle">ejemplo:</text>
+<text x="864.0" y="218.0" class="t t-s t-b" text-anchor="middle">(255; 216; 195)</text>
+<rect x="28.0" y="276.0" width="904.0" height="36.0" rx="6" class="caja"/>
+<text x="480.0" y="299.0" class="t t-s" text-anchor="middle">Lo que está en lineal (pasos 2 a 4) se puede sumar y multiplicar con sentido físico; lo que está en sRGB (pasos 1 y 6) solo se guarda y se muestra.</text>
+</svg></div><figcaption><b>El camino del color, con el ejemplo del centro del brillo de la tetera.</b> ① El color del material es (217; 119; 59) en sRGB de 8 bits. ② <code>srgbALineal</code> lo convierte a (0,6939; 0,1845; 0,0437). ③ La iluminación y las mezclas se calculan en lineal: Blinn-Phong da (1,2092; 0,6885; 0,5447), que pasa de 1. ④ La exposición multiplica por <span class="math">2^e</span> (con <span class="math">e = 0</span> no cambia nada). ⑤ El operador de tonos, aquí un recorte, deja (1,0; 0,6885; 0,5447). ⑥ <code>linealASrgb</code> codifica y da los bytes (255; 216; 195).</figcaption></figure><div class="prose"><p>Fíjate en que el recorte del paso ⑤ es lo que hace el renderizador del curso en el capítulo siguiente: no hay operador más sofisticado porque la escena no tiene tanto rango, y los laboratorios de ese capítulo lo muestran con el recorte. Las escenas con luz intensa de los capítulos de trazado de rayos sí lo necesitan, y los motores de juegos lo aplican siempre, como último paso del cuadro.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> En un motor de juegos o de cine el flujo de la figura es el estándar: texturas de color en sRGB que se decodifican al leerlas, iluminación en lineal en búferes de punto flotante, exposición automática, un operador de tonos y la codificación final para la pantalla; las pantallas HDR (con estándares como HDR10 (el estándar abierto de HDR para video de 10 bits), que codifica con la curva PQ, <i>perceptual quantizer</i>, «cuantización perceptual») añaden luz de mucho más de 1 «blanco de papel». El formato glTF (<i>GL Transmission Format</i>, formato de transmisión de GL, el estándar abierto del grupo Khronos para modelos 3D) define así sus materiales: las texturas de color base y de emisión en sRGB, las demás en lineal. En el diseño gráfico, Photoshop mezcla por omisión los bytes tal cual (con una opción en los ajustes de color para mezclar con gamma 1,00), y es una de las razones por las que los degradados de un programa y los de un renderizador no coinciden. En la web, CSS permite elegir el espacio de la mezcla con <code>color-mix()</code> y de los degradados (<code>in oklab</code>, <code>in srgb-linear</code>).</p></div></section>
+<section><h2>Mezclar colores: transparencia, canal alfa y composición de Porter-Duff</h2><div class="prose"><p>Un píxel con transparencia necesita un número más: el <b>alfa</b> (<i>alpha</i>), <span class="math">\alpha \in [0, 1]</span>, la fracción del píxel que está cubierta. Un vidrio ahumado cubre un poco (α pequeño); una hoja de papel, todo (α = 1); el borde de un triángulo suavizado con antialiasing cubre una fracción del píxel, que es el mismo concepto. Las imágenes RGBA (RGB más alfa) del renderizador (<code>crearImagen</code> en el capítulo 1) llevan ese cuarto canal.</p><p>Thomas Porter y Tom Duff (entonces en Lucasfilm) publicaron en 1984 el vocabulario con el que se compone hasta hoy, <i>Compositing Digital Images</i>. Su operador más usado es <b>sobre</b> (<i>over</i>): poner una fuente <span class="math">S</span> (con su alfa <span class="math">\alpha_s</span>) encima de un destino <span class="math">D</span>. Con los colores <b>premultiplicados</b> (<i>premultiplied</i>: cada canal ya multiplicado por su alfa, para que las cuentas sean sumas y productos simples):</p><div class="math-display">C_o = C_s + C_d\,(1 - \alpha_s) \qquad \alpha_o = \alpha_s + \alpha_d\,(1 - \alpha_s)</div><p>En palabras: la fuente aporta toda su luz, y el destino aporta la suya solo en la fracción que la fuente no tapa. Con rojo puro y <span class="math">\alpha_s = 0{,}6</span> sobre azul opaco, el resultado en lineal es <span class="math">(0{,}60;\ 0{,}00;\ 0{,}40)</span>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// fuente y destino con color premultiplicado, en lineal: {r, g, b, a}</span>
+<span class="ln">function sobre(s, d) {</span>
+<span class="ln">  var k = 1 - s.a;</span>
+<span class="ln">  return { r: s.r + d.r * k, g: s.g + d.g * k, b: s.b + d.b * k, a: s.a + d.a * k };</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-esquema" id="05-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Composición de Porter-Duff, el operador sobre (over). Una fuente roja con alfa 0,6 sobre un destino azul opaco da, calculado en espacio lineal, rojo 0,60 y azul 0,40, que codificado es el color (203, 0, 170). Si se mezclan en cambio los números de sRGB, resulta (153, 0, 102), más oscuro. A la derecha, la fórmula con color premultiplicado y los otros operadores de Porter y Duff: in, out, atop y xor." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="g056-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="g056-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="g056-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="g056-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="g056-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="g056-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="g056-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20.0" y="24.0" class="t t-xs t-b t-m" text-anchor="start">SOBRE (OVER): LA FUENTE TAPA UNA PARTE DEL DESTINO SEGÚN SU ALFA</text>
+<text x="110.0" y="62.0" class="t t-b" text-anchor="middle">Fuente S</text>
+<text x="110.0" y="80.0" class="t t-s t-m" text-anchor="middle">rojo, α = 0,6</text>
+<rect x="50" y="94" width="120" height="100" rx="6" class="caja" style="fill:rgb(255,0,0);fill-opacity:0.6"/>
+<text x="250.0" y="150.0" class="t t-b" text-anchor="middle">sobre</text>
+<line x1="215.0" y1="160.0" x2="285.0" y2="160.0" class="s-warm" marker-end="url(#g056-warm)" style="stroke-width:2"/>
+<text x="390.0" y="62.0" class="t t-b" text-anchor="middle">Destino D</text>
+<text x="390.0" y="80.0" class="t t-s t-m" text-anchor="middle">azul, opaco (α = 1)</text>
+<rect x="330" y="94" width="120" height="100" rx="6" class="caja" style="fill:rgb(0,0,255)"/>
+<text x="490.0" y="150.0" class="t t-b" text-anchor="middle">=</text>
+<text x="610.0" y="62.0" class="t t-b" text-anchor="middle">Resultado</text>
+<text x="610.0" y="80.0" class="t t-s t-m" text-anchor="middle">S sobre D</text>
+<rect x="530" y="94" width="160" height="100" rx="6" class="caja" style="fill:rgb(203,0,170)"/>
+<text x="50.0" y="240.0" class="t t-s t-b" text-anchor="start">Mezclar con el mismo 0,6 de rojo y 0,4 de azul:</text>
+<rect x="50" y="252" width="90" height="56" rx="6" class="caja" style="fill:rgb(203,0,170)"/>
+<text x="150.0" y="276.0" class="t t-s t-b" text-anchor="start">en lineal</text>
+<text x="150.0" y="294.0" class="t t-s t-m" text-anchor="start">(203; 0; 170) en sRGB</text>
+<text x="150.0" y="310.0" class="t t-s t-m" text-anchor="start">(0,60; 0,00; 0,40) en lineal</text>
+<rect x="380" y="252" width="90" height="56" rx="6" class="caja" style="fill:rgb(153,0,102)"/>
+<text x="480.0" y="276.0" class="t t-s t-b" text-anchor="start">en sRGB</text>
+<text x="480.0" y="294.0" class="t t-s t-m" text-anchor="start">(153; 0; 102): más oscuro</text>
+<text x="480.0" y="310.0" class="t t-s t-m" text-anchor="start">es lo que hace un navegador por omisión</text>
+<text x="50.0" y="350.0" class="t t-s t-m" text-anchor="start">La luz es lineal: el resultado correcto es el de la izquierda. Un compositor que mezcla bytes de sRGB oscurece los bordes.</text>
+<rect x="725.0" y="50.0" width="160.0" height="320.0" rx="8" class="caja"/>
+<text x="805.0" y="76.0" class="t t-s t-b" text-anchor="middle">Con alfa premultiplicado</text>
+<text x="805.0" y="98.0" class="t t-s t-m" text-anchor="middle">(C ya multiplicado por α)</text>
+<text x="805.0" y="126.0" class="t t-mono t-s t-b" text-anchor="middle">Co = Cs + Cd (1 − αs)</text>
+<text x="805.0" y="146.0" class="t t-mono t-s t-b" text-anchor="middle">αo = αs + αd (1 − αs)</text>
+<line x1="740.0" y1="164.0" x2="870.0" y2="164.0" class="ln"/>
+<text x="805.0" y="188.0" class="t t-s t-b" text-anchor="middle">Otros operadores</text>
+<text x="805.0" y="206.0" class="t t-s t-m" text-anchor="middle">(Porter y Duff, 1984)</text>
+<text x="745.0" y="238.0" class="t t-mono t-s t-b" text-anchor="start">in</text>
+<text x="790.0" y="238.0" class="t t-s t-m" text-anchor="start">S donde hay D</text>
+<text x="745.0" y="268.0" class="t t-mono t-s t-b" text-anchor="start">out</text>
+<text x="790.0" y="268.0" class="t t-s t-m" text-anchor="start">S donde no hay D</text>
+<text x="745.0" y="298.0" class="t t-mono t-s t-b" text-anchor="start">atop</text>
+<text x="790.0" y="292.0" class="t t-s t-m" text-anchor="start">S sobre D,</text>
+<text x="790.0" y="308.0" class="t t-s t-m" text-anchor="start">solo dentro de D</text>
+<text x="745.0" y="328.0" class="t t-mono t-s t-b" text-anchor="start">xor</text>
+<text x="790.0" y="328.0" class="t t-s t-m" text-anchor="start">S o D, no los dos</text>
+</svg></div><figcaption><b>Sobre (<i>over</i>).</b> Una fuente roja con α = 0,6 sobre un destino azul opaco. Calculado en lineal (0,60; 0,00; 0,40), el resultado codificado es el byte (203, 0, 170). Si se mezclan en cambio los números de sRGB, sale (153, 0, 102), más oscuro. A la derecha, la fórmula con color premultiplicado y los otros operadores de Porter y Duff: <i>in</i> (S donde hay D), <i>out</i> (S donde no hay D), <i>atop</i> y <i>xor</i>.</figcaption></figure><div class="prose"><p>Es el mismo problema de la sección de gamma con otro nombre: <b>la mezcla por alfa es una suma de luz y se hace en lineal</b>. Un compositor que mezcla bytes de sRGB oscurece los bordes de todo lo que es semitransparente: sale (153, 0, 102) en vez de (203, 0, 170). Es el origen de los halos oscuros alrededor de un recorte con borde suave, de las sombras demasiado negras y de las partículas de humo que parecen manchas. Dos detalles más sobre el color premultiplicado. El primero: el <i>over</i> es asociativo con color recto (<i>straight</i>, sin premultiplicar) y con color premultiplicado, así que una pila de capas se puede componer en cualquier agrupación; lo que cambia es que con color premultiplicado la fórmula es lineal, solo sumas y productos, mientras que con color recto hay que dividir entre el alfa resultante, <span class="math">C_o = (C_s\,\alpha_s + C_d\,\alpha_d\,(1 - \alpha_s)) / \alpha_o</span>. El segundo: el filtrado de una imagen con alfa (reducirla, desenfocarla) da resultados correctos con color premultiplicado, mientras que con color recto el color de los píxeles transparentes (que no importa) contamina a sus vecinos. Un detalle práctico: los navegadores y las API (<i>application programming interfaces</i>) gráficas piden a veces un modo y a veces el otro; la causa más frecuente del borde claro u oscuro en una imagen con transparencia es una confusión entre los dos.</p><p>El orden de dibujo importa porque el <i>over</i> no es conmutativo: un vidrio rojo delante de uno azul no es lo mismo que al revés. Por eso los objetos transparentes de un renderizador de rasterizado se dibujan <i>después</i> de los opacos y de atrás hacia adelante (lo que complica el <i>z-buffer</i> del <a href="04-rasterizado.html">capítulo 4</a>), y es una de las ventajas del trazado de rayos, que sigue el rayo en el orden correcto sin pedir nada.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La luz es un espectro, el ojo la mide con tres conos, y por eso un color se guarda con tres números; pero esos tres números no son luz. Un byte de sRGB está <b>codificado</b> con una curva parecida a la potencia 2,2: el 128 es solo el 21,6 % de la luz, y la mitad de la luz es el 188. Como la luz <b>se suma</b>, todo lo que es física (iluminar, mezclar, promediar, filtrar, componer con alfa) se hace en espacio <b>lineal</b>, con la radiancia como magnitud, que puede pasar de 1 sin límite; al final, un operador de mapeo de tonos aprieta ese rango en <span class="math">[0, 1]</span> y <code>linealASrgb</code> lo codifica una sola vez para la pantalla. La luz se suma en espacio lineal y solo al final se codifica para la pantalla.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué byte de sRGB guarda la mitad de la luz de un blanco, y cuánta luz guarda el byte 128?</summary><p>La mitad de la luz (0,5 lineal) se guarda como 188. El byte 128 guarda solo 0,2159 de la luz.</p></details><details><summary>Mezclas a partes iguales negro (0, 0, 0) y blanco (255, 255, 255). ¿Qué gris da la mezcla de bytes y cuál da la mezcla de luz?</summary><p>La mezcla de bytes da 128; la de luz da 188. El segundo es el gris que verías al promediar físicamente la luz de las dos.</p></details><details><summary>La tetera tiene el color lineal (0,6939; 0,1845; 0,0437). ¿Cuál es su luminancia <span class="math">Y</span>?</summary><p><span class="math">Y = 0{,}2126 \times 0{,}6939 + 0{,}7152 \times 0{,}1845 + 0{,}0722 \times 0{,}0437 = 0{,}2826</span>.</p></details><details><summary>Una lámpara ilumina una pared a 2 m con irradiancia <span class="math">E</span>. ¿Cuánta irradiancia llega si se aleja a 4 m, y cuánta si, a 2 m, se inclina la pared 60° respecto de la lámpara?</summary><p>A 4 m, la cuarta parte (<span class="math">E/4</span>, por el inverso del cuadrado). Con la pared inclinada 60°, la mitad (<span class="math">E \cos 60° = E/2</span>).</p></details><details><summary>En la escena del laboratorio, el cielo de la ventana va de 16 a 4. ¿Cuántas paradas hay que bajar la exposición con el recorte para que se vea su degradado, y qué le pasa a la alcoba?</summary><p>Cuatro paradas, porque <span class="math">16 = 2^4</span> y cada parada divide entre 2: el cielo queda entre 1 y 0,25 y el recorte ya no lo corta. A cambio, la pared (0,5) baja a 0,03 y la sombra (0,02) a 0,001: la alcoba casi desaparece, y por eso conviene un operador que comprima.</p></details><details><summary>Un píxel rojo con α = 0,4 se compone <i>sobre</i> un fondo verde opaco. ¿Cuál es el resultado en lineal, con color premultiplicado?</summary><p>El rojo premultiplicado es (0,4; 0; 0), y el fondo aporta <span class="math">(0; 1; 0) \times (1 - 0{,}4) = (0; 0{,}6; 0)</span>. El resultado es (0,4; 0,6; 0), con alfa 1.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se obtuvieron las funciones de igualación de color de la CIE en 1931 y qué hicieron Wright y Guild?<small>Pista: busca «CIE 1931 color matching functions Wright Guild experiments».</small></li><li>¿Qué diferencia hay entre luminancia, brillo percibido y claridad <span class="math">L^*</span>, y cómo se pasa de una a otra?<small>Pista: busca «luminance vs lightness CIELAB L* cube root».</small></li><li>¿Qué es la curva PQ de HDR10 y por qué no es una gamma?<small>Pista: busca «SMPTE ST 2084 perceptual quantizer HDR10».</small></li><li>¿Qué es el espacio de trabajo ACEScg y por qué los estudios de cine renderizan con primarios más anchos que sRGB?<small>Pista: busca «ACEScg working space AP1 primaries rendering».</small></li><li>Si una imagen con alfa premultiplicado se trata como recta (o al revés), ¿qué se ve en los bordes semitransparentes en cada caso, y cómo lo corrigen las API que piden un modo u otro?<small>Pista: busca «premultiplied alpha vs straight alpha dark fringes premultiplyAlpha WebGL».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://en.wikipedia.org/wiki/SRGB" target="_blank" rel="noopener">Wikipedia, «sRGB» <small>la historia del estándar, sus primarios y las fórmulas de la curva, en inglés</small></a><a class="vid" href="https://bottosson.github.io/posts/oklab/" target="_blank" rel="noopener">Björn Ottosson, «A perceptual color space for image processing» (Oklab) <small>la propuesta original de Oklab, con comparaciones, en inglés</small></a><a class="vid" href="https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/" target="_blank" rel="noopener">Krzysztof Narkowicz, «ACES Filmic Tone Mapping Curve» <small>la curva de ajuste que se usa en este capítulo, con su código, en inglés</small></a><a class="vid" href="https://www.cs.utah.edu/docs/techreports/2002/pdf/UUCS-02-001.pdf" target="_blank" rel="noopener">Reinhard, Stark, Shirley y Ferwerda, «Photographic Tone Reproduction for Digital Images» (2002) <small>el artículo de Reinhard, en inglés</small></a><a class="vid" href="https://www.pbr-book.org/4ed/Radiometry,_Spectra,_and_Color/Radiometry" target="_blank" rel="noopener">Pharr, Jakob y Humphreys, «Physically Based Rendering: Radiometry» <small>la radiometría y la radiancia con todo el rigor, en inglés</small></a><a class="vid" href="https://keithp.com/~keithp/porterduff/p253-porter.pdf" target="_blank" rel="noopener">Porter y Duff, «Compositing Digital Images» (1984) <small>el artículo original del <i>over</i> y los demás operadores, en inglés</small></a><a class="vid" href="https://www.w3.org/TR/css-color-4/" target="_blank" rel="noopener">W3C (<i>World Wide Web Consortium</i>), «CSS Color Module Level 4» <small>los espacios de color, <code>color-mix()</code> y Oklab en la web, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="05-lab-1"]');
+  var $ = function (id) { return raiz.querySelector('#g05a-' + id); };
+  function srgbALineal(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  function hex(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+  function aHex(c) { return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join(''); }
+  function mezclaSrgb(a, b, t) { return a.map(function (v, i) { return Math.round(v * (1 - t) + b[i] * t); }); }
+  function mezclaLineal(a, b, t) {
+    return a.map(function (v, i) {
+      var l = srgbALineal(v / 255) * (1 - t) + srgbALineal(b[i] / 255) * t;
+      return Math.round(linealASrgb(l) * 255);
+    });
+  }
+  function luminancia(c) { var l = c.map(function (v) { return srgbALineal(v / 255); }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; }
+  var PRE = { rv: ['#ff0000', '#00ff00'], nb: ['#000000', '#ffffff'], az: ['#0000ff', '#ffff00'] };
+  function degradado(cv, f, a, b) {
+    var ctx = cv.getContext('2d'), W = cv.width, H = cv.height, im = ctx.createImageData(W, H);
+    for (var x = 0; x < W; x++) {
+      var c = f(a, b, x / (W - 1));
+      for (var y = 0; y < H; y++) { var i = (y * W + x) * 4; im.data[i] = c[0]; im.data[i + 1] = c[1]; im.data[i + 2] = c[2]; im.data[i + 3] = 255; }
+    }
+    ctx.putImageData(im, 0, 0);
+    var tx = Math.round(+$('t').value * (W - 1));
+    ctx.fillStyle = '#fff'; ctx.fillRect(tx - 2, 0, 5, H); ctx.fillStyle = '#000'; ctx.fillRect(tx - 1, 0, 3, H);
+  }
+  function actualizar() {
+    var a = hex($('a').value), b = hex($('b').value), t = +$('t').value;
+    $('t-o').textContent = nf(t, 2);
+    degradado($('c1'), mezclaSrgb, a, b); degradado($('c2'), mezclaLineal, a, b);
+    var s = mezclaSrgb(a, b, t), l = mezclaLineal(a, b, t);
+    $('sa').style.background = aHex(a); $('s1').style.background = aHex(s); $('s2').style.background = aHex(l);
+    var ys = luminancia(s), yl = luminancia(l);
+    var ya = luminancia(a), yb = luminancia(b), ye = ya * (1 - t) + yb * t;
+    var msg = 'Con t = ' + nf(t, 2) + ': mezclar en sRGB da (' + s.join(', ') + ') y mezclar en lineal da (' + l.join(', ') + '). ' +
+      'La luz que de verdad llega al ojo al promediar A y B vale Y = ' + nf(ye, 4) + '; la mezcla en lineal da ' + nf(yl, 4) + ' y la de sRGB, ' + nf(ys, 4) +
+      (ys < ye * 0.97 ? ', es decir, ' + nf(100 * (1 - ys / ye), 0) + ' % menos luz: el sRGB oscurece el medio del degradado.' : ' (casi igual: con estos dos colores y este t la diferencia es pequeña).');
+    $('out').innerHTML = '<span>' + msg + '</span>';
+  }
+  $('pre').addEventListener('change', function () {
+    var p = PRE[$('pre').value];
+    if (p) { $('a').value = p[0]; $('b').value = p[1]; }
+    actualizar();
+  });
+  ['a', 'b'].forEach(function (id) { $(id).addEventListener('input', function () { $('pre').value = 'pers'; actualizar(); }); });
+  $('t').addEventListener('input', actualizar);
+  actualizar();
+})();
+</script>
+<script>
+(function () {
+  var raiz = document.querySelector('[id="05-lab-2"]');
+  var $ = function (id) { return raiz.querySelector('#g05b-' + id); };
+  function linealASrgb(c) { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+  function nf(x, d) { return Number(x).toLocaleString('es-ES', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  var W = 320, H = 240;
+  // Radiancia lineal de la escena (un solo canal: la escena es gris)
+  function radiancia(x, y) {
+    if (x >= 80 && x < 240 && y >= 20 && y < 130) { // ventana
+      var vx = (x - 80) % 80 < 3 || (x - 80) % 80 > 77 || y < 23 || y > 126 || (y > 72 && y < 76); // travesaños: pared iluminada
+      if (vx) return 0.5;
+      return 16 - 12 * (y - 23) / (126 - 23);
+    }
+    if (x >= 10 && x < 110 && y >= 150 && y < 230) { // alcoba en sombra
+      if (x >= 24 && x < 52 && y >= 190 && y < 224) return 0.06;
+      if (x >= 66 && x < 96 && y >= 176 && y < 224) return 0.10;
+      return 0.02;
+    }
+    if (x >= 220 && x < 300 && y >= 160 && y < 220) return 0.18; // gris de referencia
+    return 0.5; // pared
+  }
+  var E = new Float32Array(W * H);
+  for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) E[y * W + x] = radiancia(x, y);
+  function aces(x) { return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); }
+  function mapear(x, op) {
+    if (op === 'rei') return x / (1 + x);
+    if (op === 'aces') return Math.min(1, Math.max(0, aces(x)));
+    return Math.min(1, x);
+  }
+  function byte(v, g) { v = Math.min(1, Math.max(0, v)); return Math.round((g ? linealASrgb(v) : v) * 255); }
+  function mostrar() {
+    var op = $('op').value, e = +$('e').value, g = $('g').checked, k = Math.pow(2, e);
+    $('e-o').textContent = (e > 0 ? '+' : '') + nf(e, 1).replace(',0', '');
+    var cv = $('cv'), ctx = cv.getContext('2d'), im = ctx.createImageData(W, H), i;
+    var cuenta = { blancos: 0, total: 0, niveles: {} };
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var b = byte(mapear(E[y * W + x] * k, op), g);
+      i = (y * W + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = b; im.data[i + 3] = 255;
+      if (x >= 80 && x < 240 && y >= 24 && y < 126 && !((x - 80) % 80 < 3 || (x - 80) % 80 > 77 || (y > 72 && y < 76))) { cuenta.total++; if (b === 255) cuenta.blancos++; cuenta.niveles[b] = 1; }
+    }
+    ctx.putImageData(im, 0, 0);
+    var v = byte(mapear(16 * k, op), g), p = byte(mapear(0.5 * k, op), g), s = byte(mapear(0.02 * k, op), g);
+    var s1 = byte(mapear(0.06 * k, op), g), s2 = byte(mapear(0.10 * k, op), g), gr = byte(mapear(0.18 * k, op), g);
+    var msg = 'Con exposición ' + e + ' y este operador: la ventana (16) se guarda como ' + v + ', la pared (0,5) como ' + p + ' y la sombra (0,02) como ' + s + '. ' +
+      'En el cielo de la ventana hay ' + Object.keys(cuenta.niveles).length + (Object.keys(cuenta.niveles).length === 1 ? ' nivel de gris y ' : ' niveles de gris distintos y ') + nf(100 * cuenta.blancos / cuenta.total, 0) + ' % de sus píxeles están en blanco puro (255). ' +
+      'Los dos objetos de la alcoba (0,06 y 0,10) se distinguen del fondo por ' + (s1 - s) + ' y ' + (s2 - s) + ' niveles de 255. El gris de referencia (0,18) sale en ' + gr + '.';
+    if (!g) msg += ' Sin codificar a sRGB, los valores lineales quedan comprimidos hacia el negro y la pared de 0,5 se ve como un gris oscuro.';
+    $('out').innerHTML = '<span>' + msg + '</span>';
+  }
+  ['op', 'e', 'g'].forEach(function (id) { $(id).addEventListener('input', mostrar); $(id).addEventListener('change', mostrar); });
+  mostrar();
+})();
+</script>
+</body>
+</html>

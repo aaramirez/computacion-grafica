@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Curvas y superficies · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="curvas-y-superficies">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 12 DE 13</span><h1>Curvas, superficies y mallas</h1><p class="lede">La tetera del curso tiene 2.256 triángulos y, sin embargo, nació de solo 290 puntos de control. No se dibujó triángulo por triángulo: se describió con 32 parches de Bézier y se teseló (se partió en triángulos) al tamaño que hiciera falta. Este capítulo explica cómo unos pocos puntos y una regla de interpolación describen una forma suave completa, cómo se evalúa una curva con tres mezclas seguidas, cómo se guarda una malla para poder recorrerla y subdividirla, y cómo una función que solo dice «a qué distancia está el objeto más cercano» alcanza para dibujar una escena sin un solo triángulo.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Curvas paramétricas y continuidad</h2><div class="prose"><p>Hasta aquí el renderizador solo ha dibujado <b>triángulos</b>. Pero un triángulo es una forma brusca: para aproximar el pico de la tetera con triángulos planos hacen falta cientos, y si el lector se acerca, las aristas se ven. Un artista o un ingeniero que diseña una carrocería no piensa en triángulos; piensa en <b>curvas</b>, y deja que la computadora las parta en triángulos solo en el último momento, al nivel de detalle que pida la cámara.</p></div><div class="analogia"><b>Imagínalo así</b><p>Antes de las computadoras, los constructores de barcos dibujaban el casco con una tira larga y flexible de madera llamada <i>spline</i>, sujeta en unos pocos puntos con pesas. La tira se curvaba sola, de la forma más suave posible entre las pesas. Mover una pesa cambiaba la curva cerca de ella. En computación gráfica pasa lo mismo: unos pocos puntos de control, la «pesa», y una regla que dibuja la curva suave que pasa cerca.</p></div><div class="prose"><p>Una <b>curva paramétrica</b> (<i>parametric curve</i>) no es una ecuación <span class="math">y = f(x)</span>, sino una función que, para cada valor de un parámetro <span class="math">t</span> entre 0 y 1, entrega un punto: <span class="math">C(t) = (x(t),\ y(t))</span>. Se puede imaginar a <span class="math">t</span> como el tiempo: un punto que recorre la curva. Así se describen curvas que se cierran sobre sí mismas, que vuelven atrás o que viven en 3D sin cambiar de fórmula (solo se agrega <span class="math">z(t)</span>). La derivada <span class="math">C'(t)</span> es la <b>tangente</b> (<i>tangent</i>), la dirección y la rapidez con que se recorre la curva.</p><p>Cuando se unen dos tramos de curva, importa qué tan suave es la unión. Hay dos familias de medidas:</p><ul><li><b>Continuidad paramétrica</b> <span class="math">C^n</span> (<i>parametric continuity</i>): los dos tramos tienen el mismo punto, y la misma derivada primera hasta la <span class="math">n</span>-ésima en la unión. <span class="math">C^0</span> solo exige que se toquen; <span class="math">C^1</span>, que tengan la misma tangente (dirección y rapidez); <span class="math">C^2</span>, que además coincida la segunda derivada.</li><li><b>Continuidad geométrica</b> <span class="math">G^n</span> (<i>geometric continuity</i>): lo mismo pero salvo reparametrización. <span class="math">G^1</span> pide que la tangente tenga la misma dirección aunque la rapidez sea otra: la curva no tiene esquina, aunque el «tiempo» corra a distinta velocidad a cada lado.</li></ul></div><figure class="fig fig-comparacion" id="12-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 372" style="min-width:760px" role="img" aria-label="Cuatro maneras de unir dos curvas de Bézier cúbicas en un punto. C0: se tocan pero hay una esquina. G1: la dirección de la tangente es la misma pero la rapidez cambia. C1: la tangente es idéntica, pero los círculos osculadores a cada lado tienen radios distintos, así que la curvatura salta. C2: la tangente y la segunda derivada coinciden y los círculos osculadores son el mismo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CONTINUIDAD AL UNIR DOS SEGMENTOS: DE UNA ESQUINA A UNA CURVATURA SIN SALTOS</text>
+<rect x="20" y="40" width="200" height="280" rx="8" class="caja"/>
+<text x="120" y="62" class="t t-b" text-anchor="middle">C0</text>
+<text x="120" y="78" class="t t-s t-m" text-anchor="middle">solo se tocan</text>
+<path d="M28 250 L29.45 246.98 L30.9 244.05 L32.37 241.2 L33.85 238.43 L35.34 235.74 L36.84 233.13 L38.35 230.6 L39.87 228.16 L41.4 225.79 L42.93 223.5 L44.48 221.29 L46.03 219.16 L47.59 217.1 L49.15 215.12 L50.73 213.21 L52.3 211.38 L53.89 209.63 L55.48 207.94 L57.07 206.34 L58.67 204.8 L60.27 203.34 L61.87 201.94 L63.48 200.62 L65.09 199.37 L66.71 198.19 L68.32 197.07 L69.94 196.03 L71.56 195.05 L73.18 194.14 L74.8 193.3 L76.42 192.52 L78.04 191.81 L79.66 191.16 L81.28 190.58 L82.89 190.06 L84.51 189.61 L86.12 189.21 L87.73 188.88 L89.33 188.61 L90.93 188.4 L92.53 188.25 L94.12 188.16 L95.71 188.13 L97.3 188.15 L98.88 188.24 L100.45 188.38 L102.01 188.58 L103.57 188.83 L105.12 189.14 L106.67 189.5 L108.2 189.92 L109.73 190.39 L111.25 190.91 L112.76 191.49 L114.26 192.11 L115.75 192.79 L117.23 193.52 L118.7 194.3 L120.15 195.12 L121.6 196" class="ln s-red" style="stroke-width:2.6"/>
+<path d="M121.6 196 L122.16 194.23 L122.76 192.53 L123.4 190.9 L124.09 189.33 L124.81 187.83 L125.56 186.4 L126.36 185.03 L127.19 183.73 L128.05 182.5 L128.95 181.33 L129.88 180.24 L130.84 179.21 L131.84 178.25 L132.86 177.36 L133.92 176.54 L135 175.78 L136.11 175.1 L137.25 174.49 L138.41 173.94 L139.6 173.47 L140.81 173.06 L142.05 172.73 L143.3 172.46 L144.58 172.27 L145.88 172.15 L147.2 172.09 L148.54 172.11 L149.89 172.2 L151.26 172.37 L152.65 172.6 L154.05 172.91 L155.47 173.28 L156.9 173.73 L158.34 174.26 L159.79 174.85 L161.26 175.52 L162.73 176.27 L164.21 177.08 L165.7 177.97 L167.2 178.93 L168.7 179.97 L170.21 181.08 L171.72 182.27 L173.24 183.53 L174.76 184.86 L176.28 186.27 L177.8 187.76 L179.32 189.32 L180.83 190.95 L182.35 192.67 L183.86 194.45 L185.37 196.32 L186.88 198.26 L188.38 200.28 L189.87 202.37 L191.35 204.54 L192.83 206.79 L194.3 209.12 L195.75 211.52 L197.2 214" class="ln s-fis" style="stroke-width:2.6"/>
+<path d="M28 250 L56.8 188.8 L92.8 178 L121.6 196" class="ln" style="stroke-width:.8;opacity:.5"/>
+<path d="M121.6 196 L132.4 160 L168.4 163.6 L197.2 214" class="ln" style="stroke-width:.8;opacity:.5"/>
+<line x1="95.68" y1="179.8" x2="121.6" y2="196" class="ln s-red" style="stroke-width:2" marker-end="url(#c12a-red)"/>
+<line x1="121.6" y1="196" x2="131.32" y2="163.6" class="ln s-fis" style="stroke-width:2" marker-end="url(#c12a-fis)"/>
+<circle cx="121.6" cy="196" r="5" class="c-apl" style="stroke-width:2"/>
+<circle cx="132.4" cy="160" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="168.4" cy="163.6" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="56.8" cy="188.8" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="92.8" cy="178" r="2.6" class="caja" style="stroke-width:1"/>
+<rect x="230" y="40" width="200" height="280" rx="8" class="caja"/>
+<text x="330" y="62" class="t t-b" text-anchor="middle">G1</text>
+<text x="330" y="78" class="t t-s t-m" text-anchor="middle">misma dirección, otra rapidez</text>
+<path d="M238 250 L239.45 246.98 L240.9 244.05 L242.37 241.2 L243.85 238.43 L245.34 235.74 L246.84 233.13 L248.35 230.6 L249.87 228.16 L251.4 225.79 L252.93 223.5 L254.48 221.29 L256.03 219.16 L257.59 217.1 L259.15 215.12 L260.73 213.21 L262.3 211.38 L263.89 209.63 L265.48 207.94 L267.07 206.34 L268.67 204.8 L270.27 203.34 L271.87 201.94 L273.48 200.62 L275.09 199.37 L276.71 198.19 L278.32 197.07 L279.94 196.03 L281.56 195.05 L283.18 194.14 L284.8 193.3 L286.42 192.52 L288.04 191.81 L289.66 191.16 L291.28 190.58 L292.89 190.06 L294.51 189.61 L296.12 189.21 L297.73 188.88 L299.33 188.61 L300.93 188.4 L302.53 188.25 L304.12 188.16 L305.71 188.13 L307.3 188.15 L308.88 188.24 L310.45 188.38 L312.01 188.58 L313.57 188.83 L315.12 189.14 L316.67 189.5 L318.2 189.92 L319.73 190.39 L321.25 190.91 L322.76 191.49 L324.26 192.11 L325.75 192.79 L327.23 193.52 L328.7 194.3 L330.15 195.12 L331.6 196" class="ln s-red" style="stroke-width:2.6"/>
+<path d="M331.6 196 L334.43 197.77 L337.17 199.48 L339.82 201.12 L342.37 202.71 L344.84 204.24 L347.23 205.72 L349.53 207.15 L351.75 208.52 L353.89 209.84 L355.95 211.11 L357.94 212.33 L359.85 213.51 L361.7 214.64 L363.47 215.73 L365.18 216.78 L366.83 217.79 L368.41 218.77 L369.93 219.7 L371.39 220.6 L372.8 221.47 L374.15 222.3 L375.45 223.1 L376.71 223.88 L377.91 224.63 L379.07 225.35 L380.18 226.05 L381.26 226.72 L382.29 227.37 L383.29 228.01 L384.25 228.62 L385.18 229.22 L386.08 229.81 L386.95 230.38 L387.79 230.94 L388.61 231.49 L389.4 232.03 L390.18 232.56 L390.93 233.09 L391.67 233.61 L392.4 234.13 L393.11 234.65 L393.82 235.17 L394.52 235.7 L395.21 236.22 L395.89 236.75 L396.58 237.29 L397.27 237.84 L397.96 238.39 L398.65 238.96 L399.35 239.54 L400.06 240.14 L400.78 240.75 L401.51 241.38 L402.26 242.02 L403.03 242.69 L403.82 243.38 L404.63 244.1 L405.46 244.84 L406.31 245.6 L407.2 246.4" class="ln s-fis" style="stroke-width:2.6"/>
+<path d="M238 250 L266.8 188.8 L302.8 178 L331.6 196" class="ln" style="stroke-width:.8;opacity:.5"/>
+<path d="M331.6 196 L389.2 232 L389.2 230.2 L407.2 246.4" class="ln" style="stroke-width:.8;opacity:.5"/>
+<line x1="305.68" y1="179.8" x2="331.6" y2="196" class="ln s-red" style="stroke-width:2" marker-end="url(#c12a-red)"/>
+<line x1="331.6" y1="196" x2="383.44" y2="228.4" class="ln s-fis" style="stroke-width:2" marker-end="url(#c12a-fis)"/>
+<circle cx="331.6" cy="196" r="5" class="c-apl" style="stroke-width:2"/>
+<circle cx="389.2" cy="232" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="389.2" cy="230.2" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="266.8" cy="188.8" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="302.8" cy="178" r="2.6" class="caja" style="stroke-width:1"/>
+<rect x="440" y="40" width="200" height="280" rx="8" class="caja"/>
+<text x="540" y="62" class="t t-b" text-anchor="middle">C1</text>
+<text x="540" y="78" class="t t-s t-m" text-anchor="middle">misma tangente</text>
+<clipPath id="c12a-cl2"><rect x="442" y="90" width="196" height="170"/></clipPath>
+<circle cx="509.13" cy="247.96" r="61.27" class="ln s-red" style="stroke-width:1.2;stroke-dasharray:3 3" clip-path="url(#c12a-cl2)"/>
+<circle cx="668.07" cy="-6.36" r="238.63" class="ln s-fis" style="stroke-width:1.2;stroke-dasharray:3 3" clip-path="url(#c12a-cl2)"/>
+<path d="M448 250 L449.45 246.98 L450.9 244.05 L452.37 241.2 L453.85 238.43 L455.34 235.74 L456.84 233.13 L458.35 230.6 L459.87 228.16 L461.4 225.79 L462.93 223.5 L464.48 221.29 L466.03 219.16 L467.59 217.1 L469.15 215.12 L470.73 213.21 L472.3 211.38 L473.89 209.63 L475.48 207.94 L477.07 206.34 L478.67 204.8 L480.27 203.34 L481.87 201.94 L483.48 200.62 L485.09 199.37 L486.71 198.19 L488.32 197.07 L489.94 196.03 L491.56 195.05 L493.18 194.14 L494.8 193.3 L496.42 192.52 L498.04 191.81 L499.66 191.16 L501.28 190.58 L502.89 190.06 L504.51 189.61 L506.12 189.21 L507.73 188.88 L509.33 188.61 L510.93 188.4 L512.53 188.25 L514.12 188.16 L515.71 188.13 L517.3 188.15 L518.88 188.24 L520.45 188.38 L522.01 188.58 L523.57 188.83 L525.12 189.14 L526.67 189.5 L528.2 189.92 L529.73 190.39 L531.25 190.91 L532.76 191.49 L534.26 192.11 L535.75 192.79 L537.23 193.52 L538.7 194.3 L540.15 195.12 L541.6 196" class="ln s-red" style="stroke-width:2.6"/>
+<path d="M541.6 196 L543.04 196.89 L544.47 197.77 L545.89 198.62 L547.31 199.46 L548.73 200.29 L550.13 201.1 L551.53 201.9 L552.93 202.69 L554.32 203.47 L555.7 204.23 L557.08 204.99 L558.45 205.73 L559.81 206.47 L561.17 207.2 L562.52 207.93 L563.87 208.64 L565.21 209.35 L566.55 210.06 L567.88 210.77 L569.2 211.47 L570.52 212.17 L571.83 212.86 L573.13 213.56 L574.43 214.26 L575.73 214.96 L577.01 215.66 L578.29 216.36 L579.57 217.07 L580.84 217.78 L582.1 218.5 L583.36 219.22 L584.61 219.95 L585.85 220.69 L587.09 221.44 L588.33 222.19 L589.55 222.96 L590.77 223.73 L591.99 224.52 L593.2 225.32 L594.4 226.13 L595.6 226.96 L596.79 227.8 L597.97 228.66 L599.15 229.53 L600.33 230.43 L601.49 231.33 L602.65 232.26 L603.81 233.21 L604.96 234.18 L606.1 235.17 L607.24 236.18 L608.37 237.21 L609.49 238.27 L610.61 239.35 L611.73 240.46 L612.83 241.59 L613.93 242.75 L615.03 243.94 L616.12 245.15 L617.2 246.4" class="ln s-fis" style="stroke-width:2.6"/>
+<path d="M448 250 L476.8 188.8 L512.8 178 L541.6 196" class="ln" style="stroke-width:.8;opacity:.5"/>
+<path d="M541.6 196 L570.4 214 L595.6 221.2 L617.2 246.4" class="ln" style="stroke-width:.8;opacity:.5"/>
+<line x1="515.68" y1="179.8" x2="541.6" y2="196" class="ln s-red" style="stroke-width:2" marker-end="url(#c12a-red)"/>
+<line x1="541.6" y1="196" x2="567.52" y2="212.2" class="ln s-fis" style="stroke-width:2" marker-end="url(#c12a-fis)"/>
+<circle cx="541.6" cy="196" r="5" class="c-apl" style="stroke-width:2"/>
+<circle cx="570.4" cy="214" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="595.6" cy="221.2" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="476.8" cy="188.8" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="512.8" cy="178" r="2.6" class="caja" style="stroke-width:1"/>
+<rect x="650" y="40" width="200" height="280" rx="8" class="caja"/>
+<text x="750" y="62" class="t t-b" text-anchor="middle">C2</text>
+<text x="750" y="78" class="t t-s t-m" text-anchor="middle">misma curvatura</text>
+<clipPath id="c12a-cl3"><rect x="652" y="90" width="196" height="170"/></clipPath>
+<circle cx="719.13" cy="247.96" r="61.27" class="ln s-red" style="stroke-width:1.2;stroke-dasharray:3 3" clip-path="url(#c12a-cl3)"/>
+<circle cx="719.13" cy="247.96" r="61.27" class="ln s-fis" style="stroke-width:1.2;stroke-dasharray:3 3" clip-path="url(#c12a-cl3)"/>
+<path d="M658 250 L659.45 246.98 L660.9 244.05 L662.37 241.2 L663.85 238.43 L665.34 235.74 L666.84 233.13 L668.35 230.6 L669.87 228.16 L671.4 225.79 L672.93 223.5 L674.48 221.29 L676.03 219.16 L677.59 217.1 L679.15 215.12 L680.73 213.21 L682.3 211.38 L683.89 209.63 L685.48 207.94 L687.07 206.34 L688.67 204.8 L690.27 203.34 L691.87 201.94 L693.48 200.62 L695.09 199.37 L696.71 198.19 L698.32 197.07 L699.94 196.03 L701.56 195.05 L703.18 194.14 L704.8 193.3 L706.42 192.52 L708.04 191.81 L709.66 191.16 L711.28 190.58 L712.89 190.06 L714.51 189.61 L716.12 189.21 L717.73 188.88 L719.33 188.61 L720.93 188.4 L722.53 188.25 L724.12 188.16 L725.71 188.13 L727.3 188.15 L728.88 188.24 L730.45 188.38 L732.01 188.58 L733.57 188.83 L735.12 189.14 L736.67 189.5 L738.2 189.92 L739.73 190.39 L741.25 190.91 L742.76 191.49 L744.26 192.11 L745.75 192.79 L747.23 193.52 L748.7 194.3 L750.15 195.12 L751.6 196" class="ln s-red" style="stroke-width:2.6"/>
+<path d="M751.6 196 L753.03 196.92 L754.46 197.89 L755.87 198.9 L757.27 199.95 L758.66 201.03 L760.03 202.15 L761.4 203.29 L762.76 204.45 L764.11 205.64 L765.45 206.85 L766.78 208.07 L768.1 209.31 L769.42 210.55 L770.72 211.79 L772.02 213.04 L773.31 214.29 L774.59 215.53 L775.87 216.77 L777.14 217.99 L778.4 219.2 L779.66 220.39 L780.91 221.56 L782.15 222.7 L783.4 223.82 L784.63 224.91 L785.86 225.96 L787.09 226.97 L788.31 227.94 L789.53 228.87 L790.75 229.75 L791.96 230.58 L793.17 231.35 L794.38 232.07 L795.59 232.73 L796.79 233.32 L798 233.84 L799.2 234.3 L800.4 234.68 L801.6 234.98 L802.8 235.2 L804 235.34 L805.2 235.39 L806.4 235.35 L807.6 235.21 L808.81 234.98 L810.01 234.65 L811.22 234.21 L812.43 233.67 L813.64 233.02 L814.85 232.25 L816.07 231.37 L817.29 230.36 L818.51 229.23 L819.74 227.98 L820.97 226.59 L822.2 225.08 L823.45 223.42 L824.69 221.62 L825.94 219.69 L827.2 217.6" class="ln s-fis" style="stroke-width:2.6"/>
+<path d="M658 250 L686.8 188.8 L722.8 178 L751.6 196" class="ln" style="stroke-width:.8;opacity:.5"/>
+<path d="M751.6 196 L780.4 214 L802 260.8 L827.2 217.6" class="ln" style="stroke-width:.8;opacity:.5"/>
+<line x1="725.68" y1="179.8" x2="751.6" y2="196" class="ln s-red" style="stroke-width:2" marker-end="url(#c12a-red)"/>
+<line x1="751.6" y1="196" x2="777.52" y2="212.2" class="ln s-fis" style="stroke-width:2" marker-end="url(#c12a-fis)"/>
+<circle cx="751.6" cy="196" r="5" class="c-apl" style="stroke-width:2"/>
+<circle cx="780.4" cy="214" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="802" cy="260.8" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="686.8" cy="188.8" r="2.6" class="caja" style="stroke-width:1"/>
+<circle cx="722.8" cy="178" r="2.6" class="caja" style="stroke-width:1"/>
+<text x="20" y="340" class="t t-s t-m" text-anchor="start">Rojo: primer segmento. Naranja: segundo. Las flechas son la derivada (tangente) a cada lado de la unión, con largo proporcional a la rapidez:</text>
+<text x="20" y="356" class="t t-s t-m" text-anchor="start">en G1 la de la derecha es el doble de larga. Los círculos punteados son los círculos osculadores: su radio es 1/curvatura (en C1 son 1,7 y 6,6; en C2, el mismo).</text>
+</svg></div><figcaption><b>Cuatro maneras de unir dos curvas de Bézier cúbicas.</b> El punto rosado es la unión; las flechas, la derivada a cada lado; los círculos punteados, el círculo que mejor se pega a la curva (el círculo osculador, <i>osculating circle</i>, de radio <span class="math">1/\kappa</span>, con <span class="math">\kappa</span> la curvatura). <span class="math">C^0</span>: hay una esquina. <span class="math">G^1</span>: misma dirección, otra rapidez. <span class="math">C^1</span>: misma tangente, pero los círculos tienen radio 1,7 y 6,6: la curvatura salta. <span class="math">C^2</span>: misma curvatura, un solo círculo.</figcaption></figure><div class="prose"><p>¿Por qué importa? Porque el ojo ve la continuidad. Una unión <span class="math">C^0</span> se ve como una esquina. Una <span class="math">C^1</span> se ve suave, pero si el tramo de la derecha es mucho más plano que el de la izquierda, un reflejo brillante en la superficie «salta» al cruzar la unión: la <b>curvatura</b> (<i>curvature</i>) cambia de golpe. Para el sombreado del capítulo 6, la normal depende de la tangente; para los reflejos de los capítulos 10 y 11, de la segunda derivada. En el diseño de automóviles se exige <span class="math">C^2</span> o más. En una trayectoria de cámara, <span class="math">C^1</span> evita tirones de velocidad (<a href="13-animacion-y-fisica.html">capítulo 13</a>).</p><p>Hay una pregunta práctica: ¿qué tipo de función <span class="math">x(t)</span> se usa? Los polinomios son baratos de evaluar y de derivar. Con grado 1 solo hay rectas; con grado 2 no se puede tener un punto de inflexión (donde la curva cambia de lado), y con grado 3 sí, y alcanza para igualar posición, tangente y curvatura entre tramos. Por eso casi todo lo que sigue es <b>cúbico</b>.</p></div></section>
+<section><h2>Curvas de Bézier y el algoritmo de De Casteljau</h2><div class="prose"><p>Una <b>curva de Bézier</b> (<i>Bézier curve</i>) es una curva polinómica que se define con <span class="math">n + 1</span> puntos de control <span class="math">P_0, \dots, P_n</span>. Se inventó dos veces, de forma independiente y casi al mismo tiempo, en dos fábricas de automóviles francesas: Paul de Casteljau, en Citroën, hacia 1959, y Pierre Bézier, en Renault, en los años sesenta. De Casteljau guardó su trabajo como secreto industrial durante años; Bézier lo publicó y el nombre quedó con él, pero el algoritmo que se usa para evaluar la curva lleva el de De Casteljau.</p><p>La forma más fácil de entender una curva de Bézier no es una fórmula: es una receta que se hace con la mano. Se toman los puntos de control y se recorre cada segmento a la misma fracción <span class="math">t</span> de su largo; los puntos que salen forman una poligonal con un punto menos; se repite hasta quedar con uno solo.</p></div><div class="analogia"><b>Imagínalo así</b><p>Cuatro amigos caminan, cada uno desde su punto de control hacia el siguiente. Todos van a lo largo de su segmento al mismo ritmo: cuando han caminado la mitad, <span class="math">t = 0{,}5</span>. Ahora tres nuevos amigos caminan entre los puntos donde están los anteriores, otra vez a la mitad. Y otros dos, entre estos. El último punto, el único que queda, está en la curva.</p></div><div class="prose"><p>Con los puntos del curso <span class="math">P_0 = (0;\ 0)</span>, <span class="math">P_1 = (1;\ 3)</span>, <span class="math">P_2 = (4;\ 3)</span>, <span class="math">P_3 = (5;\ 0)</span> y <span class="math">t = 0{,}5</span> el cálculo es:</p><div class="tbl"><table><thead><tr><th>Nivel</th><th>Puntos</th></tr></thead><tbody><tr><td>0 (de control)</td><td>(0; 0)  (1; 3)  (4; 3)  (5; 0)</td></tr><tr><td>1</td><td>(0,5; 1,5)  (2,5; 3)  (4,5; 1,5)</td></tr><tr><td>2</td><td>(1,5; 2,25)  (3,5; 2,25)</td></tr><tr><td>3</td><td><b>(2,5; 2,25)</b></td></tr></tbody></table></div></div><figure class="fig fig-flujo" id="12-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="Algoritmo de De Casteljau para la cúbica con puntos de control P0 (0; 0), P1 (1; 3), P2 (4; 3) y P3 (5; 0) en t igual a 0,5. Paso 1: se interpola cada par de puntos de control y salen tres puntos (0,5; 1,5), (2,5; 3) y (4,5; 1,5). Paso 2: se interpolan esos tres y salen (1,5; 2,25) y (3,5; 2,25). Paso 3: se interpolan esos dos y sale el punto de la curva, (2,5; 2,25). A la derecha, los puntos de la curva en t igual a 0,25 y 0,75." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DE CASTELJAU: TRES INTERPOLACIONES LINEALES SEGUIDAS DAN EL PUNTO DE LA CURVA</text>
+<rect x="30" y="40" width="400" height="400" rx="8" class="caja"/>
+<line x1="50" y1="400" x2="50" y2="405" class="ln"/>
+<text x="50" y="418" class="t t-s t-m" text-anchor="middle">0</text>
+<line x1="116" y1="400" x2="116" y2="405" class="ln"/>
+<text x="116" y="418" class="t t-s t-m" text-anchor="middle">1</text>
+<line x1="182" y1="400" x2="182" y2="405" class="ln"/>
+<text x="182" y="418" class="t t-s t-m" text-anchor="middle">2</text>
+<line x1="248" y1="400" x2="248" y2="405" class="ln"/>
+<text x="248" y="418" class="t t-s t-m" text-anchor="middle">3</text>
+<line x1="314" y1="400" x2="314" y2="405" class="ln"/>
+<text x="314" y="418" class="t t-s t-m" text-anchor="middle">4</text>
+<line x1="380" y1="400" x2="380" y2="405" class="ln"/>
+<text x="380" y="418" class="t t-s t-m" text-anchor="middle">5</text>
+<path d="M50 400 L53.41 390.26 L57.03 380.86 L60.86 371.78 L64.88 363.04 L69.1 354.62 L73.5 346.54 L78.07 338.79 L82.81 331.36 L87.72 324.26 L92.78 317.5 L97.98 311.06 L103.33 304.96 L108.8 299.19 L114.41 293.74 L120.12 288.62 L125.95 283.84 L131.89 279.38 L137.91 275.26 L144.03 271.47 L150.22 268 L156.49 264.87 L162.83 262.06 L169.22 259.59 L175.66 257.44 L182.15 255.62 L188.68 254.14 L195.23 252.98 L201.81 252.16 L208.4 251.66 L215 251.5 L221.6 251.66 L228.19 252.16 L234.77 252.98 L241.32 254.14 L247.85 255.62 L254.34 257.44 L260.78 259.59 L267.17 262.06 L273.51 264.87 L279.78 268 L285.97 271.46 L292.09 275.26 L298.11 279.38 L304.05 283.84 L309.88 288.62 L315.59 293.74 L321.2 299.19 L326.67 304.96 L332.02 311.06 L337.22 317.5 L342.28 324.26 L347.19 331.36 L351.93 338.78 L356.5 346.54 L360.9 354.62 L365.12 363.04 L369.14 371.78 L372.97 380.86 L376.59 390.26 L380 400" class="ln s-enl" style="stroke-width:3"/>
+<path d="M50 400 L116 202 L314 202 L380 400" class="ln" style="stroke-width:1.2;stroke-dasharray:5 4"/>
+<path d="M83 301 L215 202 L347 301" class="ln s-red" style="stroke-width:1.6"/>
+<path d="M149 251.5 L281 251.5" class="ln s-tra" style="stroke-width:1.6"/>
+<circle cx="50" cy="400" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="40" y="416" class="t t-s t-b" text-anchor="end">P0</text>
+<circle cx="116" cy="202" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="106" y="194" class="t t-s t-b" text-anchor="end">P1</text>
+<circle cx="314" cy="202" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="324" y="194" class="t t-s t-b" text-anchor="start">P2</text>
+<circle cx="380" cy="400" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="390" y="416" class="t t-s t-b" text-anchor="start">P3</text>
+<circle cx="83" cy="301" r="5" class="c-red" style="stroke-width:1.6"/>
+<circle cx="215" cy="202" r="5" class="c-red" style="stroke-width:1.6"/>
+<circle cx="347" cy="301" r="5" class="c-red" style="stroke-width:1.6"/>
+<circle cx="149" cy="251.5" r="5" class="c-tra" style="stroke-width:1.6"/>
+<circle cx="281" cy="251.5" r="5" class="c-tra" style="stroke-width:1.6"/>
+<circle cx="215" cy="251.5" r="7" class="c-apl" style="stroke-width:2.2"/>
+<text x="219" y="275.5" class="t t-s t-b k-apl" text-anchor="middle">(2,5; 2,25)</text>
+<text x="460" y="66" class="t t-b" text-anchor="start">Con t = 0,5, cada paso mezcla dos puntos: (1 − t)·A + t·B</text>
+<rect x="460" y="90" width="380" height="66" rx="8" class="caja"/>
+<circle cx="486" cy="123" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="486" y="127" class="t t-s t-b" text-anchor="middle">1</text>
+<text x="508" y="114" class="t t-b" text-anchor="start">Nivel 1: tres puntos</text>
+<text x="508" y="132" class="t t-mono t-s" text-anchor="start">(0,5; 1,5)   (2,5; 3)   (4,5; 1,5)</text>
+<text x="508" y="148" class="t t-s t-m" text-anchor="start">puntos medios de P0P1, P1P2 y P2P3</text>
+<line x1="650" y1="156" x2="650" y2="170" class="ln" style="stroke-width:1.4" marker-end="url(#c12b-m)"/>
+<rect x="460" y="172" width="380" height="66" rx="8" class="caja"/>
+<circle cx="486" cy="205" r="10" class="c-tra" style="stroke-width:1.6"/>
+<text x="486" y="209" class="t t-s t-b" text-anchor="middle">2</text>
+<text x="508" y="196" class="t t-b" text-anchor="start">Nivel 2: dos puntos</text>
+<text x="508" y="214" class="t t-mono t-s" text-anchor="start">(1,5; 2,25)   (3,5; 2,25)</text>
+<text x="508" y="230" class="t t-s t-m" text-anchor="start">puntos medios del nivel anterior</text>
+<line x1="650" y1="238" x2="650" y2="252" class="ln" style="stroke-width:1.4" marker-end="url(#c12b-m)"/>
+<rect x="460" y="254" width="380" height="66" rx="8" class="caja"/>
+<circle cx="486" cy="287" r="10" class="c-apl" style="stroke-width:1.6"/>
+<text x="486" y="291" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="508" y="278" class="t t-b" text-anchor="start">Nivel 3: un punto</text>
+<text x="508" y="296" class="t t-mono t-s" text-anchor="start">(2,5; 2,25)</text>
+<text x="508" y="312" class="t t-s t-m" text-anchor="start">es B(0,5), el punto de la curva</text>
+<rect x="460" y="340" width="380" height="100" rx="8" class="caja"/>
+<text x="476" y="362" class="t t-b" text-anchor="start">El mismo cálculo con otros valores de t</text>
+<text x="476" y="386" class="t t-s t-mono" text-anchor="start">t = 0,25</text>
+<text x="560" y="386" class="t t-s t-mono" text-anchor="start">(1,0625; 1,6875)</text>
+<text x="476" y="404" class="t t-s t-mono" text-anchor="start">t = 0,50</text>
+<text x="560" y="404" class="t t-s t-mono" text-anchor="start">(2,5; 2,25)</text>
+<text x="476" y="422" class="t t-s t-mono" text-anchor="start">t = 0,75</text>
+<text x="560" y="422" class="t t-s t-mono" text-anchor="start">(3,9375; 1,6875)</text>
+<text x="700" y="386" class="t t-s t-m" text-anchor="start">Simétrica:</text>
+<text x="700" y="404" class="t t-s t-m" text-anchor="start">t y 1 − t dan</text>
+<text x="700" y="422" class="t t-s t-m" text-anchor="start">alturas iguales</text>
+</svg></div><figcaption><b>De Casteljau, paso a paso.</b> Los tres niveles de interpolación lineal para <span class="math">t = 0{,}5</span> y el punto resultante, <span class="math">B(0{,}5) = (2{,}5;\ 2{,}25)</span>, sobre la curva verde. A la derecha, el mismo cálculo con <span class="math">t = 0{,}25</span>, que da <span class="math">(1{,}0625;\ 1{,}6875)</span>, y con <span class="math">t = 0{,}75</span>, que da <span class="math">(3{,}9375;\ 1{,}6875)</span>.</figcaption></figure><div class="prose"><p>La operación de cada paso es la <b>interpolación lineal</b> (<i>lerp</i>, de <i>linear interpolation</i>): mezclar dos puntos <span class="math">A</span> y <span class="math">B</span> según <span class="math">t</span>, es decir, <span class="math">(1 - t)\,A + t\,B</span>. El algoritmo es un doble bucle de unas pocas líneas, y funciona para cualquier número de puntos:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// De Casteljau: P es una lista de puntos [x, y] (o [x, y, z]); devuelve el punto de la curva en t</span>
+<span class="ln">function curvaBezier(P, t) {</span>
+<span class="ln">  let puntos = P;</span>
+<span class="ln">  while (puntos.length &gt; 1) {</span>
+<span class="ln">    const siguiente = [];</span>
+<span class="ln">    for (let i = 0; i &lt; puntos.length - 1; i++) {</span>
+<span class="ln">      const a = puntos[i], b = puntos[i + 1];</span>
+<span class="ln">      siguiente.push(a.map((v, k) =&gt; (1 - t) * v + t * b[k]));</span>
+<span class="ln">    }</span>
+<span class="ln">    puntos = siguiente;</span>
+<span class="ln">  }</span>
+<span class="ln">  return puntos[0];</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Si se expande esa cascada de mezclas, queda una suma ponderada de los puntos de control, con pesos que son los <b>polinomios de Bernstein</b> (<i>Bernstein polynomials</i>):</p><div class="math-display">C(t) = \sum_{i=0}^{n} B_i^n(t)\,P_i, \qquad B_i^n(t) = \binom{n}{i}\,t^i\,(1 - t)^{n-i}</div><p>Para la cúbica (<span class="math">n = 3</span>) en <span class="math">t = 0{,}5</span> los cuatro pesos son <span class="math">1/8,\ 3/8,\ 3/8,\ 1/8</span>: los puntos de control del medio pesan tres veces más que los de las puntas. Se puede comprobar con los datos de arriba: <span class="math">\tfrac18(0;0) + \tfrac38(1;3) + \tfrac38(4;3) + \tfrac18(5;0) = (2{,}5;\ 2{,}25)</span>. De Casteljau es más estable numéricamente (solo suma mezclas con pesos entre 0 y 1) y Bernstein es más corta de programar para un grado fijo. Dan el mismo punto.</p><p>Las curvas de Bézier tienen propiedades que las hacen cómodas de diseñar:</p><ul><li><b>Pasan por el primero y el último punto</b> de control, y <b>solo los atraen</b>: los intermedios no están sobre la curva.</li><li><b>Envolvente convexa</b> (<i>convex hull</i>): la curva siempre queda dentro del polígono convexo que forman sus puntos de control. Sirve para descartarla rápido en una prueba de visibilidad.</li><li><b>Tangentes en los extremos</b>: <span class="math">C'(0) = 3\,(P_1 - P_0)</span> y <span class="math">C'(1) = 3\,(P_3 - P_2)</span>. Para unir dos cúbicas con <span class="math">C^1</span>, <span class="math">P_2</span> del primer tramo, la unión y <span class="math">P_1</span> del siguiente deben estar alineados y a la misma distancia.</li><li><b>Subdivisión gratis</b>: los puntos que salen de De Casteljau son también los puntos de control de las dos mitades. Con <span class="math">t = 0{,}5</span>, la mitad izquierda tiene puntos de control <span class="math">(0;\ 0)</span>, <span class="math">(0{,}5;\ 1{,}5)</span>, <span class="math">(1{,}5;\ 2{,}25)</span> y <span class="math">(2{,}5;\ 2{,}25)</span>, y la derecha, <span class="math">(2{,}5;\ 2{,}25)</span>, <span class="math">(3{,}5;\ 2{,}25)</span>, <span class="math">(4{,}5;\ 1{,}5)</span> y <span class="math">(5;\ 0)</span>. El laboratorio lo muestra.</li></ul><p>Hoy las Bézier están en todas partes. Los trazos de SVG (<i>scalable vector graphics</i>, gráficos vectoriales escalables; <code>C</code> es una cúbica y <code>Q</code>, una cuadrática), los formatos de fuentes (TrueType usa cuadráticas; PostScript y los contornos cúbicos de OpenType, cúbicas), las curvas de animación de los editores de video y los suavizados de CSS (<i>cascading style sheets</i>, hojas de estilo en cascada; <code>cubic-bezier(...)</code>) son curvas de Bézier cúbicas.</p></div><div class="lab" id="12-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arrastra los puntos de control de una curva de Bézier y mira la construcción de De Casteljau paso a paso</h3></div><p class="hint">Con los valores iniciales (<span class="math">t = 0{,}5</span>, cuatro puntos) el último punto cae en <span class="math">(2{,}5;\ 2{,}25)</span>. Mueve <span class="math">t</span> de 0 a 1 y mira cómo los niveles de la construcción se deslizan. Arrastra <span class="math">P_1</span> y <span class="math">P_2</span> y comprueba que la curva solo los atrae. Activa «Partir la curva en t»: las dos mitades son curvas de Bézier completas, cada una con sus cuatro puntos de control. Cambia a 3 puntos (cuadrática) y a 5 (cuártica).</p><style>
+[id="12-lab-1"] .c12a-svg{width:100%;height:auto;display:block;background:var(--paper);border-radius:8px;touch-action:none;user-select:none}
+[id="12-lab-1"] .c12a-svg text{font-family:var(--f-display);fill:var(--ink)}
+[id="12-lab-1"] .c12a-svg .m{fill:var(--muted)}
+[id="12-lab-1"] .c12a-svg circle.h{cursor:grab;fill:var(--card);stroke:var(--ink);stroke-width:2.2}
+[id="12-lab-1"] .c12a-svg circle.h:focus,[id="12-lab-1"] .c12a-svg circle.h.sel{stroke:var(--accent);stroke-width:3.4;outline:none}
+[id="12-lab-1"] .c12a-chk{display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)}
+</style>
+<div class="opciones">
+  <label>Puntos de control
+    <select id="c12a-n">
+      <option value="3">3 (curva cuadrática)</option>
+      <option value="4" selected>4 (curva cúbica)</option>
+      <option value="5">5 (curva cuártica)</option>
+    </select>
+  </label>
+  <label class="c12a-chk" style="display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)"><input type="checkbox" id="c12a-con" checked> Mostrar la construcción de De Casteljau</label>
+  <label class="c12a-chk" style="display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)"><input type="checkbox" id="c12a-div"> Partir la curva en t en dos curvas</label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="c12a-t">Parámetro t</label><output id="c12a-t-o"></output><input type="range" id="c12a-t" min="0" max="1" step="0.01" value="0.5"></div>
+</div>
+<div class="btns">
+  <button type="button" id="c12a-play" aria-pressed="false">Animar t</button>
+  <button type="button" id="c12a-reset">Restaurar los puntos</button>
+</div>
+<svg class="c12a-svg" id="c12a-svg" viewBox="0 0 640 460" role="img" aria-label="Curva de Bézier con sus puntos de control arrastrables y la construcción de De Casteljau en el valor de t elegido: los niveles de interpolación lineal y el punto final de la curva"></svg>
+<div class="readout texto" id="c12a-out" aria-live="polite"></div>
+<p class="hint">Arrastra los círculos blancos (o enfócalos con la tecla Tab y muévelos con las flechas). Cada nivel de la construcción es una poligonal con un punto menos que el anterior; el último punto es B(t). La poligonal del penúltimo nivel es tangente a la curva en ese punto.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Evalúa una curva de Bézier con De Casteljau y con Bernstein y comprueba que dan el mismo punto</h3></div><p>Vas a guardar un programa de Node.js de unas 30 líneas que repite el cálculo del capítulo, nivel por nivel. No necesita instalar paquetes: solo Node.js (descárgalo de nodejs.org si no lo tienes). Guárdalo como <code>bezier.js</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const P = [[0, 0], [1, 3], [4, 3], [5, 0]];</span>
+<span class="ln">const t = Number(process.argv[2] ?? 0.5);</span>
+<span class="ln"></span>
+<span class="ln">function mezclar(a, b, t) {</span>
+<span class="ln">  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function casteljau(puntos, t) {</span>
+<span class="ln">  let nivel = 0;</span>
+<span class="ln">  while (puntos.length &gt; 1) {</span>
+<span class="ln">    const sig = [];</span>
+<span class="ln">    for (let i = 0; i &lt; puntos.length - 1; i++) sig.push(mezclar(puntos[i], puntos[i + 1], t));</span>
+<span class="ln">    puntos = sig;</span>
+<span class="ln">    nivel++;</span>
+<span class="ln">    console.log("nivel", nivel, JSON.stringify(puntos));</span>
+<span class="ln">  }</span>
+<span class="ln">  return puntos[0];</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function bernstein(P, t) {</span>
+<span class="ln">  const s = 1 - t;</span>
+<span class="ln">  const B = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];</span>
+<span class="ln">  return [0, 1].map((k) =&gt; P.reduce((suma, p, i) =&gt; suma + B[i] * p[k], 0));</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">console.log("De Casteljau en t =", t);</span>
+<span class="ln">const a = casteljau(P, t);</span>
+<span class="ln">const b = bernstein(P, t);</span>
+<span class="ln">console.log("punto por De Casteljau:", a);</span>
+<span class="ln">console.log("punto por Bernstein:   ", b);</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 30 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node bezier.js</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node bezier.js 0.25</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node bezier.js 1</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> con <span class="math">t = 0{,}5</span> el nivel 1 es <code>[[0.5,1.5],[2.5,3],[4.5,1.5]]</code>, el nivel 2 <code>[[1.5,2.25],[3.5,2.25]]</code> y el punto <code>[2.5, 2.25]</code>, igual por los dos caminos. Con <span class="math">t = 0{,}25</span> sale <code>[1.0625, 1.6875]</code>. Con <span class="math">t = 1</span> el punto es <code>[5, 0]</code>: la curva termina en <span class="math">P_3</span>. Cambia un punto de control (por ejemplo, <span class="math">P_1</span> a <code>[1, 6]</code>) y comprueba que los dos métodos siguen coincidiendo. Node muestra los números con punto decimal; el capítulo los escribe con coma.</p></div></section>
+<section><h2>B-splines y NURBS</h2><div class="prose"><p>Las curvas de Bézier tienen un problema: <b>cada punto de control afecta toda la curva</b>. Si se mueve <span class="math">P_1</span>, cambia el punto de la curva en cualquier <span class="math">t</span> distinto de 0 y 1. Para formas largas, como el casco de un barco o una trayectoria de cámara, habría que usar un grado muy alto (que oscila y es caro) o unir muchas Bézier a mano cuidando la continuidad en cada unión.</p><p>Las <b>B-splines</b> (<i>B-splines</i>, de <i>basis splines</i>, nombre de Isaac Schoenberg) resuelven ambas cosas: una sola curva definida por muchos puntos de control, de grado fijo (en general cúbica), con continuidad <span class="math">C^2</span> <b>automática</b> y <b>control local</b>. Cada punto de control tiene una función de peso (la <b>función base</b>, <i>basis function</i>) que vale cero fuera de un intervalo corto: un punto de control de una B-spline cúbica solo influye sobre cuatro intervalos de la curva.</p></div><figure class="fig fig-esquema" id="12-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="B-splines cúbicas. A la izquierda, la función base cúbica uniforme, hecha de cuatro tramos polinómicos sobre cuatro intervalos del vector de nudos, con valores 1/6, 2/3 y 1/6 en los nudos interiores. A la derecha, una curva B-spline cúbica de ocho puntos de control con cinco tramos; al mover el punto P4 solo cambian los cuatro tramos que lo usan y el primer tramo queda igual." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">B-SPLINES: UNA FUNCIÓN BASE CON SOPORTE LOCAL, Y UNA CURVA QUE SOLO SE MUEVE DONDE LA TOCAS</text>
+<rect x="20" y="40" width="330" height="360" rx="8" class="caja"/>
+<text x="36" y="64" class="t t-b" text-anchor="start">Función base cúbica N(u)</text>
+<path d="M50 310 L51.55 310 L53.1 309.99 L54.65 309.98 L56.2 309.96 L57.75 309.91 L59.3 309.85 L60.85 309.76 L62.4 309.64 L63.95 309.49 L65.5 309.3 L67.05 309.06 L68.6 308.79 L70.15 308.46 L71.7 308.07 L73.25 307.63 L74.8 307.12 L76.35 306.55 L77.9 305.9 L79.45 305.18 L81 304.38 L82.55 303.49 L84.1 302.51 L85.65 301.45 L87.2 300.28 L88.75 299.01 L90.3 297.64 L91.85 296.16 L93.4 294.57 L94.95 292.85 L96.5 291.02 L98.05 289.05 L99.6 286.96 L101.15 284.73 L102.7 282.36 L104.25 279.85 L105.8 277.2 L107.35 274.38 L108.9 271.42 L110.45 268.29 L112 265" class="ln s-red" style="stroke-width:3"/>
+<path d="M112 265 L113.55 261.54 L115.1 257.93 L116.65 254.17 L118.2 250.29 L119.75 246.28 L121.3 242.17 L122.85 237.96 L124.4 233.68 L125.95 229.33 L127.5 224.92 L129.05 220.47 L130.6 216 L132.15 211.5 L133.7 207 L135.25 202.51 L136.8 198.04 L138.35 193.6 L139.9 189.21 L141.45 184.88 L143 180.63 L144.55 176.45 L146.1 172.37 L147.65 168.41 L149.2 164.56 L150.75 160.85 L152.3 157.29 L153.85 153.88 L155.4 150.66 L156.95 147.61 L158.5 144.77 L160.05 142.13 L161.6 139.72 L163.15 137.55 L164.7 135.62 L166.25 133.96 L167.8 132.57 L169.35 131.46 L170.9 130.66 L172.45 130.17 L174 130" class="ln s-fis" style="stroke-width:3"/>
+<path d="M174 130 L175.55 130.17 L177.1 130.66 L178.65 131.46 L180.2 132.56 L181.75 133.96 L183.3 135.62 L184.85 137.55 L186.4 139.72 L187.95 142.13 L189.5 144.77 L191.05 147.61 L192.6 150.65 L194.15 153.88 L195.7 157.29 L197.25 160.85 L198.8 164.56 L200.35 168.41 L201.9 172.37 L203.45 176.45 L205 180.62 L206.55 184.88 L208.1 189.21 L209.65 193.6 L211.2 198.04 L212.75 202.51 L214.3 207 L215.85 211.5 L217.4 215.99 L218.95 220.47 L220.5 224.92 L222.05 229.33 L223.6 233.68 L225.15 237.96 L226.7 242.17 L228.25 246.28 L229.8 250.28 L231.35 254.17 L232.9 257.93 L234.45 261.54 L236 265" class="ln s-enl" style="stroke-width:3"/>
+<path d="M236 265 L237.55 268.29 L239.1 271.42 L240.65 274.38 L242.2 277.19 L243.75 279.85 L245.3 282.36 L246.85 284.73 L248.4 286.96 L249.95 289.05 L251.5 291.02 L253.05 292.85 L254.6 294.56 L256.15 296.16 L257.7 297.64 L259.25 299.01 L260.8 300.28 L262.35 301.45 L263.9 302.51 L265.45 303.49 L267 304.37 L268.55 305.18 L270.1 305.9 L271.65 306.55 L273.2 307.12 L274.75 307.63 L276.3 308.07 L277.85 308.46 L279.4 308.78 L280.95 309.06 L282.5 309.3 L284.05 309.49 L285.6 309.64 L287.15 309.76 L288.7 309.85 L290.25 309.91 L291.8 309.95 L293.35 309.98 L294.9 309.99 L296.45 310 L298 310" class="ln s-tra" style="stroke-width:3"/>
+<line x1="42" y1="310" x2="322.8" y2="310" class="ln"/>
+<line x1="50" y1="310" x2="50" y2="315" class="ln"/>
+<text x="50" y="330" class="t t-s t-m" text-anchor="middle">u0</text>
+<line x1="112" y1="310" x2="112" y2="315" class="ln"/>
+<text x="112" y="330" class="t t-s t-m" text-anchor="middle">u1</text>
+<line x1="174" y1="310" x2="174" y2="315" class="ln"/>
+<text x="174" y="330" class="t t-s t-m" text-anchor="middle">u2</text>
+<line x1="236" y1="310" x2="236" y2="315" class="ln"/>
+<text x="236" y="330" class="t t-s t-m" text-anchor="middle">u3</text>
+<line x1="298" y1="310" x2="298" y2="315" class="ln"/>
+<text x="298" y="330" class="t t-s t-m" text-anchor="middle">u4</text>
+<circle cx="112" cy="265" r="3.5" class="caja" style="stroke-width:1.6"/>
+<text x="120" y="257" class="t t-s t-mono" text-anchor="start">1/6</text>
+<circle cx="174" cy="130" r="3.5" class="caja" style="stroke-width:1.6"/>
+<text x="174" y="122" class="t t-s t-mono" text-anchor="middle">2/3</text>
+<circle cx="236" cy="265" r="3.5" class="caja" style="stroke-width:1.6"/>
+<text x="244" y="257" class="t t-s t-mono" text-anchor="start">1/6</text>
+<text x="36" y="346" class="t t-s t-m" text-anchor="start">Vale 0 fuera de [u0, u4]: cada punto de control</text>
+<text x="36" y="362" class="t t-s t-m" text-anchor="start">solo influye en cuatro intervalos.</text>
+<text x="36" y="382" class="t t-s t-m" text-anchor="start">Suma de las cuatro bases en cada u: 1.</text>
+<rect x="370" y="40" width="470" height="360" rx="8" class="caja"/>
+<text x="386" y="64" class="t t-b" text-anchor="start">Curva con 8 puntos de control (5 tramos)</text>
+<path d="M453.73 252.61 L456.13 252.56 L458.54 252.81 L460.96 253.33 L463.4 254.1 L465.86 255.09 L468.33 256.26 L470.82 257.6 L473.31 259.07 L475.82 260.65 L478.34 262.32 L480.88 264.03 L483.42 265.78 L485.97 267.53 L488.53 269.24 L491.09 270.91 L493.66 272.49 L496.24 273.96 L498.83 275.3 L501.42 276.47 L504.01 277.46 L506.6 278.23 L509.2 278.75 L511.8 279 L514.4 278.95" class="ln s-red" style="stroke-width:3"/>
+<path d="M514.4 278.95 L517 278.59 L519.6 277.93 L522.2 276.99 L524.79 275.81 L527.38 274.42 L529.97 272.83 L532.56 271.08 L535.14 269.2 L537.71 267.2 L540.27 265.13 L542.83 263 L545.38 260.84 L547.92 258.68 L550.46 256.55 L552.98 254.48 L555.49 252.48 L557.98 250.6 L560.47 248.85 L562.94 247.26 L565.4 245.87 L567.84 244.69 L570.26 243.75 L572.67 243.09 L575.07 242.73" class="ln s-fis" style="stroke-width:3"/>
+<path d="M514.4 278.95 L517 278.59 L519.6 277.92 L522.2 276.96 L524.79 275.74 L527.38 274.27 L529.97 272.57 L532.56 270.67 L535.14 268.59 L537.71 266.33 L540.27 263.94 L542.83 261.41 L545.38 258.78 L547.92 256.07 L550.46 253.29 L552.98 250.46 L555.49 247.61 L557.98 244.75 L560.47 241.9 L562.94 239.09 L565.4 236.34 L567.84 233.66 L570.26 231.07 L572.67 228.6 L575.07 226.26" class="ln s-fis" style="stroke-width:2;stroke-dasharray:5 4"/>
+<path d="M575.07 242.73 L577.44 242.68 L579.8 242.93 L582.14 243.46 L584.47 244.23 L586.78 245.23 L589.08 246.42 L591.37 247.78 L593.65 249.28 L595.92 250.9 L598.19 252.62 L600.44 254.39 L602.69 256.21 L604.94 258.04 L607.18 259.85 L609.42 261.63 L611.66 263.34 L613.9 264.96 L616.14 266.46 L618.38 267.82 L620.63 269.01 L622.88 270 L625.13 270.77 L627.4 271.29 L629.67 271.54" class="ln s-enl" style="stroke-width:3"/>
+<path d="M575.07 226.26 L577.44 224.07 L579.8 222.03 L582.14 220.14 L584.47 218.39 L586.78 216.77 L589.08 215.29 L591.37 213.93 L593.65 212.69 L595.92 211.57 L598.19 210.56 L600.44 209.66 L602.69 208.87 L604.94 208.17 L607.18 207.57 L609.42 207.05 L611.66 206.62 L613.9 206.27 L616.14 206 L618.38 205.79 L620.63 205.66 L622.88 205.58 L625.13 205.56 L627.4 205.6 L629.67 205.68" class="ln s-enl" style="stroke-width:2;stroke-dasharray:5 4"/>
+<path d="M629.67 271.54 L631.95 271.5 L634.23 271.18 L636.53 270.62 L638.83 269.82 L641.15 268.83 L643.47 267.67 L645.79 266.36 L648.12 264.93 L650.46 263.4 L652.81 261.79 L655.15 260.14 L657.51 258.47 L659.87 256.81 L662.23 255.17 L664.6 253.59 L666.97 252.09 L669.34 250.69 L671.71 249.43 L674.09 248.32 L676.47 247.4 L678.85 246.68 L681.23 246.19 L683.62 245.96 L686 246.02" class="ln s-tra" style="stroke-width:3"/>
+<path d="M629.67 205.68 L631.95 205.8 L634.23 205.97 L636.53 206.2 L638.83 206.47 L641.15 206.81 L643.47 207.21 L645.79 207.67 L648.12 208.21 L650.46 208.82 L652.81 209.51 L655.15 210.28 L657.51 211.13 L659.87 212.08 L662.23 213.12 L664.6 214.26 L666.97 215.5 L669.34 216.84 L671.71 218.3 L674.09 219.87 L676.47 221.55 L678.85 223.36 L681.23 225.29 L683.62 227.36 L686 229.55" class="ln s-tra" style="stroke-width:2;stroke-dasharray:5 4"/>
+<path d="M686 246.02 L688.38 246.38 L690.77 247.02 L693.15 247.91 L695.53 249.04 L697.91 250.38 L700.29 251.9 L702.66 253.57 L705.03 255.38 L707.4 257.29 L709.77 259.29 L712.13 261.34 L714.49 263.41 L716.85 265.49 L719.19 267.56 L721.54 269.57 L723.88 271.51 L726.21 273.36 L728.53 275.08 L730.85 276.66 L733.17 278.06 L735.47 279.26 L737.77 280.24 L740.05 280.97 L742.33 281.42" class="ln s-apl" style="stroke-width:3"/>
+<path d="M686 229.55 L688.38 231.88 L690.77 234.33 L693.15 236.88 L695.53 239.51 L697.91 242.21 L700.29 244.95 L702.66 247.72 L705.03 250.5 L707.4 253.27 L709.77 256.02 L712.13 258.72 L714.49 261.35 L716.85 263.91 L719.19 266.36 L721.54 268.7 L723.88 270.9 L726.21 272.95 L728.53 274.82 L730.85 276.51 L733.17 277.98 L735.47 279.23 L737.77 280.23 L740.05 280.97 L742.33 281.42" class="ln s-apl" style="stroke-width:2;stroke-dasharray:5 4"/>
+<path d="M400 320.12 L452 221.32 L514.4 310.24 L576.8 211.44 L628.8 300.36 L686 216.38 L743.2 310.24 L795.2 231.2" class="ln" style="stroke-width:.9;opacity:.6"/>
+<circle cx="400" cy="320.12" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="400" y="338.12" class="t t-s t-b" text-anchor="middle">P0</text>
+<circle cx="452" cy="221.32" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="452" y="211.32" class="t t-s t-b" text-anchor="middle">P1</text>
+<circle cx="514.4" cy="310.24" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="514.4" y="328.24" class="t t-s t-b" text-anchor="middle">P2</text>
+<circle cx="576.8" cy="211.44" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="576.8" y="201.44" class="t t-s t-b" text-anchor="middle">P3</text>
+<circle cx="628.8" cy="300.36" r="5" class="c-apl" style="stroke-width:1.6"/>
+<text x="628.8" y="318.36" class="t t-s t-b" text-anchor="middle">P4</text>
+<circle cx="686" cy="216.38" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="686" y="206.38" class="t t-s t-b" text-anchor="middle">P5</text>
+<circle cx="743.2" cy="310.24" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="743.2" y="328.24" class="t t-s t-b" text-anchor="middle">P6</text>
+<circle cx="795.2" cy="231.2" r="5" class="caja" style="stroke-width:1.6"/>
+<text x="795.2" y="221.2" class="t t-s t-b" text-anchor="middle">P7</text>
+<circle cx="628.8" cy="201.56" r="5" class="c-apl" style="stroke-width:1.6;stroke-dasharray:2 2"/>
+<text x="618.8" y="193.56" class="t t-s k-apl" text-anchor="end">P4 movido</text>
+<text x="386" y="380" class="t t-s t-m" text-anchor="start">Línea llena: antes. Línea punteada: tras mover P4. El primer tramo (rojo) no se mueve.</text>
+</svg></div><figcaption><b>B-splines.</b> A la izquierda, la función base cúbica uniforme: cuatro trozos de polinomio (cada color es uno) sobre cuatro intervalos, con valores <span class="math">1/6</span>, <span class="math">2/3</span> y <span class="math">1/6</span> en los nudos interiores, y cero fuera. A la derecha, una curva con ocho puntos de control y cinco tramos; al mover <span class="math">P_4</span> cambian cuatro tramos (punteados) y el primero queda igual.</figcaption></figure><div class="prose"><p>La idea es la misma de Bézier, con otra base. En una B-spline de grado <span class="math">k</span> con puntos de control <span class="math">P_i</span>:</p><div class="math-display">C(u) = \sum_{i} N_{i,k}(u)\,P_i</div><p>donde las funciones base <span class="math">N_{i,k}</span> se definen con una <b>lista de nudos</b> (<i>knot vector</i>), una secuencia creciente de valores de <span class="math">u</span> que marcan dónde empalma un tramo con el siguiente. Si los nudos están equiespaciados, la B-spline es <b>uniforme</b> y todas las funciones base son copias desplazadas de una sola (la de la izquierda del diagrama). Si no lo están, es <b>no uniforme</b>: se puede repetir un nudo para bajar la continuidad en un punto y obtener una esquina a propósito. Con nudos repetidos al principio y al final, la curva empieza y termina en los puntos extremos, como una Bézier; de hecho, una B-spline sin nudos interiores es una Bézier. Las bases se calculan con la recursión de Cox y de Boor, y el análogo de De Casteljau para evaluar un punto se llama <b>algoritmo de De Boor</b>.</p><p>Las <b>NURBS</b> (<i>non-uniform rational B-splines</i>, B-splines racionales no uniformes) agregan un <b>peso</b> <span class="math">w_i</span> a cada punto de control y dividen:</p><div class="math-display">C(u) = \frac{\sum_i N_{i,k}(u)\,w_i\,P_i}{\sum_i N_{i,k}(u)\,w_i}</div><p>Subir el peso de un punto atrae la curva hacia ese punto; con todos los pesos iguales, la NURBS es una B-spline normal. El motivo para dividir es que las curvas polinómicas <b>no pueden</b> representar exactamente un círculo o una elipse, y las racionales sí. Un cuarto de círculo es una cuadrática racional con puntos de control <span class="math">(1;0)</span>, <span class="math">(1;1)</span>, <span class="math">(0;1)</span> y pesos <span class="math">1,\ \sqrt2/2,\ 1</span>: el punto en <span class="math">t = 0{,}5</span> está exactamente a distancia 1 del origen. Sin pesos, la misma poligonal da un punto a distancia 1,06 (un 6 % de error). Por eso los programas de <b>CAD</b> (<i>computer-aided design</i>, diseño asistido por computadora), como los que se usan para modelar piezas mecánicas o carrocerías, trabajan con NURBS: una rueda tiene que ser redonda y no «casi».</p><p>En gráficos en tiempo real las NURBS casi no se usan: el hardware quiere triángulos. Se usan para <b>diseñar</b>, y de allí se exporta una malla.</p></div></section>
+<section><h2>Superficies de Bézier y de producto tensorial</h2><div class="prose"><p>Pasar de curvas a superficies es repetir la idea en dos direcciones. Una <b>superficie de producto tensorial</b> (<i>tensor-product surface</i>) toma una cuadrícula de puntos de control y mezcla primero a lo largo de una fila de puntos con <span class="math">u</span>, y luego entre las filas resultantes con <span class="math">v</span>. Con curvas cúbicas en las dos direcciones se obtiene el <b>parche de Bézier bicúbico</b> (<i>bicubic Bézier patch</i>): una red de <span class="math">4 \times 4 = 16</span> puntos <span class="math">P_{ij}</span> y una superficie</p><div class="math-display">S(u, v) = \sum_{i=0}^{3}\sum_{j=0}^{3} B_i(u)\,B_j(v)\,P_{ij}, \qquad u, v \in [0, 1]</div><p>La superficie pasa por las cuatro esquinas y es atraída, no atravesada, por los otros doce puntos. Los cuatro lados del parche son curvas de Bézier cúbicas: las que definen las cuatro filas y columnas del borde.</p></div><figure class="fig fig-esquema" id="12-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Un parche de Bézier bicúbico. A la izquierda, la red de 4 por 4 puntos de control con la superficie que define: la superficie pasa por las cuatro esquinas, pero no por los otros doce puntos. A la derecha, el teselado: con n igual a 6 cada parche se evalúa en una cuadrícula de 7 por 7, 49 vértices y 72 triángulos; los 32 parches de la tetera dan 1.568 vértices, y 2.256 triángulos porque 48 son degenerados y se descartan." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN PARCHE BICÚBICO: 16 PUNTOS DE CONTROL, UNA SUPERFICIE Y SU TESELADO</text>
+<rect x="20" y="40" width="520" height="380" rx="8" class="caja"/>
+<path d="M60 352 L71.5 334.3 L83 318 L94.5 303.1 L106 289.6 L117.5 277.5 L129 266.8 L140.5 257.5 L152 249.6 L163.5 243.1 L175 238 L186.5 234.3 L198 232" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M60 352 L85 344.3 L110 338 L135 333.1 L160 329.6 L185 327.5 L210 326.8 L235 327.5 L260 329.6 L285 333.1 L310 338 L335 344.3 L360 352" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M85 344.3 L96.5 324.25 L108 306.02 L119.5 289.62 L131 275.06 L142.5 262.31 L154 251.4 L165.5 242.31 L177 235.06 L188.5 229.62 L200 226.02 L211.5 224.25 L223 224.3" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M71.5 334.3 L96.5 324.25 L121.5 316.02 L146.5 309.62 L171.5 305.06 L196.5 302.31 L221.5 301.4 L246.5 302.31 L271.5 305.06 L296.5 309.62 L321.5 316.02 L346.5 324.25 L371.5 334.3" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M110 338 L121.5 316.02 L133 296.22 L144.5 278.6 L156 263.16 L167.5 249.89 L179 238.8 L190.5 229.89 L202 223.16 L213.5 218.6 L225 216.22 L236.5 216.02 L248 218" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M83 318 L108 306.02 L133 296.22 L158 288.6 L183 283.16 L208 279.89 L233 278.8 L258 279.89 L283 283.16 L308 288.6 L333 296.22 L358 306.02 L383 318" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M135 333.1 L146.5 309.62 L158 288.6 L169.5 270.02 L181 253.9 L192.5 240.23 L204 229 L215.5 220.22 L227 213.9 L238.5 210.02 L250 208.6 L261.5 209.62 L273 213.1" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M94.5 303.1 L119.5 289.62 L144.5 278.6 L169.5 270.02 L194.5 263.9 L219.5 260.23 L244.5 259 L269.5 260.23 L294.5 263.9 L319.5 270.02 L344.5 278.6 L369.5 289.62 L394.5 303.1" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M160 329.6 L171.5 305.06 L183 283.16 L194.5 263.9 L206 247.29 L217.5 233.32 L229 222 L240.5 213.32 L252 207.29 L263.5 203.9 L275 203.16 L286.5 205.06 L298 209.6" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M106 289.6 L131 275.06 L156 263.16 L181 253.9 L206 247.29 L231 243.32 L256 242 L281 243.32 L306 247.29 L331 253.9 L356 263.16 L381 275.06 L406 289.6" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M185 327.5 L196.5 302.31 L208 279.89 L219.5 260.23 L231 243.32 L242.5 229.18 L254 217.8 L265.5 209.18 L277 203.32 L288.5 200.23 L300 199.89 L311.5 202.31 L323 207.5" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M117.5 277.5 L142.5 262.31 L167.5 249.89 L192.5 240.23 L217.5 233.32 L242.5 229.18 L267.5 227.8 L292.5 229.18 L317.5 233.32 L342.5 240.23 L367.5 249.89 L392.5 262.31 L417.5 277.5" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M210 326.8 L221.5 301.4 L233 278.8 L244.5 259 L256 242 L267.5 227.8 L279 216.4 L290.5 207.8 L302 202 L313.5 199 L325 198.8 L336.5 201.4 L348 206.8" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M129 266.8 L154 251.4 L179 238.8 L204 229 L229 222 L254 217.8 L279 216.4 L304 217.8 L329 222 L354 229 L379 238.8 L404 251.4 L429 266.8" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M235 327.5 L246.5 302.31 L258 279.89 L269.5 260.23 L281 243.32 L292.5 229.18 L304 217.8 L315.5 209.18 L327 203.32 L338.5 200.22 L350 199.89 L361.5 202.31 L373 207.5" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M140.5 257.5 L165.5 242.31 L190.5 229.89 L215.5 220.22 L240.5 213.32 L265.5 209.18 L290.5 207.8 L315.5 209.18 L340.5 213.32 L365.5 220.22 L390.5 229.89 L415.5 242.31 L440.5 257.5" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M260 329.6 L271.5 305.06 L283 283.16 L294.5 263.9 L306 247.29 L317.5 233.32 L329 222 L340.5 213.32 L352 207.29 L363.5 203.9 L375 203.16 L386.5 205.06 L398 209.6" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M152 249.6 L177 235.06 L202 223.16 L227 213.9 L252 207.29 L277 203.32 L302 202 L327 203.32 L352 207.29 L377 213.9 L402 223.16 L427 235.06 L452 249.6" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M285 333.1 L296.5 309.62 L308 288.6 L319.5 270.02 L331 253.9 L342.5 240.23 L354 229 L365.5 220.22 L377 213.9 L388.5 210.02 L400 208.6 L411.5 209.62 L423 213.1" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M163.5 243.1 L188.5 229.62 L213.5 218.6 L238.5 210.02 L263.5 203.9 L288.5 200.23 L313.5 199 L338.5 200.22 L363.5 203.9 L388.5 210.02 L413.5 218.6 L438.5 229.62 L463.5 243.1" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M310 338 L321.5 316.02 L333 296.22 L344.5 278.6 L356 263.16 L367.5 249.89 L379 238.8 L390.5 229.89 L402 223.16 L413.5 218.6 L425 216.22 L436.5 216.02 L448 218" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M175 238 L200 226.02 L225 216.22 L250 208.6 L275 203.16 L300 199.89 L325 198.8 L350 199.89 L375 203.16 L400 208.6 L425 216.22 L450 226.02 L475 238" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M335 344.3 L346.5 324.25 L358 306.02 L369.5 289.62 L381 275.06 L392.5 262.31 L404 251.4 L415.5 242.31 L427 235.06 L438.5 229.62 L450 226.02 L461.5 224.25 L473 224.3" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M186.5 234.3 L211.5 224.25 L236.5 216.02 L261.5 209.62 L286.5 205.06 L311.5 202.31 L336.5 201.4 L361.5 202.31 L386.5 205.06 L411.5 209.62 L436.5 216.02 L461.5 224.25 L486.5 234.3" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M360 352 L371.5 334.3 L383 318 L394.5 303.1 L406 289.6 L417.5 277.5 L429 266.8 L440.5 257.5 L452 249.6 L463.5 243.1 L475 238 L486.5 234.3 L498 232" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M198 232 L223 224.3 L248 218 L273 213.1 L298 209.6 L323 207.5 L348 206.8 L373 207.5 L398 209.6 L423 213.1 L448 218 L473 224.3 L498 232" class="ln s-enl" style="stroke-width:1;opacity:.8"/>
+<path d="M60 352 L106 278.4 L152 238.4 L198 232" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M60 352 L160 318.4 L260 318.4 L360 352" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M160 318.4 L206 200 L252 160 L298 198.4" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M106 278.4 L206 200 L306 200 L406 278.4" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M260 318.4 L306 200 L352 160 L398 198.4" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M152 238.4 L252 160 L352 160 L452 238.4" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M360 352 L406 278.4 L452 238.4 L498 232" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<path d="M198 232 L298 198.4 L398 198.4 L498 232" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<circle cx="60" cy="352" r="6" class="c-apl" style="stroke-width:1.6"/>
+<text x="53" y="344" class="t t-xs" text-anchor="end">P00</text>
+<circle cx="106" cy="278.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="99" y="270.4" class="t t-xs" text-anchor="end">P01</text>
+<circle cx="152" cy="238.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="145" y="230.4" class="t t-xs" text-anchor="end">P02</text>
+<circle cx="198" cy="232" r="6" class="c-apl" style="stroke-width:1.6"/>
+<text x="191" y="224" class="t t-xs" text-anchor="end">P03</text>
+<circle cx="160" cy="318.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="153" y="310.4" class="t t-xs" text-anchor="end">P10</text>
+<circle cx="206" cy="200" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="199" y="192" class="t t-xs" text-anchor="end">P11</text>
+<circle cx="252" cy="160" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="245" y="152" class="t t-xs" text-anchor="end">P12</text>
+<circle cx="298" cy="198.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="291" y="190.4" class="t t-xs" text-anchor="end">P13</text>
+<circle cx="260" cy="318.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="253" y="310.4" class="t t-xs" text-anchor="end">P20</text>
+<circle cx="306" cy="200" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="299" y="192" class="t t-xs" text-anchor="end">P21</text>
+<circle cx="352" cy="160" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="345" y="152" class="t t-xs" text-anchor="end">P22</text>
+<circle cx="398" cy="198.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="391" y="190.4" class="t t-xs" text-anchor="end">P23</text>
+<circle cx="360" cy="352" r="6" class="c-apl" style="stroke-width:1.6"/>
+<text x="353" y="344" class="t t-xs" text-anchor="end">P30</text>
+<circle cx="406" cy="278.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="399" y="270.4" class="t t-xs" text-anchor="end">P31</text>
+<circle cx="452" cy="238.4" r="4.5" class="caja" style="stroke-width:1.6"/>
+<text x="445" y="230.4" class="t t-xs" text-anchor="end">P32</text>
+<circle cx="498" cy="232" r="6" class="c-apl" style="stroke-width:1.6"/>
+<text x="491" y="224" class="t t-xs" text-anchor="end">P33</text>
+<text x="36" y="64" class="t t-b" text-anchor="start">La red de control (16 puntos) y la superficie</text>
+<text x="36" y="402" class="t t-s t-m" text-anchor="start">Rojo: las 4 esquinas, que sí están en la superficie. El resto solo la atrae.</text>
+<rect x="560" y="40" width="280" height="380" rx="8" class="caja"/>
+<text x="576" y="64" class="t t-b" text-anchor="start">Teselado con n = 6</text>
+<line x1="590" y1="100" x2="782" y2="100" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="100" x2="590" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="132" x2="782" y2="132" class="ln" style="stroke-width:1"/>
+<line x1="622" y1="100" x2="622" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="164" x2="782" y2="164" class="ln" style="stroke-width:1"/>
+<line x1="654" y1="100" x2="654" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="196" x2="782" y2="196" class="ln" style="stroke-width:1"/>
+<line x1="686" y1="100" x2="686" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="228" x2="782" y2="228" class="ln" style="stroke-width:1"/>
+<line x1="718" y1="100" x2="718" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="260" x2="782" y2="260" class="ln" style="stroke-width:1"/>
+<line x1="750" y1="100" x2="750" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="292" x2="782" y2="292" class="ln" style="stroke-width:1"/>
+<line x1="782" y1="100" x2="782" y2="292" class="ln" style="stroke-width:1"/>
+<rect x="654" y="164" width="32" height="32" rx="0" class="c-fis" style="opacity:.5"/>
+<line x1="654" y1="196" x2="686" y2="164" class="ln s-apl" style="stroke-width:1.8"/>
+<text x="694" y="178" class="t t-s" text-anchor="start">1 casilla =</text>
+<text x="694" y="192" class="t t-s" text-anchor="start">2 triángulos</text>
+<text x="576" y="320" class="t t-s t-mono" text-anchor="start">7 × 7 = 49 vértices</text>
+<text x="576" y="338" class="t t-s t-mono" text-anchor="start">6 × 6 × 2 = 72 triángulos</text>
+<text x="576" y="362" class="t t-s t-b" text-anchor="start">× 32 parches:</text>
+<text x="576" y="380" class="t t-s t-mono" text-anchor="start">1.568 vértices</text>
+<text x="576" y="398" class="t t-s t-mono" text-anchor="start">2.304 − 48 degenerados = 2.256</text>
+</svg></div><figcaption><b>Un parche bicúbico.</b> A la izquierda, la red de control de <span class="math">4 \times 4</span> puntos y la superficie que define; en rosado, las cuatro esquinas, que sí están sobre la superficie. A la derecha, el teselado con <span class="math">n = 6</span>: una cuadrícula de <span class="math">7 \times 7</span> vértices y <span class="math">6 \times 6 \times 2 = 72</span> triángulos por parche.</figcaption></figure><div class="prose"><p>La tetera del curso es exactamente esto. Sus datos son 32 parches bicúbicos de 16 puntos cada uno (512 referencias) que comparten 290 puntos de control únicos, porque los parches vecinos usan los mismos puntos en su borde. Según el orden de los datos del curso, son 4 parches del borde de la boca, 8 del cuerpo, 4 del asa, 4 del pico, 8 de la tapa y 4 del fondo. Martin Newell los digitalizó a mano en 1975 en la Universidad de Utah, a partir de una tetera real. Como eran pocos puntos y una forma muy curva, se volvió el objeto de prueba de la computación gráfica.</p><p>Para dibujar un parche se <b>tesela</b> (<i>tessellate</i>): se evalúa <span class="math">S(u, v)</span> en una cuadrícula regular de <span class="math">(n + 1) \times (n + 1)</span> valores y se unen los puntos con triángulos. La función <code>teselarTetera(n)</code> del renderizador hace exactamente eso, y es corta:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Evalúa un parche bicúbico (16 puntos [x, y, z], fila por fila) en (u, v)</span>
+<span class="ln">function evaluarParche(P, u, v) {</span>
+<span class="ln">  const B = (t) =&gt; { const s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };</span>
+<span class="ln">  const bu = B(u), bv = B(v), q = [0, 0, 0];</span>
+<span class="ln">  for (let r = 0; r &lt; 4; r++)</span>
+<span class="ln">    for (let c = 0; c &lt; 4; c++)</span>
+<span class="ln">      for (let e = 0; e &lt; 3; e++) q[e] += bu[r] * bv[c] * P[r * 4 + c][e];</span>
+<span class="ln">  return q;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con <span class="math">n = 6</span> cada parche da 49 vértices y 72 triángulos; los 32 parches, <b>1.568 vértices</b> y 2.304 triángulos, de los que se descartan 48 degenerados (de área cero, porque el centro de la tapa y el fondo son parches colapsados a un punto): quedan <b>2.256 triángulos</b>. Con <span class="math">n = 12</span> son 5.408 vértices y 9.120 triángulos, y la silueta se ve más redonda, a costa de 4 veces el trabajo. La ventaja es que <b>el nivel de detalle es una elección</b>: una tetera lejana usa <span class="math">n = 2</span> (288 vértices, 240 triángulos) y una cercana, <span class="math">n = 12</span>, con los mismos 290 puntos.</p><p>La normal se calcula de las derivadas: <span class="math">\partial S/\partial u</span> y <span class="math">\partial S/\partial v</span> son dos tangentes a la superficie, y su producto cruz es la normal (la de <code>teselarTetera</code> apunta hacia afuera). Donde un parche se colapsa a un punto las dos derivadas son paralelas y el producto cruz se anula: allí el código fija la normal a mano, arriba o abajo.</p><p>Las tarjetas gráficas modernas pueden hacer este teselado en hardware con <b>shaders de teselación</b> (<i>tessellation shaders</i>), que agregan triángulos sobre la marcha según la distancia a la cámara. WebGL 2, el de los capítulos 8 y siguientes, no los trae; se teselan en la <b>CPU</b> (<i>central processing unit</i>, procesador central) o en un <i>shader</i> de cómputo (<a href="09-webgpu.html">capítulo 9</a>).</p></div></section>
+<section><h2>Mallas: estructuras de datos, normales y la media arista</h2><div class="prose"><p>Las curvas y los parches se evalúan; lo que realmente se dibuja y se modifica es una <b>malla</b> (<i>mesh</i>): vértices, y caras que los unen. La malla de triángulos del capítulo 1 es una lista de posiciones y una lista de <b>índices</b>, de tres en tres: así cada vértice compartido se guarda una vez. Esa estructura es ideal para enviar a la <b>GPU</b> (<i>graphics processing unit</i>, unidad de procesamiento gráfico), pero mala para <b>preguntar</b>: ¿cuáles son los vecinos de este vértice? ¿qué caras comparten esta arista? Para contestar hay que recorrer toda la lista.</p><p>Una malla útil para la geometría suele ser una <b>variedad</b> (<i>manifold</i>): cada arista pertenece a exactamente dos caras (o a una, en el borde de la malla). Una malla así cumple la <b>fórmula de Euler</b> (<i>Euler's formula</i>):</p><div class="math-display">V - A + C = 2 - 2g</div><p>con <span class="math">V</span> vértices, <span class="math">A</span> aristas, <span class="math">C</span> caras y <span class="math">g</span> el <b>género</b> (<i>genus</i>: el número de asas, o «agujeros», de la superficie). Un cubo tiene <span class="math">8 - 12 + 6 = 2</span> (<span class="math">g = 0</span>); un toro (una dona), <span class="math">0</span>. Los conteos de la subdivisión, más abajo, se pueden verificar con esta fórmula en cada nivel.</p><p>La estructura más usada para recorrer una malla es la <b>media arista</b> (<i>half-edge</i>, también llamada DCEL, <i>doubly connected edge list</i>, lista de aristas doblemente conectada). Cada arista se parte en dos <b>medias aristas</b> con sentidos opuestos, una por cada cara que la toca. Cada media arista guarda cuatro referencias:</p><ul><li>su vértice de <b>origen</b>,</li><li>la <b>siguiente</b> media arista de su misma cara (en sentido antihorario),</li><li>su <b>gemela</b>, la media arista de la cara vecina,</li><li>su <b>cara</b>.</li></ul></div><figure class="fig fig-esquema" id="12-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:760px" role="img" aria-label="Estructura de media arista (half-edge) para dos cuadriláteros que comparten la arista BC. Cada arista se parte en dos medias aristas con sentidos opuestos, una por cada cara. Cada media arista guarda cuatro cosas: su vértice de origen, la siguiente media arista de su misma cara, su gemela en la cara vecina y su cara. Así se recorren caras, vecinos de un vértice y fronteras sin buscar en listas. Un cubo tiene 12 aristas y por eso 24 medias aristas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">MALLA DE MEDIA ARISTA: CADA ARISTA SE PARTE EN DOS FLECHAS, UNA POR CARA</text>
+<rect x="20" y="40" width="520" height="370" rx="8" class="caja"/>
+<path d="M80 110 L80 270 L240 270 L240 110Z" class="caja"/>
+<path d="M240 110 L240 270 L400 270 L400 110Z" class="caja"/>
+<path d="M240 110 L240 270" class="ln" style="stroke-width:2.4"/>
+<circle cx="80" cy="110" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="68" y="98" class="t t-b" text-anchor="end">A</text>
+<circle cx="240" cy="110" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="240" y="98" class="t t-b" text-anchor="middle">B</text>
+<circle cx="240" cy="270" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="240" y="292" class="t t-b" text-anchor="middle">C</text>
+<circle cx="80" cy="270" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="68" y="292" class="t t-b" text-anchor="end">D</text>
+<circle cx="400" cy="110" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="412" y="98" class="t t-b" text-anchor="start">E</text>
+<circle cx="400" cy="270" r="6" class="c-fis" style="stroke-width:1.8"/>
+<text x="412" y="292" class="t t-b" text-anchor="start">G</text>
+<line x1="96" y1="140" x2="96" y2="240" class="ln s-red" style="stroke-width:1.8" marker-end="url(#c12e-red)"/>
+<line x1="110" y1="254" x2="210" y2="254" class="ln s-red" style="stroke-width:1.8" marker-end="url(#c12e-red)"/>
+<line x1="224" y1="240" x2="224" y2="140" class="ln s-red" style="stroke-width:2.6" marker-end="url(#c12e-red)"/>
+<line x1="210" y1="126" x2="110" y2="126" class="ln s-red" style="stroke-width:1.8" marker-end="url(#c12e-red)"/>
+<line x1="256" y1="140" x2="256" y2="240" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#c12e-enl)"/>
+<line x1="270" y1="254" x2="370" y2="254" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#c12e-enl)"/>
+<line x1="384" y1="240" x2="384" y2="140" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#c12e-enl)"/>
+<line x1="370" y1="126" x2="270" y2="126" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#c12e-enl)"/>
+<text x="160" y="190" class="t t-b k-red" text-anchor="middle">cara 1</text>
+<text x="320" y="190" class="t t-b k-enl" text-anchor="middle">cara 2</text>
+<text x="160" y="330" class="t t-b k-red" text-anchor="middle">h = C→B (cara 1)</text>
+<text x="318" y="330" class="t t-b k-enl" text-anchor="middle">gemela(h) = B→C (cara 2)</text>
+<circle cx="206" cy="244" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="206" y="248" class="t t-s t-b" text-anchor="middle">1</text>
+<circle cx="206" cy="150" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="206" y="154" class="t t-s t-b" text-anchor="middle">2</text>
+<circle cx="272" cy="244" r="10" class="c-enl" style="stroke-width:1.6"/>
+<text x="272" y="248" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="36" y="64" class="t t-b" text-anchor="start">Dos caras que comparten la arista BC</text>
+<text x="36" y="380" class="t t-s t-m" text-anchor="start">Cada flecha sigue el giro antihorario de su cara.</text>
+<text x="36" y="396" class="t t-s t-m" text-anchor="start">La arista BC tiene dos: una por cara, en sentidos opuestos.</text>
+<rect x="560" y="40" width="280" height="370" rx="8" class="caja"/>
+<text x="576" y="64" class="t t-b" text-anchor="start">Lo que guarda cada media arista h</text>
+<circle cx="594" cy="100" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="594" y="104" class="t t-s t-b" text-anchor="middle">1</text>
+<text x="614" y="98" class="t t-mono t-b" text-anchor="start">h.origen</text>
+<text x="614" y="114" class="t t-s t-m" text-anchor="start">el vértice de donde sale (C)</text>
+<circle cx="594" cy="150" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="594" y="154" class="t t-s t-b" text-anchor="middle">2</text>
+<text x="614" y="148" class="t t-mono t-b" text-anchor="start">h.siguiente</text>
+<text x="614" y="164" class="t t-s t-m" text-anchor="start">la que sigue en su cara (B→A)</text>
+<circle cx="594" cy="200" r="10" class="c-enl" style="stroke-width:1.6"/>
+<text x="594" y="204" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="614" y="198" class="t t-mono t-b" text-anchor="start">h.gemela</text>
+<text x="614" y="214" class="t t-s t-m" text-anchor="start">la de la cara vecina (B→C)</text>
+<circle cx="594" cy="250" r="10" class="c-fis" style="stroke-width:1.6"/>
+<text x="594" y="254" class="t t-s t-b" text-anchor="middle">4</text>
+<text x="614" y="248" class="t t-mono t-b" text-anchor="start">h.cara</text>
+<text x="614" y="264" class="t t-s t-m" text-anchor="start">la cara a su izquierda (cara 1)</text>
+<text x="576" y="296" class="t t-b t-s" text-anchor="start">Recorrer los vecinos de un vértice v:</text>
+<text x="576" y="314" class="t t-mono t-s" text-anchor="start">h = v.salida</text>
+<text x="576" y="330" class="t t-mono t-s" text-anchor="start">repetir:</text>
+<text x="576" y="346" class="t t-mono t-s" text-anchor="start">  usar h.siguiente.origen</text>
+<text x="576" y="362" class="t t-mono t-s" text-anchor="start">  h = h.gemela.siguiente</text>
+<text x="576" y="378" class="t t-mono t-s" text-anchor="start">hasta volver a la primera h</text>
+<text x="576" y="402" class="t t-s t-m" text-anchor="start">Cubo: 12 aristas → 24 medias aristas</text>
+</svg></div><figcaption><b>Media arista.</b> Dos cuadriláteros que comparten la arista <span class="math">BC</span>. La media arista <span class="math">h = C \to B</span> pertenece a la cara 1; su gemela, <span class="math">B \to C</span>, a la cara 2. Con las cuatro referencias de la derecha se recorre un vértice, una cara o un borde sin buscar en listas. Un cubo tiene 12 aristas y, por eso, 24 medias aristas.</figcaption></figure><div class="prose"><p>Con eso, «dar la vuelta» a un vértice es un bucle de cuatro líneas:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Vecinos de un vértice: gira alrededor de v pasando de una media arista a su gemela</span>
+<span class="ln">function vecinos(v) {</span>
+<span class="ln">  const vecinosDeV = [];</span>
+<span class="ln">  let h = v.salida;                    // una media arista que sale de v</span>
+<span class="ln">  do {</span>
+<span class="ln">    vecinosDeV.push(h.siguiente.origen);</span>
+<span class="ln">    h = h.gemela.siguiente;            // pasa a la cara de al lado</span>
+<span class="ln">  } while (h !== v.salida);</span>
+<span class="ln">  return vecinosDeV;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con esa estructura el <b>grado</b> o <b>valencia</b> (<i>valence</i>) de un vértice, que es el número de aristas que llegan, sale de contar las vueltas del bucle. Las reglas de subdivisión de la sección siguiente lo necesitan.</p><p><b>Normales.</b> Cada cara tiene una <b>normal de cara</b> (<i>face normal</i>), el producto cruz de dos de sus aristas, normalizado. Para sombrear una superficie suave, el renderizador necesita una normal por vértice: el promedio de las normales de las caras que lo tocan, a veces ponderado por el ángulo de cada cara en el vértice, para que no dependa de cómo se partió la malla. El capítulo 6 muestra qué pasa con una o con otra: normales de cara dan el sombreado plano; normales de vértice interpoladas, el de Gouraud o el de Phong. En las mallas de parches, como la tetera, la normal sale directamente de las derivadas y no hay que promediar.</p></div></section>
+<section><h2>Subdivisión de Catmull-Clark</h2><div class="prose"><p>Una malla de pocos polígonos es fácil de modelar (un artista mueve unos cuantos vértices) pero se ve facetada. La <b>subdivisión</b> (<i>subdivision surface</i>) resuelve el dilema al revés de la teselación: parte de una malla gruesa y aplica varias veces una regla que <b>parte cada cara en caras más chicas y acomoda los vértices</b> para que la malla se vaya alisando. En el límite, la malla converge a una superficie suave.</p><p>El esquema más usado se publicó en 1978 por Edwin Catmull (que luego cofundó Pixar) y Jim Clark. Los dos tenían el mismo problema: describir una superficie suave con una malla de forma arbitraria, no solo con una cuadrícula como los parches. El resultado, la <b>subdivisión de Catmull-Clark</b> (<i>Catmull-Clark subdivision</i>), generaliza la B-spline bicúbica a mallas de cualquier topología. Cada nivel hace cuatro cosas:</p><ol class="steps"><li><span><b>Punto de cara</b> <span class="math">F</span>: el promedio de los vértices de la cara.</span></li><li><span><b>Punto de arista</b> <span class="math">E</span>: el promedio de los dos extremos de la arista y de los puntos de cara de las dos caras que comparte.</span></li><li><span><b>Vértice viejo</b> <span class="math">V</span>: se mueve a <span class="math">V' = \dfrac{Q + 2R + (n - 3)\,V}{n}</span>, donde <span class="math">n</span> es su valencia, <span class="math">Q</span> el promedio de los puntos de cara vecinos y <span class="math">R</span> el promedio de los puntos medios de las aristas que llegan.</span></li><li><span><b>Conectar</b>: cada cara de <span class="math">k</span> lados se parte en <span class="math">k</span> cuadriláteros, que unen el punto de cara con los puntos de arista y el vértice nuevo.</span></li></ol></div><figure class="fig fig-flujo" id="12-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 520" style="min-width:760px" role="img" aria-label="Un paso de la subdivisión de Catmull-Clark en cuatro movimientos. Uno: el punto de cara es el promedio de los vértices de la cara. Dos: el punto de arista es el promedio de los dos extremos y de los dos puntos de cara vecinos. Tres: el vértice viejo se mueve a un promedio ponderado, (Q + 2R + (n − 3) V) / n, donde Q es el promedio de los puntos de cara vecinos, R el de los puntos medios de las aristas que llegan y n la valencia. Cuatro: cada cara de k lados se parte en k cuadriláteros. Debajo, el conteo de vértices, aristas y caras del cubo: 8, 12 y 6; 26, 48 y 24; 98, 192 y 96; 386, 768 y 384." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CATMULL-CLARK: CUATRO MOVIMIENTOS POR CADA NIVEL DE SUBDIVISIÓN</text>
+<rect x="20" y="40" width="200" height="250" rx="8" class="caja"/>
+<rect x="230" y="40" width="200" height="250" rx="8" class="caja"/>
+<rect x="440" y="40" width="200" height="250" rx="8" class="caja"/>
+<rect x="650" y="40" width="200" height="250" rx="8" class="caja"/>
+<circle cx="40" cy="62" r="10" class="c-apl" style="stroke-width:1.6"/>
+<text x="40" y="66" class="t t-s t-b" text-anchor="middle">1</text>
+<text x="60" y="66" class="t t-b" text-anchor="start">Punto de cara</text>
+<path d="M60 110 L180 120 L170 210 L70 200Z" class="caja" style="stroke-width:1.6"/>
+<circle cx="60" cy="110" r="5" class="c-fis" style="stroke-width:1.6"/>
+<circle cx="180" cy="120" r="5" class="c-fis" style="stroke-width:1.6"/>
+<circle cx="170" cy="210" r="5" class="c-fis" style="stroke-width:1.6"/>
+<circle cx="70" cy="200" r="5" class="c-fis" style="stroke-width:1.6"/>
+<line x1="60" y1="110" x2="120" y2="160" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<line x1="180" y1="120" x2="120" y2="160" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<line x1="170" y1="210" x2="120" y2="160" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<line x1="70" y1="200" x2="120" y2="160" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<circle cx="120" cy="160" r="6" class="c-apl" style="stroke-width:2"/>
+<text x="120" y="242" class="t t-s t-mono" text-anchor="middle">F = (V1+V2+V3+V4) / 4</text>
+<text x="120" y="262" class="t t-s t-m" text-anchor="middle">el centro de la cara</text>
+<circle cx="250" cy="62" r="10" class="c-enl" style="stroke-width:1.6"/>
+<text x="250" y="66" class="t t-s t-b" text-anchor="middle">2</text>
+<text x="270" y="66" class="t t-b" text-anchor="start">Punto de arista</text>
+<path d="M260 100 L330 100 L330 220 L260 220Z" class="caja" style="stroke-width:1.4"/>
+<path d="M330 100 L405 100 L405 220 L330 220Z" class="caja" style="stroke-width:1.4"/>
+<line x1="295" y1="160" x2="367" y2="160" class="ln" style="stroke-width:.9;stroke-dasharray:3 3"/>
+<circle cx="330" cy="100" r="5" class="c-fis" style="stroke-width:1.6"/>
+<circle cx="330" cy="220" r="5" class="c-fis" style="stroke-width:1.6"/>
+<circle cx="295" cy="160" r="5" class="c-apl" style="stroke-width:1.6"/>
+<circle cx="367" cy="160" r="5" class="c-apl" style="stroke-width:1.6"/>
+<circle cx="330" cy="160" r="7" class="c-enl" style="stroke-width:2"/>
+<text x="338" y="176" class="t t-b k-enl" text-anchor="start">E</text>
+<text x="330" y="242" class="t t-s t-mono" text-anchor="middle">E = (V1+V2+F1+F2) / 4</text>
+<text x="330" y="262" class="t t-s t-m" text-anchor="middle">extremos + puntos de cara</text>
+<circle cx="460" cy="62" r="10" class="c-fis" style="stroke-width:1.6"/>
+<text x="460" y="66" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="480" y="66" class="t t-b" text-anchor="start">Vértice viejo</text>
+<line x1="540" y1="160" x2="602" y2="160" class="ln" style="stroke-width:1.4"/>
+<circle cx="571" cy="160" r="4" class="c-fis" style="stroke-width:1.4"/>
+<line x1="540" y1="160" x2="540" y2="222" class="ln" style="stroke-width:1.4"/>
+<circle cx="540" cy="191" r="4" class="c-fis" style="stroke-width:1.4"/>
+<line x1="540" y1="160" x2="478" y2="160" class="ln" style="stroke-width:1.4"/>
+<circle cx="509" cy="160" r="4" class="c-fis" style="stroke-width:1.4"/>
+<line x1="540" y1="160" x2="540" y2="98" class="ln" style="stroke-width:1.4"/>
+<circle cx="540" cy="129" r="4" class="c-fis" style="stroke-width:1.4"/>
+<circle cx="568.28" cy="188.28" r="5" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="511.72" cy="188.28" r="5" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="511.72" cy="131.72" r="5" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="568.28" cy="131.72" r="5" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="540" cy="160" r="6" class="caja" style="stroke-width:2"/>
+<text x="550" y="152" class="t t-b" text-anchor="start">V</text>
+<text x="540" y="242" class="t t-s t-mono" text-anchor="middle">V' = (Q + 2R + (n−3)·V) / n</text>
+<text x="540" y="262" class="t t-s t-m" text-anchor="middle">Q: puntos de cara · R: medios</text>
+<text x="540" y="278" class="t t-s t-m" text-anchor="middle">n: aristas que llegan</text>
+<circle cx="670" cy="62" r="10" class="c-red" style="stroke-width:1.6"/>
+<text x="670" y="66" class="t t-s t-b" text-anchor="middle">4</text>
+<text x="690" y="66" class="t t-b" text-anchor="start">Conectar</text>
+<path d="M680 100 L820 100 L820 220 L680 220Z" class="caja" style="stroke-width:1.6"/>
+<line x1="750" y1="100" x2="750" y2="160" class="ln s-red" style="stroke-width:2"/>
+<line x1="820" y1="160" x2="750" y2="160" class="ln s-red" style="stroke-width:2"/>
+<line x1="750" y1="220" x2="750" y2="160" class="ln s-red" style="stroke-width:2"/>
+<line x1="680" y1="160" x2="750" y2="160" class="ln s-red" style="stroke-width:2"/>
+<circle cx="680" cy="100" r="4" class="c-fis" style="stroke-width:1.4"/>
+<circle cx="820" cy="100" r="4" class="c-fis" style="stroke-width:1.4"/>
+<circle cx="820" cy="220" r="4" class="c-fis" style="stroke-width:1.4"/>
+<circle cx="680" cy="220" r="4" class="c-fis" style="stroke-width:1.4"/>
+<circle cx="750" cy="100" r="4.5" class="c-enl" style="stroke-width:1.4"/>
+<circle cx="820" cy="160" r="4.5" class="c-enl" style="stroke-width:1.4"/>
+<circle cx="750" cy="220" r="4.5" class="c-enl" style="stroke-width:1.4"/>
+<circle cx="680" cy="160" r="4.5" class="c-enl" style="stroke-width:1.4"/>
+<circle cx="750" cy="160" r="5.5" class="c-apl" style="stroke-width:1.6"/>
+<text x="750" y="242" class="t t-s t-mono" text-anchor="middle">cada cara de k lados</text>
+<text x="750" y="258" class="t t-s t-mono" text-anchor="middle">→ k cuadriláteros</text>
+<text x="750" y="278" class="t t-s t-m" text-anchor="middle">(un cuadrilátero → 4)</text>
+<rect x="20" y="310" width="820" height="190" rx="8" class="caja"/>
+<text x="36" y="334" class="t t-b" text-anchor="start">El cubo, nivel por nivel (V − A + C = 2 siempre)</text>
+<text x="60" y="360" class="t t-s t-b t-m" text-anchor="start">nivel</text>
+<text x="170" y="360" class="t t-s t-b t-m" text-anchor="start">vértices</text>
+<text x="290" y="360" class="t t-s t-b t-m" text-anchor="start">aristas</text>
+<text x="410" y="360" class="t t-s t-b t-m" text-anchor="start">caras</text>
+<text x="520" y="360" class="t t-s t-b t-m" text-anchor="start">cómo crece</text>
+<text x="60" y="382" class="t t-mono" text-anchor="start">0</text>
+<text x="170" y="382" class="t t-mono" text-anchor="start">8</text>
+<text x="290" y="382" class="t t-mono" text-anchor="start">12</text>
+<text x="410" y="382" class="t t-mono" text-anchor="start">6</text>
+<text x="60" y="404" class="t t-mono" text-anchor="start">1</text>
+<text x="170" y="404" class="t t-mono" text-anchor="start">26</text>
+<text x="290" y="404" class="t t-mono" text-anchor="start">48</text>
+<text x="410" y="404" class="t t-mono" text-anchor="start">24</text>
+<text x="60" y="426" class="t t-mono" text-anchor="start">2</text>
+<text x="170" y="426" class="t t-mono" text-anchor="start">98</text>
+<text x="290" y="426" class="t t-mono" text-anchor="start">192</text>
+<text x="410" y="426" class="t t-mono" text-anchor="start">96</text>
+<text x="60" y="448" class="t t-mono" text-anchor="start">3</text>
+<text x="170" y="448" class="t t-mono" text-anchor="start">386</text>
+<text x="290" y="448" class="t t-mono" text-anchor="start">768</text>
+<text x="410" y="448" class="t t-mono" text-anchor="start">384</text>
+<text x="520" y="382" class="t t-s" text-anchor="start">V' = V + A + C (uno por vértice, arista y cara)</text>
+<text x="520" y="404" class="t t-s" text-anchor="start">A' = 2A + 4C (cada arista se parte y cada</text>
+<text x="520" y="420" class="t t-s" text-anchor="start">cuadrilátero agrega 4 aristas hacia su centro)</text>
+<text x="520" y="442" class="t t-s" text-anchor="start">C' = 4C (cada cuadrilátero se parte en 4)</text>
+<text x="36" y="482" class="t t-s t-m" text-anchor="start">Desde el nivel 1 todas las caras son cuadriláteros, aunque la malla de partida tenga triángulos o pentágonos.</text>
+</svg></div><figcaption><b>Un nivel de Catmull-Clark.</b> Los cuatro movimientos y, debajo, cómo crece el cubo. Tras el primer nivel, todas las caras son cuadriláteros, aunque la malla original tuviera triángulos o pentágonos.</figcaption></figure><div class="prose"><p>Y esta es la parte del algoritmo que mueve los vértices viejos, la menos obvia:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// V' = (Q + 2R + (n - 3) V) / n   para un vértice interior de valencia n</span>
+<span class="ln">function moverVertice(v, carasVecinas, aristasVecinas) {</span>
+<span class="ln">  const n = aristasVecinas.length;</span>
+<span class="ln">  const Q = promedio(carasVecinas.map(puntoDeCara));</span>
+<span class="ln">  const R = promedio(aristasVecinas.map(puntoMedio));</span>
+<span class="ln">  return escalar(sumar(sumar(Q, escalar(R, 2)), escalar(v, n - 3)), 1 / n);</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El conteo de elementos es regular. En una malla de cuadriláteros, como el cubo, con <span class="math">V</span>, <span class="math">A</span>, <span class="math">C</span> al nivel actual, el siguiente nivel tiene <span class="math">V + A + C</span> vértices (uno por cada vértice, arista y cara), <span class="math">2A + 4C</span> aristas y <span class="math">4C</span> caras. En general, con caras de <span class="math">k</span> lados, las aristas nuevas son <span class="math">2A + \sum k</span> y las caras, <span class="math">\sum k</span>, sumando los lados de todas las caras. El cubo del curso crece así:</p><div class="tbl"><table><thead><tr><th>Nivel</th><th>Vértices</th><th>Aristas</th><th>Caras</th><th><span class="math">V - A + C</span></th></tr></thead><tbody><tr><td>0</td><td>8</td><td>12</td><td>6</td><td>2</td></tr><tr><td>1</td><td>26</td><td>48</td><td>24</td><td>2</td></tr><tr><td>2</td><td>98</td><td>192</td><td>96</td><td>2</td></tr><tr><td>3</td><td>386</td><td>768</td><td>384</td><td>2</td></tr><tr><td>4</td><td>1.538</td><td>3.072</td><td>1.536</td><td>2</td></tr></tbody></table></div><p>Los cuatro niveles bastan para ver el cubo convertido en algo casi esférico, pero no es una esfera exacta: el cubo del curso tiene semilado 1 y sus esquinas están a 1,73 del centro, mientras que en el nivel 4 los vértices están entre 0,84 y 0,87 del centro. La superficie límite es una B-spline bicúbica en todos lados, salvo en los <b>vértices extraordinarios</b> (<i>extraordinary vertices</i>), los de valencia distinta de 4. Las ocho esquinas del cubo tienen valencia 3, así que son extraordinarias, y en ellas la superficie es <span class="math">C^1</span> y no <span class="math">C^2</span>: suave a la vista, pero con una curvatura que no es continua.</p></div><div class="lab" id="12-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Subdivide un cubo con Catmull-Clark nivel por nivel hasta que parece una esfera</h3></div><p class="hint">Sube el nivel de 0 a 4 y mira la tabla: en el nivel 1 hay 26 vértices, 48 aristas y 24 caras, y <span class="math">V - A + C</span> siempre vale 2. Activa y desactiva la jaula (el cubo original) y las aristas. Cambia el sombreado de plano a suave y mira cuándo deja de verse la diferencia. En la lectura, la distancia de los vértices al centro se va cerrando, pero no llega a ser un solo valor.</p><style>
+[id="12-lab-2"] .c12b-par{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px;align-items:start}
+[id="12-lab-2"] canvas.c12b-cv{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--paper);touch-action:none;cursor:grab}
+[id="12-lab-2"] table.c12b-t{border-collapse:collapse;font:500 .82rem var(--f-mono);width:100%}
+[id="12-lab-2"] table.c12b-t th,[id="12-lab-2"] table.c12b-t td{border:1px solid var(--line);padding:4px 6px;text-align:right;white-space:nowrap}
+[id="12-lab-2"] table.c12b-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+[id="12-lab-2"] table.c12b-t tr.act td{background:var(--accent-soft);color:var(--accent);font-weight:700}
+[id="12-lab-2"] .c12b-chk{display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)}
+@media (max-width:640px){[id="12-lab-2"] .c12b-par{grid-template-columns:1fr}}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="c12b-niv">Nivel de subdivisión</label><output id="c12b-niv-o"></output><input type="range" id="c12b-niv" min="0" max="4" step="1" value="1"></div>
+  <div class="ctl"><label for="c12b-giro">Giro alrededor de y (°)</label><output id="c12b-giro-o"></output><input type="range" id="c12b-giro" min="-180" max="180" step="1" value="30"></div>
+</div>
+<div class="opciones">
+  <label>Sombreado
+    <select id="c12b-som"><option value="plano" selected>Plano (un color por cara)</option><option value="suave">Suave (normales promediadas por vértice)</option></select>
+  </label>
+  <label class="c12b-chk" style="display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)"><input type="checkbox" id="c12b-ari" checked> Mostrar las aristas</label>
+  <label class="c12b-chk" style="display:flex;gap:6px;align-items:center;cursor:pointer;font:600 .84rem var(--f-display)"><input type="checkbox" id="c12b-jau" checked> Mostrar el cubo original (la jaula)</label>
+</div>
+<div class="c12b-par">
+  <canvas class="c12b-cv" id="c12b-cv" width="640" height="480" role="img" aria-label="Malla del cubo tras aplicar la subdivisión de Catmull-Clark el número de niveles elegido; se puede girar arrastrando"></canvas>
+  <div>
+    <div class="tbl"><table class="c12b-t" id="c12b-t"></table></div>
+  </div>
+</div>
+<div class="readout texto" id="c12b-out" aria-live="polite"></div>
+<p class="hint">Arrastra el dibujo para girar la malla. Cada nivel parte cada cara en cuadriláteros y mueve todos los puntos con las reglas del capítulo. El cubo original (la jaula de control) queda en gris: la superficie límite siempre vive dentro de ella y no la toca salvo en el contorno. Con el nivel 4 hay 1.536 caras, y la forma es un cubo muy redondeado, casi una esfera pero no exactamente.</p></div><div class="prose"><p>Los dos esquemas de subdivisión más conocidos son este (para mallas de cuadriláteros) y el de <b>Loop</b> (1987, para mallas de triángulos). Pixar usó subdivisión por primera vez en un cortometraje con <i>Geri's Game</i> (1997), para que las manos y la cara de un personaje se pudieran doblar sin facetas, y publicó el código de su implementación con licencia abierta en 2012 como OpenSubdiv. Hoy el modificador «Subdivision Surface» de Blender es Catmull-Clark.</p></div></section>
+<section><h2>Funciones de distancia con signo y <i>ray marching</i></h2><div class="prose"><p>Hasta aquí una forma se describía con puntos o con una malla. Hay otra manera, totalmente distinta: una <b>función de distancia con signo</b> (<i>signed distance function</i>, SDF) es una función <span class="math">d(p)</span> que, para cualquier punto <span class="math">p</span> del espacio, devuelve la distancia al objeto más cercano, con signo negativo si <span class="math">p</span> está adentro. La superficie del objeto es el conjunto donde <span class="math">d = 0</span>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina caminar de noche por un campo con un detector que solo te dice a qué distancia está el árbol más cercano, sin decirte en qué dirección. No sabes por dónde ir, pero sí sabes cuánto puedes avanzar en línea recta sin chocar: justo esa distancia. Das ese paso, vuelves a preguntar, y repites. Cuando el detector marca casi cero, llegaste.</p></div><div class="prose"><p>Esa caminata es el <b>ray marching</b> (marcha de rayos), en su variante de <b>trazado de esferas</b> (<i>sphere tracing</i>, John C. Hart, 1996): un rayo sale de la cámara y, en cada paso, avanza exactamente la distancia <span class="math">d</span> al objeto más cercano. Esa distancia es el radio de una esfera «segura» donde no hay nada; avanzar menos sería desperdicio y avanzar más, arriesgado. Si <span class="math">d</span> cae por debajo de un umbral pequeño, hubo impacto. Si el rayo ha viajado demasiado lejos, no golpeó nada.</p></div><figure class="fig fig-flujo" id="12-diagrama-7"><div class="lienzo"><svg viewBox="0 0 860 450" style="min-width:760px" role="img" aria-label="Ray marching con funciones de distancia con signo, en una vista lateral. Un rayo sale del ojo y en cada paso avanza exactamente la distancia al objeto más cercano, que es el radio de un círculo seguro dibujado alrededor del punto actual. Al pasar cerca de la esfera los pasos se acortan, y al llegar a la caja la distancia cae por debajo del umbral y el rayo termina con un impacto. A la derecha, las funciones de distancia de la esfera y de la caja y las operaciones de unión, intersección, resta y unión suave." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c12g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="c12g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="c12g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="c12g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="c12g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="c12g-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">RAY MARCHING: CADA PASO AVANZA LA DISTANCIA AL OBJETO MÁS CERCANO</text>
+<rect x="20" y="40" width="560" height="390" rx="8" class="caja"/>
+<line x1="30" y1="380" x2="560" y2="380" class="ln"/>
+<circle cx="244" cy="322.8" r="46.8" class="c-red" style="stroke-width:2"/>
+<rect x="436.4" y="208.4" width="93.6" height="114.4" rx="3" class="c-tra" style="stroke-width:2"/>
+<text x="244" y="326.8" class="t t-s t-b k-red" text-anchor="middle">esfera</text>
+<text x="483.2" y="269.6" class="t t-s t-b k-tra" text-anchor="middle">caja</text>
+<clipPath id="c12g-cl"><rect x="22" y="76" width="556" height="298"/></clipPath>
+<circle cx="36" cy="250" r="173.57" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="209.09" cy="262.98" r="22.46" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="231.49" cy="264.66" r="12.67" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="244.12" cy="265.61" r="10.39" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="254.48" cy="266.39" r="10.58" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="265.03" cy="267.18" r="12.67" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="277.66" cy="268.12" r="17.41" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="295.02" cy="269.43" r="27.04" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="321.98" cy="271.45" r="46.57" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="368.42" cy="274.93" r="67.98" class="ln" style="stroke-width:1;stroke-dasharray:3 3;fill:none" clip-path="url(#c12g-cl)"/>
+<circle cx="36" cy="250" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="209.09" cy="262.98" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="231.49" cy="264.66" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="244.12" cy="265.61" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="254.48" cy="266.39" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="265.03" cy="267.18" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="277.66" cy="268.12" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="295.02" cy="269.43" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="321.98" cy="271.45" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="368.42" cy="274.93" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<circle cx="436.21" cy="280.02" r="3.2" class="c-apl" style="stroke-width:1.4"/>
+<path d="M36 250 L209.09 262.98 L231.49 264.66 L244.12 265.61 L254.48 266.39 L265.03 267.18 L277.66 268.12 L295.02 269.43 L321.98 271.45 L368.42 274.93 L436.21 280.02" class="ln s-apl" style="stroke-width:1.8"/>
+<circle cx="36" cy="250" r="7" class="c-fis" style="stroke-width:2"/>
+<text x="40" y="236" class="t t-s t-b" text-anchor="start">ojo</text>
+<text x="36" y="396" class="t t-s t-m" text-anchor="start">11 evaluaciones de la distancia hasta el impacto (umbral 0,002). Cada círculo, el radio seguro d,</text>
+<text x="36" y="412" class="t t-s t-m" text-anchor="start">es la distancia al objeto más cercano: el rayo puede avanzar tanto sin tocar nada.</text>
+<text x="36" y="64" class="t t-b" text-anchor="start">Vista lateral: el rayo pasa rozando la esfera y golpea la caja</text>
+<rect x="600" y="40" width="240" height="390" rx="8" class="caja"/>
+<text x="614" y="64" class="t t-b" text-anchor="start">Distancias con signo</text>
+<text x="614" y="88" class="t t-s t-b" text-anchor="start">Esfera (centro c, radio r)</text>
+<text x="614" y="105" class="t t-s t-mono t-s" text-anchor="start">d = |p − c| − r</text>
+<text x="614" y="139" class="t t-s t-b" text-anchor="start">Caja (semilados b)</text>
+<text x="614" y="156" class="t t-s t-mono t-s" text-anchor="start">q = |p| − b</text>
+<text x="614" y="173" class="t t-s t-mono t-s" text-anchor="start">d = |max(q, 0)|</text>
+<text x="614" y="190" class="t t-s t-mono t-s" text-anchor="start">  + mín(máx(qx,qy,qz), 0)</text>
+<text x="614" y="224" class="t t-s t-b" text-anchor="start">Combinar</text>
+<text x="614" y="241" class="t t-s t-mono t-s" text-anchor="start">unión:       mín(a, b)</text>
+<text x="614" y="258" class="t t-s t-mono t-s" text-anchor="start">intersección: máx(a, b)</text>
+<text x="614" y="275" class="t t-s t-mono t-s" text-anchor="start">resta:       máx(a, −b)</text>
+<text x="614" y="292" class="t t-s t-mono t-s" text-anchor="start">unión suave: mezcla con k</text>
+<text x="614" y="321" class="t t-s t-m" text-anchor="start">d &lt; 0 adentro, d = 0 en la</text>
+<text x="614" y="337" class="t t-s t-m" text-anchor="start">superficie, d &gt; 0 afuera.</text>
+</svg></div><figcaption><b>Ray marching.</b> Vista lateral: el rayo sale del ojo y cada círculo punteado es la esfera segura de ese paso. Al pasar cerca de la esfera roja los pasos se acortan; luego se alargan y el rayo termina en un impacto sobre la caja. A la derecha, las distancias de las primitivas y las operaciones para combinarlas.</figcaption></figure><div class="prose"><p>Las distancias de las primitivas tienen fórmulas de una línea:</p><ul><li><b>Esfera</b> de centro <span class="math">c</span> y radio <span class="math">r</span>: <span class="math">d = |p - c| - r</span>.</li><li><b>Caja</b> de semilados <span class="math">b</span> centrada en el origen: con <span class="math">q = |p| - b</span> (componente a componente), <span class="math">d = |\max(q, 0)| + \min(\max(q_x, q_y, q_z), 0)</span>.</li></ul><p>Lo que hace especial a las SDF es que <b>combinar formas es combinar números</b>:</p><div class="tbl"><table><thead><tr><th>Operación</th><th>Fórmula</th></tr></thead><tbody><tr><td>Unión de <span class="math">a</span> y <span class="math">b</span></td><td><span class="math">\min(a, b)</span></td></tr><tr><td>Intersección</td><td><span class="math">\max(a, b)</span></td></tr><tr><td>Resta (<span class="math">a</span> menos <span class="math">b</span>)</td><td><span class="math">\max(a, -b)</span></td></tr><tr><td>Unión suave</td><td><span class="math">\min(a, b) - h^2 k/4</span>, con $h = \max(k -</td><td>a - b</td><td>, 0)/k$</td></tr></tbody></table></div><p>La unión suave (la versión polinómica de Íñigo Quílez) funde las dos formas con un empalme redondeado de tamaño <span class="math">k</span>: es la manera más barata de hacer «gotas» que se unen. Y el código del <i>ray marching</i>, con una escena cualquiera, cabe en un puñado de líneas:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// escena(p) devuelve la distancia con signo al objeto más cercano</span>
+<span class="ln">function marchar(origen, dir, escena) {</span>
+<span class="ln">  let t = 0;                                   // distancia recorrida por el rayo</span>
+<span class="ln">  for (let paso = 0; paso &lt; 80; paso++) {</span>
+<span class="ln">    const p = [origen[0] + dir[0] * t, origen[1] + dir[1] * t, origen[2] + dir[2] * t];</span>
+<span class="ln">    const d = escena(p);</span>
+<span class="ln">    if (d &lt; 0.002) return { t: t, pasos: paso + 1, golpe: true };</span>
+<span class="ln">    t += d;</span>
+<span class="ln">    if (t &gt; 40) break;</span>
+<span class="ln">  }</span>
+<span class="ln">  return { t: t, pasos: 80, golpe: false };</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La normal en el punto de impacto sale del <b>gradiente</b> (<i>gradient</i>) de la SDF, que apunta en la dirección en que la distancia crece más rápido, hacia afuera. Se estima con unas pocas evaluaciones cercanas. Eso reemplaza todo lo que, en el trazador de rayos del <a href="10-trazado-de-rayos.html">capítulo 10</a>, hacían las fórmulas de intersección rayo-esfera o rayo-triángulo: aquí no hay intersección analítica, solo una función y un bucle.</p><p>Cada técnica tiene su precio. Las SDF son flexibles (se animan, se funden, se repiten el espacio entero con un módulo) pero hacen <b>más trabajo por rayo</b> que una intersección directa: en la escena del laboratorio, el rayo del centro de la imagen necesita 8 pasos y el promedio es de unos 18 por píxel, y un rayo que roza una superficie sin tocarla puede gastar muchos más. A cambio, no necesitan una malla, ni una jerarquía de cajas envolventes (<b>BVH</b>, <i>bounding volume hierarchy</i>), ni memoria de geometría: toda la escena es código. Por eso son el lenguaje de los <i>demos</i> de Shadertoy y de muchos efectos en tiempo real.</p></div><div class="lab" id="12-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Combina esferas y cajas con funciones de distancia y míralas con <i>ray marching</i></h3></div><p class="hint">Con los valores iniciales ves la unión de una esfera y una caja. Cambia la operación a intersección, resta y unión suave y mueve la esfera con el control <span class="math">x</span>: en la resta, la esfera pierde el pedazo que coincide con la caja; en la unión suave, sube <span class="math">k</span> y mira cómo se funden. Pasa la vista a «Pasos de ray marching» y mira qué rayos gastan más: los que rozan los bordes y el horizonte del piso.</p><style>
+[id="12-lab-3"] canvas.c12c-cv{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--paper);image-rendering:pixelated;margin:0 auto}
+[id="12-lab-3"] .c12c-leyenda{display:flex;align-items:center;gap:8px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="12-lab-3"] .c12c-leyenda i{display:inline-block;width:160px;height:10px;border-radius:5px;background:linear-gradient(90deg,hsl(230,70%,45%),hsl(160,70%,45%),hsl(60,80%,50%),hsl(0,80%,50%))}
+</style>
+<div class="opciones">
+  <label>Operación entre la esfera A y la caja B
+    <select id="c12c-op">
+      <option value="union" selected>Unión: mín(a, b)</option>
+      <option value="inter">Intersección: máx(a, b)</option>
+      <option value="resta">Resta (A − B): máx(a, −b)</option>
+      <option value="suave">Unión suave con k</option>
+    </select>
+  </label>
+  <label>Qué se dibuja
+    <select id="c12c-vista">
+      <option value="luz" selected>Color con luz (Lambert)</option>
+      <option value="pasos">Pasos de ray marching por píxel</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="c12c-x">Posición x de la esfera</label><output id="c12c-x-o"></output><input type="range" id="c12c-x" min="-2" max="1" step="0.05" value="-0.5"></div>
+  <div class="ctl"><label for="c12c-k">Suavidad k (unión suave)</label><output id="c12c-k-o"></output><input type="range" id="c12c-k" min="0.05" max="1.5" step="0.05" value="0.5"></div>
+</div>
+<canvas class="c12c-cv" id="c12c-cv" width="160" height="120" role="img" aria-label="Escena de una esfera y una caja sobre un piso de ajedrez, dibujada con ray marching sobre funciones de distancia con signo"></canvas>
+<div class="c12c-leyenda" id="c12c-ley" hidden><span>pocos pasos</span><i></i><span>80 pasos (el máximo)</span></div>
+<div class="readout texto" id="c12c-out" aria-live="polite"></div>
+<p class="hint">Imagen de 160 × 120 píxeles con la cámara del curso (ojo en (0; 4; 9), objetivo en (0; 1,5; 0), 45°). Cada píxel lanza un rayo que avanza en cada paso la distancia al objeto más cercano; la normal sale del gradiente de la función de distancia. En «Pasos de ray marching» los bordes de los objetos y las zonas rasantes del piso se ponen rojos: ahí el rayo pasa cerca de una superficie sin tocarla y gasta muchos pasos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Haz <i>ray marching</i> con caracteres de texto sobre una escena de funciones de distancia</h3></div><p>Primero lee, en el artículo de Íñigo Quílez sobre <i>ray marching</i> con campos de distancia, cómo se escribe la función <code>map</code> y cómo se estima la normal. No hace falta registrarse en ningún sitio.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">https://iquilezles.org/articles/raymarchingdf/</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Después vas a guardar un programa de Node.js de unas 50 líneas que hace lo mismo con una esfera unida a una caja y dibuja el resultado en ASCII (<i>American standard code for information interchange</i>, los caracteres básicos de texto): cuanto más claro el carácter, más luz. Solo necesita Node.js. Guárdalo como <code>marcha.js</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Escena: unión de una esfera y una caja, vista desde z = -4 mirando hacia +z</span>
+<span class="ln">const R = Number(process.argv[2] ?? 1);          // radio de la esfera</span>
+<span class="ln">const largo = (v) =&gt; Math.hypot(...v);</span>
+<span class="ln"></span>
+<span class="ln">function escena(p) {</span>
+<span class="ln">  const esfera = largo([p[0] - 0.8, p[1], p[2]]) - R;</span>
+<span class="ln">  const q = [Math.abs(p[0] + 0.8) - 0.9, Math.abs(p[1]) - 0.9, Math.abs(p[2]) - 0.9];</span>
+<span class="ln">  const caja = largo(q.map((c) =&gt; Math.max(c, 0))) + Math.min(Math.max(...q), 0);</span>
+<span class="ln">  return Math.min(esfera, caja);                  // unión: el mínimo</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function marchar(origen, dir) {</span>
+<span class="ln">  let t = 0, paso = 0;</span>
+<span class="ln">  while (paso &lt; 80) {</span>
+<span class="ln">    paso++;</span>
+<span class="ln">    const p = origen.map((c, i) =&gt; c + dir[i] * t);</span>
+<span class="ln">    const d = escena(p);</span>
+<span class="ln">    if (d &lt; 0.002) return { golpe: true, p, paso };</span>
+<span class="ln">    t += d;</span>
+<span class="ln">    if (t &gt; 40) break;</span>
+<span class="ln">  }</span>
+<span class="ln">  return { golpe: false, paso };</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function normal(p) {                              // gradiente por diferencias</span>
+<span class="ln">  const h = 0.001, e = (i, s) =&gt; escena(p.map((c, k) =&gt; (k === i ? c + s * h : c)));</span>
+<span class="ln">  const n = [0, 1, 2].map((i) =&gt; e(i, 1) - e(i, -1));</span>
+<span class="ln">  return n.map((c) =&gt; c / largo(n));</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">const rampa = " .:-=+*#%@";</span>
+<span class="ln">const luz = [-0.5, 0.7, -0.5].map((c) =&gt; c / Math.hypot(-0.5, 0.7, -0.5));</span>
+<span class="ln">let total = 0;</span>
+<span class="ln">for (let fila = 0; fila &lt; 24; fila++) {</span>
+<span class="ln">  let texto = "";</span>
+<span class="ln">  for (let col = 0; col &lt; 64; col++) {</span>
+<span class="ln">    const x = (col / 63 - 0.5) * 5, y = (0.5 - fila / 23) * 3.6;</span>
+<span class="ln">    const dir = [x, y, 4].map((c) =&gt; c / Math.hypot(x, y, 4));</span>
+<span class="ln">    const r = marchar([0, 0, -4], dir);</span>
+<span class="ln">    total += r.paso;</span>
+<span class="ln">    const brillo = r.golpe ? Math.max(0, normal(r.p).reduce((s, c, i) =&gt; s + c * luz[i], 0)) : -1;</span>
+<span class="ln">    texto += brillo &lt; 0 ? " " : rampa[1 + Math.round(brillo * 8)];</span>
+<span class="ln">  }</span>
+<span class="ln">  console.log(texto);</span>
+<span class="ln">}</span>
+<span class="ln">console.log("pasos promedio por rayo:", (total / (24 * 64)).toFixed(1));</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 46 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node marcha.js</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node marcha.js 1.4</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Ejecuta el programa y busca en el dibujo la caja (a la izquierda, plana, con un solo tono) y la esfera (a la derecha, con un degradado).</span></li><li><span>Pasa el radio a 1,4 con el argumento: la esfera crece y se come parte de la caja.</span></li><li><span>Cambia <code>Math.min(esfera, caja)</code> por <code>Math.max(esfera, caja)</code> y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> con radio 1, el programa dibuja la escena y termina con <code>pasos promedio por rayo: 10.0</code>; con 1,4 da 11.0. Los rayos que golpean gastan en promedio unos 5 a 6 pasos, y los que fallan, más: 13,7 con radio 1 y 17,2 con 1,4, con máximos de 62 y 80, porque pasan rozando una superficie sin tocarla. Con <code>Math.max</code> (intersección) queda solo el pedazo donde las dos formas se superponen, y el promedio baja a 9.2. Toda la escena es la función <code>escena</code>: no hay mallas ni índices, y el bucle de <code>marchar</code> es el del capítulo. Node muestra los números con punto decimal.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive la idea.</b> Las curvas de Bézier cúbicas son el estándar de los trazados vectoriales (SVG, PDF, el <i>portable document format</i> o formato de documento portátil, fuentes OpenType, herramientas como Figma o Illustrator). Los programas de CAD de ingeniería (SolidWorks, Rhino, Fusion) usan NURBS para modelar piezas, y las exportan como mallas para renderizar. Las películas y los videojuegos modelan personajes con mallas de cuadriláteros y las suavizan con Catmull-Clark: OpenSubdiv, de Pixar, es la implementación de referencia y Blender la usa en su modificador de subdivisión. En tiempo real, Unreal Engine 5 usa campos de distancia (SDF de cada malla) para sombras, oclusión y luz global aproximada, y Shadertoy y las escenas de demostración (<i>demoscene</i>) construyen imágenes completas con <i>ray marching</i>.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una forma suave no se guarda como triángulos: se guarda como <b>pocos puntos de control y una regla de interpolación</b>, y se convierte en triángulos solo al dibujarla. La curva de Bézier es la regla más simple: tres mezclas lineales seguidas (De Casteljau) o los pesos de Bernstein dan el punto en <span class="math">t</span> (con los puntos del curso, <span class="math">(2{,}5;\ 2{,}25)</span> en <span class="math">t = 0{,}5</span>). Las B-splines agregan control local y continuidad <span class="math">C^2</span> automática, y las NURBS, pesos para representar círculos exactos. Un parche bicúbico usa <span class="math">4 \times 4</span> puntos, y los 32 parches de la tetera, con 290 puntos, se <b>tesela</b> en 1.568 vértices y 2.256 triángulos con <span class="math">n = 6</span>. Para modificar una malla se necesita una estructura que conteste «quién es mi vecino», como la <b>media arista</b>, y la subdivisión de <b>Catmull-Clark</b> la usa para convertir un cubo de 8 vértices en una superficie casi esférica: 26, 98, 386, 1.538 vértices. Y la <b>función de distancia con signo</b> describe una forma con un número por punto del espacio: con el <i>ray marching</i> alcanza para dibujarla sin una sola malla.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Dos curvas se unen con la misma posición y la misma dirección de tangente, pero la segunda se recorre al doble de rapidez. ¿Qué continuidad tienen, paramétrica y geométrica?</summary><p>Paramétrica <span class="math">C^0</span> (la derivada no coincide) y geométrica <span class="math">G^1</span> (la dirección es la misma, solo cambia la rapidez).</p></details><details><summary>Calcula con De Casteljau el punto de la cúbica <span class="math">(0;0)</span>, <span class="math">(1;3)</span>, <span class="math">(4;3)</span>, <span class="math">(5;0)</span> en <span class="math">t = 0{,}5</span>. ¿Y con los pesos de Bernstein?</summary><p>En los dos casos, <span class="math">(2{,}5;\ 2{,}25)</span>. Por Bernstein: <span class="math">\tfrac18(0;0) + \tfrac38(1;3) + \tfrac38(4;3) + \tfrac18(5;0)</span>.</p></details><details><summary>¿Por qué un punto de control de una Bézier cambia toda la curva y uno de una B-spline cúbica cambia solo cuatro intervalos?</summary><p>Los polinomios de Bernstein son distintos de cero en todo el intervalo <span class="math">(0, 1)</span>; las funciones base de la B-spline valen cero fuera de un intervalo corto (cuatro intervalos para una cúbica).</p></details><details><summary>¿Por qué hacen falta NURBS y no basta una B-spline para modelar una rueda?</summary><p>Un polinomio no puede representar un círculo exacto; una curva racional sí. Un cuarto de círculo es una cuadrática racional con pesos <span class="math">1,\ \sqrt2/2,\ 1</span>.</p></details><details><summary>Con <span class="math">n = 6</span> cada parche da 49 vértices y 72 triángulos, y la tetera de 32 parches tiene 2.256 triángulos y no 2.304. ¿Por qué?</summary><p>Porque 48 triángulos degenerados, de área cero (en los parches colapsados a un punto de la tapa y del fondo), se descartan.</p></details><details><summary>El cubo con 8 vértices, 12 aristas y 6 caras pasa a 26, 48 y 24. Comprueba con la fórmula de Euler que sigue siendo una esfera topológica.</summary><p><span class="math">26 - 48 + 24 = 2 = 2 - 2g</span>, con género <span class="math">g = 0</span>.</p></details><details><summary>Un rayo está a una distancia <span class="math">d = 0{,}4</span> del objeto más cercano. ¿Cuánto puede avanzar con seguridad?</summary><p>Exactamente 0,4: es el radio de la esfera vacía alrededor del punto.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el algoritmo de De Boor y cómo se parece a De Casteljau?<small>Pista: busca «de Boor algorithm B-spline evaluation».</small></li><li>¿Qué son las curvas de Catmull-Rom y por qué se usan para trayectorias de cámara que pasan por todos los puntos?<small>Pista: busca «Catmull-Rom spline interpolating cubic Hermite».</small></li><li>¿Cuáles son las reglas de Loop para el vértice nuevo de cada arista y para mover un vértice viejo, y qué es el peso <span class="math">\beta</span>?<small>Pista: busca «Loop subdivision rules beta weight».</small></li><li>¿Por qué la superficie límite de Catmull-Clark es solo <span class="math">C^1</span> en un vértice extraordinario?<small>Pista: busca «Catmull-Clark extraordinary vertex subdivision matrix eigenvalues».</small></li><li>¿Cómo se hace una sombra suave barata con una función de distancia con signo?<small>Pista: busca «soft shadows raymarching distance field Quilez».</small></li><li>¿Qué es el algoritmo de marching cubes y cómo convierte una SDF en una malla de triángulos?<small>Pista: busca «marching cubes Lorensen Cline 1987».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://iquilezles.org/articles/distfunctions/" target="_blank" rel="noopener">Íñigo Quílez, «Distance functions» <small>el catálogo de distancias de primitivas y de operaciones, en inglés</small></a><a class="vid" href="https://iquilezles.org/articles/raymarchingdf/" target="_blank" rel="noopener">Íñigo Quílez, «Raymarching distance functions» <small>cómo se escribe el bucle de marcha y la normal con una SDF, en inglés</small></a><a class="vid" href="https://iquilezles.org/articles/smin/" target="_blank" rel="noopener">Íñigo Quílez, «Smooth minimum» <small>las uniones suaves y sus variantes, en inglés</small></a><a class="vid" href="https://pomax.github.io/bezierinfo/" target="_blank" rel="noopener">Pomax, «A Primer on Bézier Curves» <small>un libro en línea con figuras interactivas sobre curvas de Bézier, De Casteljau, B-splines y NURBS, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Catmull%E2%80%93Clark_subdivision_surface" target="_blank" rel="noopener">Wikipedia, «Catmull-Clark subdivision surface» <small>las reglas y la superficie límite, en inglés</small></a><a class="vid" href="https://github.com/PixarAnimationStudios/OpenSubdiv" target="_blank" rel="noopener">Pixar, OpenSubdiv <small>el código de la biblioteca de subdivisión de Pixar, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Utah_teapot" target="_blank" rel="noopener">Wikipedia, «Utah teapot» <small>la historia de la tetera, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="12-lab-1"]');
+const $=id=>raiz.querySelector('#c12a-'+id);
+const NS='http://www.w3.org/2000/svg';
+const nf=(x,d)=>{const s=Math.abs(x).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (x<0&&Number(s.join('.'))!==0?'-':'')+s.join(',');};
+const P0={3:[[0,0],[2.5,4],[5,0]],4:[[0,0],[1,3],[4,3],[5,0]],5:[[0,0],[0.5,3.5],[2.5,-0.5],[4.5,3.5],[5,0]]};
+let P=P0[4].map(p=>p.slice());
+let sel=-1,animando=false,visible=true,raf=0,tAnim=0,ultimo=0;
+const X0=20,Y0=440,E=80; // píxeles por unidad; origen en x = -1, y = -1
+const px=x=>X0+(x+1)*E, py=y=>Y0-(y+1)*E;
+const ix=p=>(p-X0)/E-1, iy=p=>(Y0-p)/E-1;
+const svg=$('svg');
+const estatico=document.createElementNS(NS,'g'),dinamico=document.createElementNS(NS,'g'),manijas=document.createElementNS(NS,'g');
+svg.appendChild(estatico);svg.appendChild(dinamico);svg.appendChild(manijas);
+function el(tag,attrs,padre,txt){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(txt!=null)e.textContent=txt;(padre||dinamico).appendChild(e);return e;}
+function tok(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+function rejilla(){
+  estatico.innerHTML='';
+  for(let g=-1;g<=6;g++){
+    el('line',{x1:px(g),y1:py(-1),x2:px(g),y2:py(4.5),stroke:tok('--grid'),'stroke-width':g===0?1.6:1},estatico);
+    el('text',{x:px(g),y:py(-1)+14,'text-anchor':'middle','font-size':11,class:'m'},estatico,g);
+  }
+  for(let g=-1;g<=4;g++){
+    el('line',{x1:px(-1),y1:py(g),x2:px(6.5),y2:py(g),stroke:tok('--grid'),'stroke-width':g===0?1.6:1},estatico);
+    if(g!==-1)el('text',{x:px(-1)+4,y:py(g)-3,'font-size':11,class:'m'},estatico,g);
+  }
+}
+function lerp(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+function casteljau(pts,t){const n=[pts];while(n[n.length-1].length>1){const a=n[n.length-1],b=[];for(let i=0;i<a.length-1;i++)b.push(lerp(a[i],a[i+1],t));n.push(b);}return n;}
+function curva(pts){const r=[];for(let i=0;i<=80;i++){const n=casteljau(pts,i/80);r.push(n[n.length-1][0]);}return r;}
+const ruta=pts=>pts.map((p,i)=>(i?'L':'M')+px(p[0]).toFixed(1)+' '+py(p[1]).toFixed(1)).join(' ');
+const nt=x=>Number(x).toLocaleString('es-ES',{maximumFractionDigits:4});
+const par=p=>'('+nt(p[0])+'; '+nt(p[1])+')';
+function dibujar(){
+  const t=parseFloat($('t').value);
+  $('t-o').textContent=nf(t,2);
+  dinamico.innerHTML='';
+  const niv=casteljau(P,t);
+  const colores=['--ink',tok('--c-red')?'--c-red':'--accent','--c-tra','--c-fis','--c-enl'];
+  if($('div').checked){
+    const izq=niv.map(n=>n[0]),der=niv.map(n=>n[n.length-1]).reverse();
+    el('path',{d:ruta(curva(izq)),fill:'none',stroke:tok('--c-fis'),'stroke-width':4.5,opacity:.9});
+    el('path',{d:ruta(curva(der)),fill:'none',stroke:tok('--c-tra'),'stroke-width':4.5,opacity:.9});
+    el('path',{d:ruta(izq),fill:'none',stroke:tok('--c-fis'),'stroke-width':1.2,'stroke-dasharray':'4 3'});
+    el('path',{d:ruta(der),fill:'none',stroke:tok('--c-tra'),'stroke-width':1.2,'stroke-dasharray':'4 3'});
+  }else{
+    el('path',{d:ruta(curva(P)),fill:'none',stroke:tok('--c-enl'),'stroke-width':4});
+  }
+  el('path',{d:ruta(P),fill:'none',stroke:tok('--muted'),'stroke-width':1.3,'stroke-dasharray':'6 4'});
+  if($('con').checked){
+    for(let k=1;k<niv.length-1;k++){
+      const c=tok(colores[k]);
+      el('path',{d:ruta(niv[k]),fill:'none',stroke:c,'stroke-width':1.8});
+      niv[k].forEach(p=>el('circle',{cx:px(p[0]),cy:py(p[1]),r:4.5,fill:c,stroke:tok('--card'),'stroke-width':1.5}));
+    }
+  }
+  const b=niv[niv.length-1][0];
+  el('circle',{cx:px(b[0]),cy:py(b[1]),r:7.5,fill:tok('--c-apl'),stroke:tok('--card'),'stroke-width':2});
+  el('text',{x:px(b[0])+11,y:py(b[1])-9,'font-size':13,'font-weight':700},null,'B('+nf(t,2)+')');
+  // manijas
+  P.forEach((p,i)=>{const h=manijas.children[i];h.setAttribute('cx',px(p[0]));h.setAttribute('cy',py(p[1]));h.setAttribute('aria-label','Punto de control P'+i+' en '+par(p));
+    const r=manijas.children[P.length+i];r.setAttribute('x',px(p[0])+10);r.setAttribute('y',py(p[1])-10);});
+  // lectura
+  let m='<span>Con '+P.length+' puntos de control y t = '+nf(t,2)+': ';
+  for(let k=1;k<niv.length;k++){
+    m+=(k===niv.length-1?'punto de la curva ':'nivel '+k+' ')+niv[k].map(par).join(' ')+(k<niv.length-1?'; ':'');
+  }
+  m+='. ';
+  if(P.length===4){const s=1-t,B=[s*s*s,3*s*s*t,3*s*t*t,t*t*t];m+='Pesos de Bernstein cúbicos: '+B.map(v=>nf(v,3)).join(', ')+' (suman 1). ';}
+  m+='Los puntos P0 y P'+(P.length-1)+' están en la curva; los demás solo la atraen.</span>';
+  $('out').innerHTML=m;
+}
+function construirManijas(){
+  manijas.innerHTML='';
+  P.forEach((p,i)=>{
+    const h=el('circle',{r:10,class:'h',tabindex:0},manijas);
+    h.addEventListener('pointerdown',e=>{sel=i;h.setPointerCapture(e.pointerId);h.classList.add('sel');e.preventDefault();});
+    h.addEventListener('pointermove',e=>{if(sel!==i||!h.hasPointerCapture(e.pointerId))return;const r=svg.getBoundingClientRect(),k=640/r.width;
+      P[i]=[Math.max(-0.9,Math.min(6.4,Math.round(ix((e.clientX-r.left)*k)*20)/20)),Math.max(-0.9,Math.min(4.4,Math.round(iy((e.clientY-r.top)*k)*20)/20))];dibujar();});
+    h.addEventListener('pointerup',e=>{sel=-1;h.classList.remove('sel');});
+    h.addEventListener('keydown',e=>{const d={ArrowLeft:[-0.1,0],ArrowRight:[0.1,0],ArrowUp:[0,0.1],ArrowDown:[0,-0.1]}[e.key];if(!d)return;
+      P[i]=[Math.round((P[i][0]+d[0])*10)/10,Math.round((P[i][1]+d[1])*10)/10];dibujar();e.preventDefault();});
+  });
+  P.forEach((p,i)=>el('text',{'font-size':12,'font-weight':700},manijas,'P'+i));
+}
+function reiniciar(){const n=+$('n').value;P=P0[n].map(p=>p.slice());construirManijas();dibujar();}
+$('n').addEventListener('change',reiniciar);
+$('reset').addEventListener('click',reiniciar);
+['t','con','div'].forEach(k=>{$(k).addEventListener('input',dibujar);$(k).addEventListener('change',dibujar);});
+$('play').addEventListener('click',()=>{animando=!animando;$('play').setAttribute('aria-pressed',animando);ultimo=0;if(animando)tick(performance.now());});
+function tick(ahora){
+  if(!animando||!visible){raf=0;return;}
+  if(ultimo){tAnim=(parseFloat($('t').value)+(ahora-ultimo)/4000)%1.0001;if(tAnim>1)tAnim=0;$('t').value=tAnim.toFixed(2);dibujar();}
+  ultimo=ahora;raf=requestAnimationFrame(tick);
+}
+new IntersectionObserver(es=>{visible=es[0].isIntersecting;if(visible&&animando&&!raf){ultimo=0;raf=requestAnimationFrame(tick);}}).observe(raiz);
+function redibujarTodo(){rejilla();dibujar();}
+new MutationObserver(redibujarTodo).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redibujarTodo);
+rejilla();construirManijas();dibujar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="12-lab-2"]');
+const $=id=>raiz.querySelector('#c12b-'+id);
+const nf=(x,d)=>{const s=Math.abs(x).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (x<0&&Number(s.join('.'))!==0?'-':'')+s.join(',');};
+// ---- de mat.js (convenciones del curso)
+function restar(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function punto(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function cruz(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function largo(a){return Math.hypot(a[0],a[1],a[2]);}
+function normalizar(a){const l=largo(a)||1;return [a[0]/l,a[1]/l,a[2]/l];}
+function rad(g){return g*Math.PI/180;}
+function identidad(){const m=new Float32Array(16);m[0]=m[5]=m[10]=m[15]=1;return m;}
+function mul(a,b){const r=new Float32Array(16);for(let c=0;c<4;c++)for(let f=0;f<4;f++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+f]*b[c*4+k];r[c*4+f]=s;}return r;}
+function aplicar(m,p){const r=[0,0,0,0];for(let f=0;f<4;f++)r[f]=m[f]*p[0]+m[4+f]*p[1]+m[8+f]*p[2]+m[12+f]*p[3];return r;}
+function rotacionY(a){const m=identidad(),c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m;}
+function lookAt(ojo,objetivo,arriba){const z=normalizar(restar(ojo,objetivo));const x=normalizar(cruz(arriba,z));const y=cruz(z,x);const m=identidad();
+  m[0]=x[0];m[4]=x[1];m[8]=x[2];m[1]=y[0];m[5]=y[1];m[9]=y[2];m[2]=z[0];m[6]=z[1];m[10]=z[2];m[12]=-punto(x,ojo);m[13]=-punto(y,ojo);m[14]=-punto(z,ojo);return m;}
+function perspectiva(fovy,aspecto,cerca,lejos){const f=1/Math.tan(fovy/2),m=new Float32Array(16);m[0]=f/aspecto;m[5]=f;m[10]=(lejos+cerca)/(cerca-lejos);m[11]=-1;m[14]=2*lejos*cerca/(cerca-lejos);return m;}
+function aPantalla(clip,ancho,alto){const w=clip[3];return [(clip[0]/w+1)/2*ancho,(1-clip[1]/w)/2*alto,clip[2]/w,w];}
+// ---- subdivisión de Catmull-Clark sobre una malla de polígonos {v: [[x,y,z]], f: [[i,j,k,l]]}
+function prom(pts){const r=[0,0,0];pts.forEach(p=>{r[0]+=p[0];r[1]+=p[1];r[2]+=p[2];});return [r[0]/pts.length,r[1]/pts.length,r[2]/pts.length];}
+function clave(a,b){return a<b?a+','+b:b+','+a;}
+function catmullClark(m){
+  const V=m.v,F=m.f;
+  const pc=F.map(f=>prom(f.map(i=>V[i])));            // puntos de cara
+  const aristas=new Map();                            // clave -> {a, b, caras, id}
+  F.forEach((f,fi)=>f.forEach((a,k)=>{const b=f[(k+1)%f.length],c=clave(a,b);let e=aristas.get(c);
+    if(!e){e={a:a,b:b,caras:[],id:aristas.size};aristas.set(c,e);}e.caras.push(fi);}));
+  const pa=[];                                        // puntos de arista
+  aristas.forEach(e=>{const pts=[V[e.a],V[e.b]];e.caras.forEach(c=>pts.push(pc[c]));pa[e.id]=prom(pts);});
+  const medio=[];aristas.forEach(e=>{medio[e.id]=prom([V[e.a],V[e.b]]);});
+  const cf=V.map(()=>[]),ca=V.map(()=>[]);            // caras y aristas que tocan cada vértice
+  F.forEach((f,fi)=>f.forEach(i=>cf[i].push(fi)));
+  aristas.forEach(e=>{ca[e.a].push(e.id);ca[e.b].push(e.id);});
+  const nv=V.map((p,i)=>{const n=ca[i].length,Q=prom(cf[i].map(c=>pc[c])),R=prom(ca[i].map(id=>medio[id]));
+    return [0,1,2].map(k=>(Q[k]+2*R[k]+(n-3)*p[k])/n);});
+  const v=nv.concat(pc,pa),base=V.length,baseA=V.length+F.length,f=[];
+  F.forEach((cara,fi)=>{const k=cara.length;
+    for(let i=0;i<k;i++){const a=cara[i],b=cara[(i+1)%k],z=cara[(i+k-1)%k];
+      f.push([a,baseA+aristas.get(clave(a,b)).id,base+fi,baseA+aristas.get(clave(z,a)).id]);}});
+  return {v:v,f:f};
+}
+function contar(m){const s=new Set();m.f.forEach(f=>f.forEach((a,k)=>s.add(clave(a,f[(k+1)%f.length]))));return {v:m.v.length,a:s.size,c:m.f.length};}
+const CUBO={v:[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],
+  f:[[4,5,6,7],[1,0,3,2],[1,2,6,5],[0,4,7,3],[3,7,6,2],[0,1,5,4]]};
+const niveles=[CUBO];
+function nivel(n){while(niveles.length<=n)niveles.push(catmullClark(niveles[niveles.length-1]));return niveles[n];}
+// ---- dibujo
+const cv=$('cv'),ctx=cv.getContext('2d'),AN=cv.width,AL=cv.height;
+const tok=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let giro=30,inclin=-18;
+function normalFace(P,f){return normalizar(cruz(restar(P[f[1]],P[f[0]]),restar(P[f[2]],P[f[0]])));}
+function dibujar(){
+  const n=+$('niv').value;giro=+$('giro').value;
+  $('niv-o').textContent=n;$('giro-o').textContent=giro+'°';
+  const malla=nivel(n),ojo=[0,1.2,5],obj=[0,0,0];
+  const M=mul(rotacionY(rad(giro)),identidad());
+  const V=lookAt(ojo,obj,[0,1,0]),Pm=perspectiva(rad(45),AN/AL,0.5,50);
+  const PVM=mul(Pm,mul(V,M)),MM=M;
+  const mundo=malla.v.map(p=>aplicar(MM,[p[0],p[1],p[2],1]).slice(0,3));
+  const pant=malla.v.map(p=>aPantalla(aplicar(PVM,[p[0],p[1],p[2],1]),AN,AL));
+  const luz=normalizar(restar([5,8,6],[0,0,0]));
+  const suave=$('som').value==='suave';
+  let nvert=null;
+  if(suave){nvert=malla.v.map(()=>[0,0,0]);malla.f.forEach(f=>{const nn=normalFace(mundo,f);f.forEach(i=>{nvert[i][0]+=nn[0];nvert[i][1]+=nn[1];nvert[i][2]+=nn[2];});});nvert=nvert.map(normalizar);}
+  const caras=[];
+  malla.f.forEach(f=>{
+    const a=pant[f[0]],b=pant[f[1]],c=pant[f[2]];
+    const area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    if(area>=0)return; // cara trasera (en pantalla, con y hacia abajo, las frontales quedan en sentido horario)
+    let nn;if(suave){nn=[0,0,0];f.forEach(i=>{nn[0]+=nvert[i][0];nn[1]+=nvert[i][1];nn[2]+=nvert[i][2];});nn=normalizar(nn);}else nn=normalFace(mundo,f);
+    const lam=Math.max(0,punto(nn,luz));
+    caras.push({f:f,z:f.reduce((s,i)=>s+pant[i][2],0)/f.length,lam:lam});
+  });
+  caras.sort((p,q)=>q.z-p.z);
+  ctx.clearRect(0,0,AN,AL);
+  ctx.fillStyle=tok('--paper');ctx.fillRect(0,0,AN,AL);
+  const base=[217,119,59];
+  caras.forEach(c=>{
+    const s=0.1+0.9*c.lam,col='rgb('+Math.round(base[0]*s)+','+Math.round(base[1]*s)+','+Math.round(base[2]*s)+')';
+    ctx.beginPath();c.f.forEach((i,k)=>k?ctx.lineTo(pant[i][0],pant[i][1]):ctx.moveTo(pant[i][0],pant[i][1]));ctx.closePath();
+    ctx.fillStyle=col;ctx.fill();
+    if($('ari').checked){ctx.strokeStyle=tok('--ink');ctx.globalAlpha=n>=3?0.35:0.8;ctx.lineWidth=n>=3?0.8:1.4;ctx.stroke();ctx.globalAlpha=1;}
+    else{ctx.strokeStyle=col;ctx.lineWidth=0.8;ctx.stroke();}
+  });
+  if($('jau').checked){
+    const pj=CUBO.v.map(p=>aPantalla(aplicar(PVM,[p[0],p[1],p[2],1]),AN,AL));
+    ctx.strokeStyle=tok('--muted');ctx.lineWidth=1.4;ctx.setLineDash([6,5]);
+    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e=>{ctx.beginPath();ctx.moveTo(pj[e[0]][0],pj[e[0]][1]);ctx.lineTo(pj[e[1]][0],pj[e[1]][1]);ctx.stroke();});
+    ctx.setLineDash([]);
+  }
+  // tabla y lectura
+  let t='<tr><th>nivel</th><th>vértices</th><th>aristas</th><th>caras</th></tr>';
+  const conteos=[];
+  for(let i=0;i<=4;i++){const k=contar(nivel(i));conteos.push(k);t+='<tr'+(i===n?' class="act"':'')+'><td>'+i+'</td><td>'+nf(k.v,0)+'</td><td>'+nf(k.a,0)+'</td><td>'+nf(k.c,0)+'</td></tr>';}
+  $('t').innerHTML=t;
+  const k=conteos[n];
+  let rmin=1e9,rmax=0;malla.v.forEach(p=>{const r=largo(p);rmin=Math.min(rmin,r);rmax=Math.max(rmax,r);});
+  $('out').innerHTML='<span>Nivel '+n+': '+nf(k.v,0)+' vértices, '+nf(k.a,0)+' aristas y '+nf(k.c,0)+' caras; V − A + C = '+(k.v-k.a+k.c)+'. Distancia de los vértices al centro: de '+nf(rmin,2)+' a '+nf(rmax,2)+' (en una esfera sería una sola; el cubo original tiene 1,73 en las esquinas).</span>';
+}
+['niv','giro','som','ari','jau'].forEach(k=>{$(k).addEventListener('input',dibujar);$(k).addEventListener('change',dibujar);});
+let arr=null;
+cv.addEventListener('pointerdown',e=>{arr=e.clientX;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';});
+cv.addEventListener('pointermove',e=>{if(arr===null)return;let g=+$('giro').value+(e.clientX-arr)*0.6;arr=e.clientX;g=((g+180)%360+360)%360-180;$('giro').value=Math.round(g);dibujar();});
+cv.addEventListener('pointerup',()=>{arr=null;cv.style.cursor='grab';});
+new MutationObserver(dibujar).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+dibujar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="12-lab-3"]');
+const $=id=>raiz.querySelector('#c12c-'+id);
+const nf=(x,d)=>{const s=Math.abs(x).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (x<0&&Number(s.join('.'))!==0?'-':'')+s.join(',');};
+const AN=160,AL=120,MAXP=80,MAXD=40,EPS=0.002;
+const cv=$('cv'),ctx=cv.getContext('2d'),img=ctx.createImageData(AN,AL);
+// cámara del curso
+const OJO=[0,4,9],OBJ=[0,1.5,0],FOVY=45*Math.PI/180;
+function restar(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function cruz(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function normalizar(a){const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+const F=normalizar(restar(OBJ,OJO)),R=normalizar(cruz(F,[0,1,0])),U=cruz(R,F),TG=Math.tan(FOVY/2),ASP=AN/AL;
+const LUZ=normalizar(restar([5,8,6],[0,0,0]));
+// funciones de distancia con signo
+const CAJA_C=[0.8,0.8,0],CAJA_B=[0.8,0.8,0.8],RADIO=1;
+let esfX=-0.5,op='union',kS=0.5;
+function sdEsfera(p,c,r){return Math.hypot(p[0]-c[0],p[1]-c[1],p[2]-c[2])-r;}
+function sdCaja(p,c,b){const qx=Math.abs(p[0]-c[0])-b[0],qy=Math.abs(p[1]-c[1])-b[1],qz=Math.abs(p[2]-c[2])-b[2];
+  return Math.hypot(Math.max(qx,0),Math.max(qy,0),Math.max(qz,0))+Math.min(Math.max(qx,qy,qz),0);}
+function suaveMin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k/4;}
+function escena(p){
+  const a=sdEsfera(p,[esfX,1,0],RADIO),b=sdCaja(p,CAJA_C,CAJA_B);
+  let d;
+  if(op==='union')d=Math.min(a,b);else if(op==='inter')d=Math.max(a,b);else if(op==='resta')d=Math.max(a,-b);else d=suaveMin(a,b,kS);
+  return Math.min(d,p[1]); // el piso es el plano y = 0
+}
+function normal(p){const h=0.001,k=[[1,-1,-1],[-1,-1,1],[-1,1,-1],[1,1,1]];let n=[0,0,0];
+  k.forEach(s=>{const d=escena([p[0]+s[0]*h,p[1]+s[1]*h,p[2]+s[2]*h]);n[0]+=s[0]*d;n[1]+=s[1]*d;n[2]+=s[2]*d;});return normalizar(n);}
+function marchar(o,d){let t=0,i=0;for(;i<MAXP;i++){const p=[o[0]+d[0]*t,o[1]+d[1]*t,o[2]+d[2]*t],r=escena(p);if(r<EPS*(1+t*0.1))return {t:t,pasos:i+1,golpe:true};t+=r;if(t>MAXD)return {t:t,pasos:i+1,golpe:false};}return {t:t,pasos:MAXP,golpe:false};}
+function rayo(i,j){const u=(2*(i+0.5)/AN-1)*ASP*TG,v=(1-2*(j+0.5)/AL)*TG;return normalizar([F[0]+R[0]*u+U[0]*v,F[1]+R[1]*u+U[1]*v,F[2]+R[2]*u+U[2]*v]);}
+function color(i,j,vista,est){
+  const d=rayo(i,j),r=marchar(OJO,d);
+  est.pasos+=r.pasos;if(r.golpe)est.golpes++;
+  if(vista==='pasos'){const x=Math.min(1,(r.pasos-1)/(MAXP-1)),h=230-230*x;return hsl(h,0.75,0.5);}
+  if(!r.golpe){const s=0.5+0.5*d[1];return [Math.round(150+60*s),Math.round(180+50*s),Math.round(225+25*s)];}
+  const p=[OJO[0]+d[0]*r.t,OJO[1]+d[1]*r.t,OJO[2]+d[2]*r.t],n=normal(p);
+  let base=[217,119,59];
+  if(p[1]<0.01){const c=(Math.floor(p[0])+Math.floor(p[2]))&1;base=c?[230,230,230]:[90,90,100];}
+  const lam=Math.max(0,n[0]*LUZ[0]+n[1]*LUZ[1]+n[2]*LUZ[2]),s=0.12+0.88*lam;
+  return [Math.round(base[0]*s),Math.round(base[1]*s),Math.round(base[2]*s)];
+}
+function hsl(h,s,l){const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;let r=0,g=0,b=0;
+  if(h<60){r=c;g=x;}else if(h<120){r=x;g=c;}else if(h<180){g=c;b=x;}else if(h<240){g=x;b=c;}else{r=x;b=c;}
+  return [Math.round((r+m)*255),Math.round((g+m)*255),Math.round((b+m)*255)];}
+// render por tramos
+let fila=0,pend=false,visible=true,vista='luz',est={pasos:0,golpes:0},token=0,raf=0;
+function empezar(){
+  op=$('op').value;vista=$('vista').value;esfX=parseFloat($('x').value);kS=parseFloat($('k').value);
+  $('x-o').textContent=nf(esfX,2);$('k-o').textContent=nf(kS,2);$('k').disabled=op!=='suave';
+  $('ley').hidden=vista!=='pasos';
+  fila=0;est={pasos:0,golpes:0};token++;
+  const c=marchar(OJO,rayo(AN/2-0.5,AL/2-0.5));
+  centro=c;
+  $('out').innerHTML='<span>Dibujando…</span>';
+  if(!raf)raf=requestAnimationFrame(tramo);
+}
+let centro=null;
+function tramo(){
+  raf=0;
+  if(!visible){return;}
+  const t0=performance.now(),mi=token;
+  while(fila<AL&&performance.now()-t0<10){
+    for(let i=0;i<AN;i++){const c=color(i,fila,vista,est),o=(fila*AN+i)*4;img.data[o]=c[0];img.data[o+1]=c[1];img.data[o+2]=c[2];img.data[o+3]=255;}
+    fila++;
+  }
+  ctx.putImageData(img,0,0);
+  if(fila<AL){raf=requestAnimationFrame(tramo);return;}
+  const n=AN*AL;
+  const dOjo=escena(OJO);
+  $('out').innerHTML='<span>Promedio: '+nf(est.pasos/n,1)+' pasos por píxel; '+nf(100*est.golpes/n,1)+' % de los rayos tocan algo. El rayo del centro de la imagen necesita '+centro.pasos+' pasos y recorre '+nf(centro.t,2)+' unidades. Desde el ojo, el objeto más cercano está a '+nf(dOjo,2)+' unidades, y ese es el primer paso de todos los rayos.</span>';
+}
+['op','vista','x','k'].forEach(k=>{$(k).addEventListener('input',empezar);$(k).addEventListener('change',empezar);});
+new IntersectionObserver(es=>{visible=es[0].isIntersecting;if(visible&&fila<AL&&!raf)raf=requestAnimationFrame(tramo);}).observe(raiz);
+empezar();
+})();
+</script>
+</body>
+</html>

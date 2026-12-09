@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shaders en WebGL · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="shaders-webgl">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 13</span><h1>*Shaders* en WebGL</h1><p class="lede">Hasta aquí el renderizador era un programa de JavaScript que recorría triángulos y píxeles uno por uno, y por eso 320 × 240 ya pedía paciencia. Este capítulo pasa la escena a la GPU (el procesador gráfico, *graphics processing unit*), que hace lo mismo con miles de píxeles a la vez, y lo hace con dos programas pequeños que escribe quien dibuja: un *shader* de vértices que aplica las matrices del capítulo 3 y un *shader* de fragmentos que calcula el Blinn-Phong del capítulo 6 y lee la textura del capítulo 7. El capítulo recorre WebGL 2 (la interfaz de la web para dibujar con la GPU) desde el contexto hasta la llamada de dibujo, escribe los dos *shaders* en GLSL con los mismos nombres y las mismas matrices del renderizador, y termina con la herramienta que más se usa en la GPU, que es pintar un valor como color para poder verlo.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Del <i>pipeline</i> fijo al programable: por qué existen los <i>shaders</i></h2><div class="analogia"><b>Imagínalo así</b><p>Una línea de ensamblaje con estaciones soldadas al piso: una pinta, otra pule, otra pone el sello, y la única perilla que tiene el operario es el color de la pintura. Si el cliente pide un acabado nuevo, hay que construir otra fábrica. Una línea con estaciones <b>programables</b> tiene las mismas cintas y la misma disposición, pero en dos estaciones el operario recibe una hoja de instrucciones que puede cambiar. La hoja es el <i>shader</i>, y las dos estaciones que se programan son las que tratan a cada vértice y a cada fragmento.</p></div><div class="prose"><p>El capítulo 1 describió el <i>pipeline</i> gráfico: vértices, ensamblado, rasterizado, fragmentos y salida. Las primeras GPU lo traían <b>fijo</b> (<i>fixed-function pipeline</i>). La GeForce 256 (NVIDIA, 1999) hacía en hardware la transformación y la iluminación de los vértices, pero con una fórmula de iluminación única, la de Blinn-Phong por vértice con unos pocos parámetros: se podía mover la luz, no cambiar la fórmula. Quien quería un efecto distinto, como el agua, el metal pulido o el relieve del capítulo 7, lo hacía en la CPU (el procesador principal, <i>central processing unit</i>) o no lo hacía.</p><p>La salida fue dejar de fijar las fórmulas. La GeForce 3 (2001) y Direct3D 8 (2000) trajeron los primeros <b>programas de sombreado</b> (<i>shaders</i>) de vértices y de píxeles; OpenGL 2.0 (2004) incorporó GLSL (<i>OpenGL Shading Language</i>), su lenguaje de <i>shaders</i>. La palabra viene de RenderMan, el sistema de Pixar, cuyo lenguaje de sombreado describieron Hanrahan y Lawson en 1990. Hoy el <i>pipeline</i> de las GPU de escritorio y de celular es <b>programable</b>: las fórmulas las escribe el programador, y la GPU solo las ejecuta, muchas veces y en paralelo.</p><p><b>WebGL</b> (<i>Web Graphics Library</i>) es la interfaz de la web para esta GPU. WebGL 1.0 (Khronos, 2011) es OpenGL ES 2.0 expuesto a JavaScript a través del elemento <code>canvas</code>, y funciona sin instalar nada. <b>WebGL 2</b> (OpenGL ES 3.0) llegó a Chrome y Firefox a comienzos de 2017 y a Safari en 2021; es el que usa el curso, con GLSL ES 3.00. Quien lo programa escribe dos lenguajes a la vez: JavaScript para el lado de la CPU, que prepara los datos y manda las órdenes, y GLSL para el lado de la GPU.</p></div><figure class="fig fig-comparacion" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Comparación del pipeline fijo y el programable con las mismas seis etapas: vértices, ensamblado y recorte, división por w y viewport, rasterizado, fragmentos y pruebas de salida con mezcla. Arriba, el fijo de 1999: ninguna caja se programa, todas se configuran con perillas. Abajo, el programable: el shader de vértices y el shader de fragmentos son las dos cajas que escribe el programador; las otras cuatro siguen fijas pero configurables. Al pie, el shader de vértices corresponde a transformarVertice de los capítulos 2 y 3, y el de fragmentos a sombrearBlinnPhong y muestrear de los capítulos 6 y 7."><defs><marker id="a08d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">DEL PIPELINE FIJO AL PROGRAMABLE</text>
+<text x="20" y="58" class="t t-b" text-anchor="start">1999: pipeline fijo (GeForce 256)</text>
+<rect x="20" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="79" y="106" class="t t-s t-b" text-anchor="middle">Vértices</text>
+<path d="M140 102L156 102" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="158" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="217" y="96" class="t t-s t-b" text-anchor="middle">Ensamblado</text>
+<text x="217" y="112" class="t t-s t-b" text-anchor="middle">y recorte</text>
+<path d="M278 102L294 102" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="296" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="355" y="96" class="t t-s t-b" text-anchor="middle">División por w</text>
+<text x="355" y="112" class="t t-s t-b" text-anchor="middle">y viewport</text>
+<path d="M416 102L432 102" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="434" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="493" y="106" class="t t-s t-b" text-anchor="middle">Rasterizado</text>
+<path d="M554 102L570 102" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="572" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="631" y="106" class="t t-s t-b" text-anchor="middle">Fragmentos</text>
+<path d="M692 102L708 102" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="710" y="70" width="118" height="64" rx="8" class="caja"/>
+<text x="769" y="96" class="t t-s t-b" text-anchor="middle">Pruebas de salida</text>
+<text x="769" y="112" class="t t-s t-b" text-anchor="middle">y mezcla</text>
+<text x="79" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="217" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="355" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="493" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="631" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="769" y="152" class="t t-s t-m" text-anchor="middle">fijo + perillas</text>
+<text x="20" y="208" class="t t-b" text-anchor="start">Hoy: pipeline programable (WebGL 2, GLSL ES 3.00)</text>
+<rect x="20" y="220" width="118" height="64" rx="8" class="c-apl"/>
+<text x="79" y="256" class="t t-s t-b" text-anchor="middle">Vértices</text>
+<path d="M140 252L156 252" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="158" y="220" width="118" height="64" rx="8" class="caja"/>
+<text x="217" y="246" class="t t-s t-b" text-anchor="middle">Ensamblado</text>
+<text x="217" y="262" class="t t-s t-b" text-anchor="middle">y recorte</text>
+<path d="M278 252L294 252" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="296" y="220" width="118" height="64" rx="8" class="caja"/>
+<text x="355" y="246" class="t t-s t-b" text-anchor="middle">División por w</text>
+<text x="355" y="262" class="t t-s t-b" text-anchor="middle">y viewport</text>
+<path d="M416 252L432 252" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="434" y="220" width="118" height="64" rx="8" class="caja"/>
+<text x="493" y="256" class="t t-s t-b" text-anchor="middle">Rasterizado</text>
+<path d="M554 252L570 252" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="572" y="220" width="118" height="64" rx="8" class="c-apl"/>
+<text x="631" y="256" class="t t-s t-b" text-anchor="middle">Fragmentos</text>
+<path d="M692 252L708 252" class="ln" style="stroke-width:1.6" marker-end="url(#a08d1-g)"/>
+<rect x="710" y="220" width="118" height="64" rx="8" class="caja"/>
+<text x="769" y="246" class="t t-s t-b" text-anchor="middle">Pruebas de salida</text>
+<text x="769" y="262" class="t t-s t-b" text-anchor="middle">y mezcla</text>
+<text x="79" y="302" class="t t-s k-apl t-b" text-anchor="middle">lo escribes tú</text>
+<text x="217" y="302" class="t t-s t-m" text-anchor="middle">fijo, configurable</text>
+<text x="355" y="302" class="t t-s t-m" text-anchor="middle">fijo, configurable</text>
+<text x="493" y="302" class="t t-s t-m" text-anchor="middle">fijo, configurable</text>
+<text x="631" y="302" class="t t-s k-apl t-b" text-anchor="middle">lo escribes tú</text>
+<text x="769" y="302" class="t t-s t-m" text-anchor="middle">fijo, configurable</text>
+<text x="20" y="350" class="t t-s t-m" text-anchor="start">El shader de vértices es transformarVertice (capítulos 2 y 3); el de fragmentos, sombrearBlinnPhong y muestrear (capítulos 6 y 7).</text>
+</svg></div><figcaption><b>Del <i>pipeline</i> fijo al programable.</b> Dos cadenas con las mismas siete etapas. Arriba, el <i>pipeline</i> fijo de 1999: transformación e iluminación de vértices en hardware, ensamblado, rasterizado, texturizado y mezcla fijos, y operaciones de salida; cada caja se configura con perillas, ninguna se programa. Abajo, el programable: el <i>shader</i> de vértices y el <i>shader</i> de fragmentos son las dos cajas que escribe el programador (en color); el ensamblado, el recorte, la división por <i>w</i>, el <i>viewport</i> (el paso de coordenadas normalizadas a píxeles de la ventana), el rasterizado y las pruebas de profundidad y mezcla siguen fijos pero configurables. Al pie, la correspondencia con el curso: el <i>shader</i> de vértices es <code>transformarVertice</code> de los capítulos 2 y 3; el de fragmentos, <code>sombrearBlinnPhong</code> y <code>muestrear</code> de los capítulos 6 y 7.</figcaption></figure><div class="prose"><p>Dos etapas se programan, y entre ellas hay etapas que no. El <b>vértice</b> y el <b>fragmento</b> son las dos unidades de trabajo. Un <b>fragmento</b> (<i>fragment</i>) es lo que el rasterizado produce para cada píxel que un triángulo cubre: lleva sus atributos interpolados y todavía no es un píxel, porque puede perder la prueba de profundidad contra otro. Lo que está entre los dos <i>shaders</i> sigue siendo el de siempre: el recorte, la división por <span class="math">w</span>, el <i>viewport</i> (capítulo 3) y el rasterizado con las baricéntricas y la corrección de perspectiva (capítulo 4).</p><p>La idea que sostiene todo el capítulo: un <i>shader</i> es una <b>función pura</b> que la GPU ejecuta en paralelo, una vez por vértice o una vez por fragmento. Recibe sus entradas, devuelve sus salidas y no puede leer lo que calculan sus vecinos ni escribir en memoria compartida (la excepción son las derivadas <code>dFdx</code> y <code>dFdy</code> del capítulo 7, que la GPU obtiene comparando los fragmentos de un cuadrito de <span class="math">2 \times 2</span>). Esa limitación es la que permite ejecutarla miles de veces a la vez sin coordinación, en los multiprocesadores que describe el capítulo <a href="https://aaramirez.github.io/computacion-paralela/08-gpu-por-dentro.html" target="_blank" rel="noopener">GPU por dentro</a> de Computación paralela y GPU. WebGL 2 no ofrece <i>shaders</i> de cómputo ni de geometría; de esos habla el <a href="09-webgpu.html">capítulo 9</a>.</p></div></section>
+<section><h2>WebGL 2: contexto, <i>buffers</i>, atributos y <i>uniforms</i></h2><div class="analogia"><b>Imagínalo así</b><p>Un restaurante grande: la cocina es la GPU y la oficina de pedidos es JavaScript. Hay dos tipos de información. La <b>lista de ingredientes</b> de cada plato, distinta para cada uno, se lleva a la cocina una vez y se deja en la despensa: son los <i>buffers</i> de vértices. Las <b>instrucciones del día</b>, las mismas para todos los platos del turno («poca sal hoy»), se pegan en la pared de la cocina: son los <i>uniforms</i>. Y cada plato recibe su ración de ingredientes de la despensa y las instrucciones de la pared: son los atributos y los <i>uniforms</i> que ve un <i>shader</i>.</p></div><div class="prose"><p>Lo primero es el <b>contexto</b> (<i>context</i>): el objeto <code>gl</code> que representa a la GPU para un <code>canvas</code>. Si el navegador no tiene WebGL 2, <code>getContext</code> devuelve <code>null</code> y el programa debe estar preparado, como los laboratorios de este capítulo, que en ese caso dibujan con el renderizador de la CPU.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var canvas = document.querySelector("canvas");</span>
+<span class="ln">var gl = canvas.getContext("webgl2", { antialias: false });</span>
+<span class="ln">if (!gl) { /* sin WebGL 2: usar el renderizador de la CPU */ }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Un <i>shader</i> es texto que se compila <b>en tiempo de ejecución</b> con el compilador del controlador de la GPU. Hace falta compilar el de vértices, compilar el de fragmentos y <b>enlazarlos</b> (<i>link</i>) en un <b>programa</b>. Los errores son de GLSL y llegan como un texto (el <i>info log</i>), que hay que leer: si no, la pantalla queda en blanco sin explicación.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function compilar(gl, tipo, fuente) {</span>
+<span class="ln">  var sh = gl.createShader(tipo);</span>
+<span class="ln">  gl.shaderSource(sh, fuente);</span>
+<span class="ln">  gl.compileShader(sh);</span>
+<span class="ln">  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {</span>
+<span class="ln">    var log = gl.getShaderInfoLog(sh);</span>
+<span class="ln">    gl.deleteShader(sh);</span>
+<span class="ln">    throw new Error(log);                       // «ERROR: 0:12: ...»: línea 12 del código del shader</span>
+<span class="ln">  }</span>
+<span class="ln">  return sh;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function crearPrograma(gl, fuenteVertices, fuenteFragmentos) {</span>
+<span class="ln">  var vs = compilar(gl, gl.VERTEX_SHADER, fuenteVertices);</span>
+<span class="ln">  var fs = compilar(gl, gl.FRAGMENT_SHADER, fuenteFragmentos);</span>
+<span class="ln">  var prog = gl.createProgram();</span>
+<span class="ln">  gl.attachShader(prog, vs); gl.attachShader(prog, fs);</span>
+<span class="ln">  gl.bindAttribLocation(prog, 0, "aPosicion");  // el atributo 0 es la posición</span>
+<span class="ln">  gl.bindAttribLocation(prog, 1, "aNormal");</span>
+<span class="ln">  gl.bindAttribLocation(prog, 2, "aUV");</span>
+<span class="ln">  gl.linkProgram(prog);</span>
+<span class="ln">  gl.deleteShader(vs); gl.deleteShader(fs);     // el programa ya los lleva dentro</span>
+<span class="ln">  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {</span>
+<span class="ln">    var log = gl.getProgramInfoLog(prog);</span>
+<span class="ln">    gl.deleteProgram(prog);</span>
+<span class="ln">    throw new Error(log);</span>
+<span class="ln">  }</span>
+<span class="ln">  return prog;</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 29 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los datos de la malla viajan a la GPU en <b>buffers</b> (<i>buffer objects</i>): bloques de memoria de la GPU que se llenan con <code>bufferData</code>. La tetera de <code>teselarTetera(6)</code> tiene 1.568 vértices y 2.256 triángulos. Sus posiciones ocupan 1.568 × 3 × 4 = 18.816 bytes; las normales, otro tanto; y sus 6.768 índices de 4 bytes, 27.072: <b>64.704 bytes, 63,2 KiB</b>, que se suben una sola vez y se quedan en la GPU. Los <b>índices</b> (<i>index buffer</i>) cuentan por qué: sin ellos habría que repetir las posiciones de cada triángulo, 6.768 vértices en vez de 1.568, y el <i>shader</i> de vértices correría 4,3 veces más veces.</p><p>Cada vértice tiene varios <b>atributos</b> (<i>attributes</i>): posición, normal, UV (coordenadas de textura). Para que la GPU sepa cómo leer el <i>buffer</i>, se declara su forma con <code>vertexAttribPointer</code>: cuántos componentes, de qué tipo, con qué separación. Todo ese conjunto de declaraciones se guarda en un <b>objeto de arreglo de vértices</b> (<i>vertex array object</i>, VAO), que luego se activa de un golpe.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Sube una malla a la GPU. Devuelve su VAO y cuántos índices tiene.</span>
+<span class="ln">function subirMalla(gl, posiciones, normales, uvs, indices) {</span>
+<span class="ln">  var vao = gl.createVertexArray();</span>
+<span class="ln">  gl.bindVertexArray(vao);</span>
+<span class="ln">  function atributo(ubicacion, datos, componentes) {</span>
+<span class="ln">    var b = gl.createBuffer();</span>
+<span class="ln">    gl.bindBuffer(gl.ARRAY_BUFFER, b);</span>
+<span class="ln">    gl.bufferData(gl.ARRAY_BUFFER, datos, gl.STATIC_DRAW);</span>
+<span class="ln">    gl.enableVertexAttribArray(ubicacion);</span>
+<span class="ln">    gl.vertexAttribPointer(ubicacion, componentes, gl.FLOAT, false, 0, 0);</span>
+<span class="ln">  }</span>
+<span class="ln">  atributo(0, posiciones, 3);</span>
+<span class="ln">  atributo(1, normales, 3);</span>
+<span class="ln">  if (uvs) atributo(2, uvs, 2); else gl.vertexAttrib2f(2, 0, 0);   // sin UV: un valor constante</span>
+<span class="ln">  var ib = gl.createBuffer();</span>
+<span class="ln">  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);</span>
+<span class="ln">  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);</span>
+<span class="ln">  gl.bindVertexArray(null);</span>
+<span class="ln">  return { vao: vao, cantidad: indices.length };</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Tres tipos de variables conectan el JavaScript con el <i>shader</i>, y es lo que más cuesta entender al empezar:</p><ul><li><b>Atributo</b> (<code>in</code> en el <i>shader</i> de vértices): un dato <b>por vértice</b>, que viene de un <i>buffer</i>. Cada ejecución del <i>shader</i> de vértices ve los de su vértice: <code>aPosicion</code>, <code>aNormal</code>, <code>aUV</code>.</li><li><b><i>Uniform</b></i>: un dato <b>por llamada de dibujo</b>, el mismo para todos los vértices y todos los fragmentos de esa llamada. Las matrices, la luz y el ojo son <i>uniforms</i>: <code>uModelo</code>, <code>uVista</code>, <code>uProyeccion</code>, <code>uMatrizNormal</code>, <code>uLuz</code>, <code>uOjo</code>. Se fijan desde JavaScript con <code>gl.uniform...</code>.</li><li><b><i>Varying</b></i> (en español, «valor interpolado»; <code>out</code> del <i>shader</i> de vértices y <code>in</code> del de fragmentos): un valor que el <i>shader</i> de vértices calcula en cada vértice y que el rasterizador <b>interpola</b> dentro del triángulo con las baricéntricas y la corrección de perspectiva del capítulo 4. Los fragmentos reciben el valor ya interpolado: aquí <code>vPosicion</code>, <code>vNormal</code>, <code>vUV</code>.</li></ul><p>Las matrices del renderizador (<code>mat.js</code>) viajan sin cambios: están guardadas por columnas y con vectores columna, que es lo que WebGL espera. <code>gl.uniformMatrix4fv(ubicacion, false, matriz)</code> recibe directamente la <code>Float32Array</code> de 16 números; el <code>false</code> es el «no transponer», y en WebGL es obligatorio.</p></div><figure class="fig fig-flujo" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 600" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de la preparación y el dibujo en WebGL 2, entre el JavaScript de la página, el estado de WebGL y la GPU. Una sola vez: 1, getContext webgl2; 2, compilar y crearPrograma; 3, subirMalla con bufferData, 63,2 KiB; 4, la textura con generateMipmap. Por cada cuadro: 5, useProgram, uniforms y textura; 6, bindVertexArray y drawElements; 7, la GPU ejecuta el shader de vértices 1.568 veces, ensambla 2.256 triángulos, rasteriza, ejecuta el de fragmentos por fragmento y prueba la profundidad; 8, el resultado queda en el canvas."><defs><marker id="a08d2-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a08d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a08d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">DEL JAVASCRIPT A LA PANTALLA</text>
+<rect x="25" y="40" width="170" height="44" rx="8" class="c-tra"/>
+<text x="110" y="60" class="t t-b" text-anchor="middle">JavaScript</text>
+<text x="110" y="76" class="t t-s t-m" text-anchor="middle">la página</text>
+<path d="M110 84L110 580" class="vida"/>
+<rect x="285" y="40" width="170" height="44" rx="8" class="c-red"/>
+<text x="370" y="60" class="t t-b" text-anchor="middle">Estado de WebGL</text>
+<text x="370" y="76" class="t t-s t-m" text-anchor="middle">el objeto gl</text>
+<path d="M370 84L370 580" class="vida"/>
+<rect x="545" y="40" width="170" height="44" rx="8" class="c-enl"/>
+<text x="630" y="60" class="t t-b" text-anchor="middle">GPU</text>
+<text x="630" y="76" class="t t-s t-m" text-anchor="middle">el hardware</text>
+<path d="M630 84L630 580" class="vida"/>
+<path d="M110 120L366 120" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d2-tra)"/>
+<text x="239.0" y="113" class="t t-s t-b" text-anchor="middle">① getContext("webgl2")</text>
+<text x="239.0" y="134" class="t t-s t-m" text-anchor="middle">null si no hay WebGL 2: respaldo en la CPU</text>
+<path d="M110 180L366 180" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d2-tra)"/>
+<text x="239.0" y="173" class="t t-s t-b" text-anchor="middle">② compilar, crearPrograma</text>
+<text x="239.0" y="194" class="t t-s t-m" text-anchor="middle">el registro de errores se lee aquí</text>
+<path d="M110 240L626 240" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d2-tra)"/>
+<text x="369.0" y="233" class="t t-s t-b" text-anchor="middle">③ subirMalla: bufferData</text>
+<text x="369.0" y="254" class="t t-s t-m" text-anchor="middle">63,2 KiB a la memoria de la GPU; el VAO recuerda cómo leerlos</text>
+<path d="M110 300L626 300" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d2-tra)"/>
+<text x="369.0" y="293" class="t t-s t-b" text-anchor="middle">④ crearTexturaAjedrez</text>
+<text x="369.0" y="314" class="t t-s t-m" text-anchor="middle">texImage2D y generateMipmap: 9 niveles</text>
+<path d="M20 340L840 340" class="ln ln-d" style="stroke-width:1"/>
+<text x="24" y="336" class="t t-s t-m" text-anchor="start">una sola vez, al cargar ↑</text>
+<text x="24" y="356" class="t t-s t-m" text-anchor="start">por cada cuadro ↓</text>
+<path d="M110 390L366 390" class="ln s-red" style="stroke-width:2" marker-end="url(#a08d2-red)"/>
+<text x="239.0" y="383" class="t t-s t-b" text-anchor="middle">⑤ useProgram, uniform..., bindTexture</text>
+<text x="239.0" y="404" class="t t-s t-m" text-anchor="middle">iguales para toda la llamada</text>
+<path d="M110 450L366 450" class="ln s-red" style="stroke-width:2" marker-end="url(#a08d2-red)"/>
+<text x="239.0" y="443" class="t t-s t-b" text-anchor="middle">⑥ bindVertexArray, drawElements</text>
+<text x="239.0" y="464" class="t t-s t-m" text-anchor="middle">nace la llamada de dibujo</text>
+<path d="M370 480L628 480" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d2-enl)"/>
+<text x="500" y="473" class="t t-s t-b" text-anchor="middle">la orden pasa a la GPU</text>
+<rect x="520" y="494" width="220" height="74" rx="4" class="caja"/>
+<text x="630" y="512" class="t t-s t-b" text-anchor="middle">⑦ vértices: 1.568 ejecuciones</text>
+<text x="630" y="528" class="t t-s" text-anchor="middle">2.256 triángulos ensamblados</text>
+<text x="630" y="544" class="t t-s" text-anchor="middle">rasterizado; un fragmento por píxel</text>
+<text x="630" y="560" class="t t-s" text-anchor="middle">prueba de profundidad</text>
+<text x="24" y="560" class="t t-s t-b" text-anchor="start">⑧ el resultado queda en el canvas</text>
+</svg></div><figcaption><b>Del JavaScript a la pantalla: preparar y dibujar.</b> Participantes: el JavaScript de la página, el estado de WebGL (el objeto <code>gl</code>) y la GPU. Preparación, una sola vez: ① <code>getContext("webgl2")</code>; ② <code>compilar</code> y <code>crearPrograma</code>, con el registro de errores a la vista; ③ <code>subirMalla</code>: <code>bufferData</code> mueve 63,2 KiB a la GPU y el VAO recuerda cómo leerlos; ④ la textura del piso, con <code>generateMipmap</code>. Por cada cuadro: ⑤ <code>useProgram</code>, los <i>uniforms</i> y la textura; ⑥ <code>bindVertexArray</code> y <code>drawElements</code>: nace la llamada de dibujo; ⑦ la GPU ejecuta el <i>shader</i> de vértices 1.568 veces, ensambla 2.256 triángulos, rasteriza, ejecuta el de fragmentos una vez por fragmento y aplica la prueba de profundidad; ⑧ el resultado queda en el <i>canvas</i>. A la derecha, qué se hace una vez y qué cada cuadro.</figcaption></figure></section>
+<section><h2>El <i>shader</i> de vértices: las matrices del capítulo 3 en GLSL</h2><div class="prose"><p>El primer programa es el de vértices. Hace con cada vértice lo que <code>transformarVertice</code> hacía en JavaScript. <b>GLSL</b> se parece a C con tipos de vectores y matrices integrados: <code>vec3</code>, <code>vec4</code>, <code>mat4</code>, y operadores que ya entienden de álgebra (<code>mat4 * vec4</code> es el producto de matriz por vector). Las operaciones de los capítulos 2 y 3 son una línea cada una.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">#version 300 es</span>
+<span class="ln">// Se ejecuta una vez por vértice (1.568 veces para la tetera).</span>
+<span class="ln">in vec3 aPosicion;           // atributos: distintos en cada vértice</span>
+<span class="ln">in vec3 aNormal;</span>
+<span class="ln">in vec2 aUV;</span>
+<span class="ln"></span>
+<span class="ln">uniform mat4 uModelo;        // uniforms: iguales para toda la llamada de dibujo</span>
+<span class="ln">uniform mat4 uVista;</span>
+<span class="ln">uniform mat4 uProyeccion;</span>
+<span class="ln">uniform mat4 uMatrizNormal;  // (M⁻¹)ᵀ, la de la sección de normales del capítulo 2</span>
+<span class="ln"></span>
+<span class="ln">out vec3 vPosicion;          // salidas: el rasterizador las interpola</span>
+<span class="ln">out vec3 vNormal;</span>
+<span class="ln">out vec2 vUV;</span>
+<span class="ln"></span>
+<span class="ln">void main() {</span>
+<span class="ln">  vec4 mundo = uModelo * vec4(aPosicion, 1.0);</span>
+<span class="ln">  vPosicion = mundo.xyz;</span>
+<span class="ln">  vNormal = mat3(uMatrizNormal) * aNormal;</span>
+<span class="ln">  vUV = aUV;</span>
+<span class="ln">  gl_Position = uProyeccion * uVista * mundo;    // coordenadas de recorte: P · V · M · p</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 22 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La primera línea, <code>#version 300 es</code>, es obligatoria y debe ir en la primera línea del texto. <code>gl_Position</code> es la salida especial del <i>shader</i> de vértices: las <b>coordenadas de recorte</b> del capítulo 3. Todo lo que va después, el recorte, la división por <span class="math">w</span> y el <i>viewport</i>, lo hace el hardware. Es la cadena <span class="math">P \cdot V \cdot M \cdot p</span> del capítulo 3, con el orden de multiplicación igual y los mismos números.</p><p>Con la punta del pico, que es el vértice que se sigue desde el capítulo 1, el <i>shader</i> recibe <code>aPosicion</code> <span class="math">= (3{,}525; 2{,}494; 0{,}250)</span>. La primera línea con <code>uModelo</code> (la rotación de 30° alrededor de <span class="math">y</span>) da <code>vPosicion</code> <span class="math">= (3{,}178; 2{,}494; -1{,}546)</span>. La matriz de vista lo lleva a <span class="math">(3{,}178; 1{,}371; -10{,}564)</span> y la de proyección, a <code>gl_Position</code> <span class="math">= (5{,}754; 3{,}311; 9{,}768; 10{,}564)</span>. De ahí en adelante no es asunto del programador: la GPU divide entre <span class="math">w = 10{,}564</span> para obtener el NDC (coordenadas normalizadas de dispositivo, <i>normalized device coordinates</i>) <span class="math">(0{,}5446; 0{,}3134; 0{,}9246)</span> y lo lleva al píxel <span class="math">(247, 82)</span> de 320 × 240.</p></div><figure class="fig fig-esquema" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Esquema de atributos, uniforms y varyings. A la izquierda, el buffer de la malla con 1.568 vértices y sus atributos aPosicion, aNormal y aUV, distintos en cada ejecución, y los uniforms de la llamada, que son iguales para todas: uModelo, uVista, uProyeccion, uMatrizNormal, uLuz y uOjo. En el centro, el shader de vértices, ejecutado 1.568 veces, que produce vPosicion, vNormal, vUV y gl_Position. A la derecha, el rasterizador interpola esas salidas con las baricéntricas y el shader de fragmentos se ejecuta una vez por fragmento recibiéndolas como entradas."><defs><marker id="a08d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a08d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a08d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">ATRIBUTOS, UNIFORMS Y VARYINGS</text>
+<rect x="20" y="50" width="220" height="130" rx="8" class="c-red"/>
+<text x="130" y="72" class="t t-b" text-anchor="middle">Buffer de la malla</text>
+<text x="130" y="90" class="t t-s t-m" text-anchor="middle">1.568 vértices, 63,2 KiB</text>
+<text x="40" y="118" class="t t-s t-mono" text-anchor="start">aPosicion  vec3</text>
+<text x="40" y="136" class="t t-s t-mono" text-anchor="start">aNormal    vec3</text>
+<text x="40" y="154" class="t t-s t-mono" text-anchor="start">aUV        vec2</text>
+<text x="130" y="172" class="t t-s" text-anchor="middle">distintos en cada vértice</text>
+<rect x="20" y="210" width="220" height="170" rx="8" class="c-fis"/>
+<text x="130" y="232" class="t t-b" text-anchor="middle">Uniforms de la llamada</text>
+<text x="40" y="258" class="t t-s t-mono" text-anchor="start">uModelo mat4</text>
+<text x="40" y="276" class="t t-s t-mono" text-anchor="start">uVista mat4</text>
+<text x="40" y="294" class="t t-s t-mono" text-anchor="start">uProyeccion mat4</text>
+<text x="40" y="312" class="t t-s t-mono" text-anchor="start">uMatrizNormal mat4</text>
+<text x="40" y="330" class="t t-s t-mono" text-anchor="start">uLuz vec3, uOjo vec3</text>
+<text x="130" y="370" class="t t-s" text-anchor="middle">iguales para todos</text>
+<path d="M242 115L318 115" class="ln s-red" style="stroke-width:2" marker-end="url(#a08d3-red)"/>
+<path d="M242 295L318 200" class="ln s-fis" style="stroke-width:2" marker-end="url(#a08d3-red)"/>
+<rect x="320" y="70" width="200" height="260" rx="8" class="c-tra"/>
+<text x="420" y="92" class="t t-b" text-anchor="middle">Shader de vértices</text>
+<text x="420" y="110" class="t t-s t-m" text-anchor="middle">se ejecuta 1.568 veces</text>
+<text x="334" y="150" class="t t-s t-mono" text-anchor="start">mundo = uModelo * pos</text>
+<text x="334" y="170" class="t t-s t-mono" text-anchor="start">vNormal = N3 * aNormal</text>
+<text x="334" y="190" class="t t-s t-mono" text-anchor="start">gl_Position =</text>
+<text x="334" y="210" class="t t-s t-mono" text-anchor="start">  uProyeccion * uVista * mundo</text>
+<text x="420" y="250" class="t t-s t-b" text-anchor="middle">salidas (out):</text>
+<text x="420" y="268" class="t t-s t-mono" text-anchor="middle">vPosicion, vNormal, vUV</text>
+<text x="420" y="286" class="t t-s t-mono" text-anchor="middle">gl_Position</text>
+<path d="M522 200L598 200" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d3-tra)"/>
+<text x="560" y="190" class="t t-s t-b" text-anchor="middle">varyings</text>
+<rect x="600" y="70" width="240" height="120" rx="8" class="caja"/>
+<text x="720" y="92" class="t t-b" text-anchor="middle">Rasterizador (fijo)</text>
+<text x="720" y="112" class="t t-s" text-anchor="middle">3 vértices → N fragmentos</text>
+<text x="720" y="130" class="t t-s" text-anchor="middle">interpola con λ0, λ1, λ2</text>
+<text x="720" y="148" class="t t-s" text-anchor="middle">y corrección de perspectiva</text>
+<path d="M720 192L720 228" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d3-enl)"/>
+<rect x="600" y="230" width="240" height="150" rx="8" class="c-enl"/>
+<text x="720" y="252" class="t t-b" text-anchor="middle">Shader de fragmentos</text>
+<text x="720" y="270" class="t t-s t-m" text-anchor="middle">una ejecución por fragmento</text>
+<text x="720" y="296" class="t t-s t-mono" text-anchor="middle">in: vPosicion, vNormal, vUV</text>
+<text x="720" y="314" class="t t-s t-mono" text-anchor="middle">uniforms: uLuz, uOjo, uKd...</text>
+<text x="720" y="340" class="t t-s t-mono t-b" text-anchor="middle">out: color</text>
+</svg></div><figcaption><b>Atributos, <i>uniforms</i> y <i>varyings</i>.</b> A la izquierda, tres cuadros de datos: el <i>buffer</i> de la malla con sus 1.568 vértices (posición, normal, UV), que son los atributos y cambian en cada ejecución; y los <i>uniforms</i> de la llamada (<code>uModelo</code>, <code>uVista</code>, <code>uProyeccion</code>, <code>uMatrizNormal</code>, <code>uLuz</code>, <code>uOjo</code>), que no cambian. En el centro, el <i>shader</i> de vértices ejecutado 1.568 veces, una por vértice, y sus salidas <code>vPosicion</code>, <code>vNormal</code> y <code>vUV</code>, más <code>gl_Position</code>. A la derecha, el rasterizador convierte los tres vértices de un triángulo en fragmentos e interpola las salidas con las baricéntricas <span class="math">(\lambda_0, \lambda_1, \lambda_2)</span>; y el <i>shader</i> de fragmentos se ejecuta una vez por fragmento y recibe esos valores como entradas.</figcaption></figure><div class="prose"><p>Una nota sobre las normales: <code>matrizNormal</code> de <code>mat.js</code> calcula <span class="math">(M^{-1})^T</span> en JavaScript, una sola vez por llamada de dibujo, en vez de invertir una matriz dentro del <i>shader</i> para cada uno de los 1.568 vértices. En el <i>shader</i>, <code>mat3(uMatrizNormal)</code> toma el bloque de <span class="math">3 \times 3</span> de arriba a la izquierda, porque la traslación no afecta a las normales (capítulo 2).</p></div></section>
+<section><h2>El <i>shader</i> de fragmentos: Blinn-Phong y texturas en la GPU</h2><div class="prose"><p>El segundo programa corre una vez por fragmento, con las salidas del primero ya interpoladas. Aquí vive el sombreado del capítulo 6 y la textura del capítulo 7. Las entradas son <code>vPosicion</code>, <code>vNormal</code> y <code>vUV</code>; los <i>uniforms</i>, la luz, el ojo y el material. La salida es el color del fragmento.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">#version 300 es</span>
+<span class="ln">precision highp float;       // en los fragmentos hay que declarar la precisión de los float</span>
+<span class="ln">in vec3 vPosicion;</span>
+<span class="ln">in vec3 vNormal;</span>
+<span class="ln">in vec2 vUV;</span>
+<span class="ln"></span>
+<span class="ln">uniform vec3 uLuz;           // (5; 8; 6)</span>
+<span class="ln">uniform vec3 uOjo;           // (0; 4; 9)</span>
+<span class="ln">uniform vec3 uKd;            // color difuso en lineal: #D9773B = (0,6939; 0,1845; 0,0437)</span>
+<span class="ln">uniform float uKs;           // especular: 0,5 para la tetera</span>
+<span class="ln">uniform float uBrillo;       // exponente de Blinn-Phong: 128</span>
+<span class="ln">uniform bool uUsarTextura;   // el piso usa la textura; la tetera, su color</span>
+<span class="ln">uniform sampler2D uTextura;</span>
+<span class="ln">uniform int uDepurar;        // 0: color final; los demás, valores pintados como colores</span>
+<span class="ln">out vec4 color;</span>
+<span class="ln"></span>
+<span class="ln">vec3 aSrgb(vec3 c) {         // lineal -&gt; sRGB (capítulo 5)</span>
+<span class="ln">  c = clamp(c, 0.0, 1.0);</span>
+<span class="ln">  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">void main() {</span>
+<span class="ln">  vec3 n = normalize(vNormal);                      // la interpolación la acorta: se renormaliza</span>
+<span class="ln">  if (!gl_FrontFacing) n = -n;                      // la tetera se dibuja por las dos caras</span>
+<span class="ln">  vec3 l = normalize(uLuz - vPosicion);</span>
+<span class="ln">  vec3 v = normalize(uOjo - vPosicion);</span>
+<span class="ln">  vec3 h = normalize(l + v);                        // el vector intermedio de Blinn</span>
+<span class="ln">  vec3 kd = uUsarTextura ? texture(uTextura, vUV).rgb : uKd;   // la textura sRGB sale ya en lineal</span>
+<span class="ln">  float nl = max(dot(n, l), 0.0);</span>
+<span class="ln">  float nh = nl &gt; 0.0 ? pow(max(dot(n, h), 0.0), uBrillo) : 0.0;</span>
+<span class="ln">  vec3 lineal = 0.1 * kd + kd * nl + uKs * nh;      // ambiente + difuso + especular</span>
+<span class="ln"></span>
+<span class="ln">  if (uDepurar == 1) { color = vec4(n * 0.5 + 0.5, 1.0); return; }          // la normal como color</span>
+<span class="ln">  if (uDepurar == 2) { color = vec4(fract(vUV), 0.0, 1.0); return; }        // las UV como color</span>
+<span class="ln">  if (uDepurar == 3) { color = vec4(vec3(nl), 1.0); return; }               // solo N · L</span>
+<span class="ln">  if (uDepurar == 4) { color = vec4(vec3(1.0 / gl_FragCoord.w / 30.0), 1.0); return; }   // profundidad / 30</span>
+<span class="ln">  color = vec4(aSrgb(lineal), 1.0);                 // al final se codifica para la pantalla</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 38 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Es el mismo cálculo de <code>sombrearBlinnPhong(p, n, v, luz, material)</code>, línea por línea, con los mismos números: <span class="math">0{,}1 \cdot k_d + k_d (N \cdot L) + 0{,}5 (N \cdot H)^{128}</span>. Lo único nuevo es de dónde salen las cosas. <code>vNormal</code> llegó interpolada: es el sombreado <b>de Phong</b> del capítulo 6, donde la luz se calcula por fragmento. <code>gl_FrontFacing</code> es una variable que la GPU llena: dice si el triángulo se ve por su cara frontal (antihoraria), y permite invertir la normal en las caras de adentro, como el interior del pico. <code>texture(uTextura, vUV)</code> es la unidad de textura del capítulo 7 en una sola instrucción: elige el nivel de <i>mipmap</i> con las derivadas de <code>vUV</code> entre fragmentos vecinos, mezcla los niveles y, si se activó, aplica el filtrado anisotrópico.</p><p>Y el color de salida se codifica para la pantalla con <code>aSrgb</code> <b>al final</b>, como pide el capítulo 5: la luz se suma en lineal. La textura se sube en formato <code>SRGB8_ALPHA8</code> y la GPU la convierte a lineal <b>antes</b> de filtrar, así que los <i>mipmaps</i> y el bilineal promedian luz y no números, como en el capítulo 7.</p><p>La textura se prepara una vez, en JavaScript. El ajedrez de 256 × 256 es el del capítulo 7: casillas de 128 texeles, de sRGB 230 y 60.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function crearTexturaAjedrez(gl) {</span>
+<span class="ln">  var tam = 256, lado = 128, bytes = new Uint8Array(tam * tam * 4);</span>
+<span class="ln">  for (var j = 0; j &lt; tam; j++) for (var i = 0; i &lt; tam; i++) {</span>
+<span class="ln">    var c = ((Math.floor(i / lado) + Math.floor(j / lado)) % 2) ? 60 : 230;</span>
+<span class="ln">    bytes.set([c, c, c, 255], (j * tam + i) * 4);</span>
+<span class="ln">  }</span>
+<span class="ln">  var t = gl.createTexture();</span>
+<span class="ln">  gl.bindTexture(gl.TEXTURE_2D, t);</span>
+<span class="ln">  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, tam, tam, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);</span>
+<span class="ln">  gl.generateMipmap(gl.TEXTURE_2D);                  // la pirámide de 9 niveles, hecha por la GPU</span>
+<span class="ln">  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);</span>
+<span class="ln">  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);</span>
+<span class="ln">  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);</span>
+<span class="ln">  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);   // trilineal</span>
+<span class="ln">  var ext = gl.getExtension("EXT_texture_filter_anisotropic");</span>
+<span class="ln">  if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, 16);      // anisotrópico</span>
+<span class="ln">  return t;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los nombres de los parámetros son los del capítulo 7: <code>LINEAR</code> es el bilineal, <code>LINEAR_MIPMAP_LINEAR</code> es el trilineal y la anisotropía es una extensión que casi todas las GPU ofrecen.</p></div><figure class="fig fig-flujo" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="Flujo del viaje de la punta del pico en el shader de vértices. Entra aPosicion igual a 3,525; 2,494; 0,250. Paso 1: uModelo por vec4 da vPosicion 3,178; 2,494; menos 1,546, en el mundo. Paso 2: uVista da 3,178; 1,371; menos 10,564, en la vista. Paso 3: uProyeccion da gl_Position 5,754; 3,311; 9,768; 10,564, en recorte; aquí termina el shader. Paso 4: la GPU divide entre w igual a 10,564 y da el NDC 0,5446; 0,3134; 0,9246. Paso 5: el viewport de 320 por 240 lo lleva al píxel 247, 82. Los pasos 1 a 3 son del programador y los pasos 4 y 5 del hardware."><defs><marker id="a08d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a08d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA PUNTA DEL PICO, EN EL SHADER DE VÉRTICES</text>
+<rect x="20" y="44" width="330" height="48" rx="8" class="c-red"/>
+<text x="32" y="64" class="t t-s t-b t-mono" text-anchor="start">aPosicion</text>
+<text x="32" y="82" class="t t-s t-mono" text-anchor="start">(3,525; 2,494; 0,250)</text>
+<text x="370" y="74" class="t t-s t-m" text-anchor="start">modelo</text>
+<path d="M185 94L185 110" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d4-tra)"/>
+<rect x="20" y="112" width="330" height="48" rx="8" class="c-tra"/>
+<text x="32" y="132" class="t t-s t-b t-mono" text-anchor="start">① uModelo * vec4(aPosicion, 1.0)</text>
+<text x="32" y="150" class="t t-s t-mono" text-anchor="start">(3,178; 2,494; −1,546)</text>
+<text x="370" y="142" class="t t-s t-m" text-anchor="start">vPosicion: mundo</text>
+<path d="M185 162L185 178" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d4-tra)"/>
+<rect x="20" y="180" width="330" height="48" rx="8" class="c-tra"/>
+<text x="32" y="200" class="t t-s t-b t-mono" text-anchor="start">② uVista * mundo</text>
+<text x="32" y="218" class="t t-s t-mono" text-anchor="start">(3,178; 1,371; −10,564)</text>
+<text x="370" y="210" class="t t-s t-m" text-anchor="start">vista</text>
+<path d="M185 230L185 246" class="ln s-tra" style="stroke-width:2" marker-end="url(#a08d4-tra)"/>
+<rect x="20" y="248" width="330" height="48" rx="8" class="c-tra"/>
+<text x="32" y="268" class="t t-s t-b t-mono" text-anchor="start">③ uProyeccion * ...</text>
+<text x="32" y="286" class="t t-s t-mono" text-anchor="start">(5,754; 3,311; 9,768; 10,564)</text>
+<text x="370" y="278" class="t t-s t-m" text-anchor="start">gl_Position: recorte</text>
+<path d="M185 298L185 314" class="ln" style="stroke-width:2" marker-end="url(#a08d4-g)"/>
+<rect x="20" y="316" width="330" height="48" rx="8" class="caja"/>
+<text x="32" y="336" class="t t-s t-b t-mono" text-anchor="start">④ ÷ w = 10,564</text>
+<text x="32" y="354" class="t t-s t-mono" text-anchor="start">(0,5446; 0,3134; 0,9246)</text>
+<text x="370" y="346" class="t t-s t-m" text-anchor="start">NDC</text>
+<path d="M185 366L185 382" class="ln" style="stroke-width:2" marker-end="url(#a08d4-g)"/>
+<rect x="20" y="384" width="330" height="48" rx="8" class="caja"/>
+<text x="32" y="404" class="t t-s t-b t-mono" text-anchor="start">⑤ viewport 320 × 240</text>
+<text x="32" y="422" class="t t-s t-mono" text-anchor="start">píxel (247, 82)</text>
+<text x="370" y="414" class="t t-s t-m" text-anchor="start">pantalla</text>
+<rect x="560" y="100" width="280" height="150" rx="8" class="c-tra"/>
+<text x="700" y="124" class="t t-b" text-anchor="middle">Lo escribe el programador</text>
+<text x="700" y="146" class="t t-s" text-anchor="middle">las tres multiplicaciones</text>
+<text x="700" y="164" class="t t-s" text-anchor="middle">de matrices: P · V · M · p</text>
+<text x="700" y="190" class="t t-s t-m" text-anchor="middle">el mismo orden y los mismos</text>
+<text x="700" y="206" class="t t-s t-m" text-anchor="middle">números del capítulo 3</text>
+<rect x="560" y="290" width="280" height="110" rx="8" class="caja"/>
+<text x="700" y="314" class="t t-b" text-anchor="middle">Lo hace el hardware</text>
+<text x="700" y="336" class="t t-s" text-anchor="middle">recorte, división por w</text>
+<text x="700" y="354" class="t t-s" text-anchor="middle">y viewport</text>
+<text x="700" y="380" class="t t-s t-m" text-anchor="middle">no se programan</text>
+</svg></div><figcaption><b>El viaje de un vértice, ahora en el <i>shader</i>.</b> La punta del pico, con sus números. Entra <code>aPosicion</code> <span class="math">= (3{,}525; 2{,}494; 0{,}250)</span>. ① <code>uModelo * vec4(aPosicion, 1.0)</code> da <code>vPosicion</code> <span class="math">= (3{,}178; 2{,}494; -1{,}546)</span> (mundo). ② <code>uVista * mundo</code> da <span class="math">(3{,}178; 1{,}371; -10{,}564)</span> (vista). ③ <code>uProyeccion * ...</code> da <code>gl_Position</code> <span class="math">= (5{,}754; 3{,}311; 9{,}768; 10{,}564)</span> (recorte). Aquí termina el <i>shader</i> de vértices. ④ La GPU divide entre <span class="math">w = 10{,}564</span>: NDC <span class="math">(0{,}5446; 0{,}3134; 0{,}9246)</span>. ⑤ El <i>viewport</i> de 320 × 240 lo lleva al píxel <span class="math">(247, 82)</span>. Al lado, qué parte hace el programador (①②③) y cuál el hardware (④⑤).</figcaption></figure><figure class="fig fig-flujo" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 480" style="min-width:760px" role="img" aria-label="Flujo de un fragmento por el shader de fragmentos. Entran vPosicion, vNormal y vUV interpolados y los uniforms uLuz, uOjo, uKd, uKs, uBrillo y uTextura. Paso 1: n igual a normalize de vNormal, invertida si el triángulo se ve por detrás. Paso 2: l, v y h igual a normalize de l más v. Paso 3: el color base, la textura en lineal o uKd. Paso 4: nl igual a max de dot n l y nh igual a pow de max de dot n h, y uBrillo. Paso 5: lineal igual a 0,1 por kd más kd por nl más uKs por nh. Paso 6: aSrgb y color. Después, el hardware prueba la profundidad. Ejemplo en el centro del brillo: nl 0,9221 y nh 1; lineal 1,2092; 0,6885; 0,5447, que da sRGB 255; 216; 195."><defs><marker id="a08d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">UN FRAGMENTO POR EL SHADER DE FRAGMENTOS</text>
+<rect x="20" y="44" width="200" height="120" rx="8" class="c-tra"/>
+<text x="120" y="64" class="t t-s t-b" text-anchor="middle">Entradas interpoladas</text>
+<text x="34" y="90" class="t t-s t-mono" text-anchor="start">vPosicion  vec3</text>
+<text x="34" y="108" class="t t-s t-mono" text-anchor="start">vNormal    vec3</text>
+<text x="34" y="126" class="t t-s t-mono" text-anchor="start">vUV        vec2</text>
+<rect x="20" y="180" width="200" height="140" rx="8" class="c-fis"/>
+<text x="120" y="200" class="t t-s t-b" text-anchor="middle">Uniforms</text>
+<text x="34" y="224" class="t t-s t-mono" text-anchor="start">uLuz  (5; 8; 6)</text>
+<text x="34" y="241" class="t t-s t-mono" text-anchor="start">uOjo  (0; 4; 9)</text>
+<text x="34" y="258" class="t t-s t-mono" text-anchor="start">uKd, uKs = 0,5</text>
+<text x="34" y="275" class="t t-s t-mono" text-anchor="start">uBrillo = 128</text>
+<text x="34" y="292" class="t t-s t-mono" text-anchor="start">uTextura (unidad 0)</text>
+<rect x="260" y="44" width="420" height="38" rx="6" class="caja"/>
+<text x="272" y="68" class="t t-s t-mono" text-anchor="start">① n = normalize(vNormal); invertir si !gl_FrontFacing</text>
+<path d="M470 84L470 94" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="260" y="96" width="420" height="38" rx="6" class="caja"/>
+<text x="272" y="120" class="t t-s t-mono" text-anchor="start">② l, v y h = normalize(l + v)</text>
+<path d="M470 136L470 146" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="260" y="148" width="420" height="38" rx="6" class="caja"/>
+<text x="272" y="172" class="t t-s t-mono" text-anchor="start">③ kd = textura (lineal) o uKd</text>
+<path d="M470 188L470 198" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="260" y="200" width="420" height="38" rx="6" class="caja"/>
+<text x="272" y="224" class="t t-s t-mono" text-anchor="start">④ nl = max(dot(n, l), 0)  y  nh = pow(max(dot(n, h), 0), uBrillo)</text>
+<path d="M470 240L470 250" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="260" y="252" width="420" height="38" rx="6" class="c-enl"/>
+<text x="272" y="276" class="t t-s t-mono" text-anchor="start">⑤ lineal = 0,1·kd + kd·nl + uKs·nh</text>
+<path d="M470 292L470 302" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="260" y="304" width="420" height="38" rx="6" class="caja"/>
+<text x="272" y="328" class="t t-s t-mono" text-anchor="start">⑥ color = aSrgb(lineal)</text>
+<path d="M222 100L258 100" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<path d="M222 250L258 190" class="ln s-enl" style="stroke-width:2" marker-end="url(#a08d5-enl)"/>
+<rect x="700" y="44" width="140" height="290" rx="8" class="caja"/>
+<text x="770" y="66" class="t t-s t-b" text-anchor="middle">Después</text>
+<text x="770" y="92" class="t t-s" text-anchor="middle">prueba de</text>
+<text x="770" y="110" class="t t-s" text-anchor="middle">profundidad</text>
+<text x="770" y="128" class="t t-s" text-anchor="middle">contra el</text>
+<text x="770" y="146" class="t t-s" text-anchor="middle">z-buffer;</text>
+<text x="770" y="164" class="t t-s" text-anchor="middle">mezcla si hay</text>
+<text x="770" y="182" class="t t-s" text-anchor="middle">transparencia;</text>
+<text x="770" y="200" class="t t-s" text-anchor="middle">se escribe</text>
+<text x="770" y="218" class="t t-s" text-anchor="middle">el píxel</text>
+<rect x="260" y="372" width="580" height="84" rx="8" class="caja"/>
+<text x="272" y="392" class="t t-s t-b" text-anchor="start">Ejemplo: el centro del brillo de la esfera con el material de la tetera</text>
+<text x="272" y="412" class="t t-s t-mono" text-anchor="start">nl = 0,9221 · nh = 1 · lineal = (1,2092; 0,6885; 0,5447)</text>
+<text x="272" y="432" class="t t-s t-mono" text-anchor="start">se recorta y se codifica: sRGB (255; 216; 195)</text>
+</svg></div><figcaption><b>Un fragmento por el <i>shader</i> de fragmentos.</b> Entran los tres valores interpolados (<code>vPosicion</code>, <code>vNormal</code>, <code>vUV</code>) y los <i>uniforms</i> (<code>uLuz</code>, <code>uOjo</code>, <code>uKd</code>, <code>uKs</code>, <code>uBrillo</code>, <code>uTextura</code>). ① <code>n = normalize(vNormal)</code>, invertida si el triángulo se ve por detrás. ② <code>l</code>, <code>v</code> y <code>h = normalize(l + v)</code>. ③ El color base: la textura en lineal, o <code>uKd</code>. ④ <code>nl = max(dot(n, l), 0)</code> y <code>nh = pow(max(dot(n, h), 0), uBrillo)</code>. ⑤ <code>lineal = 0,1·kd + kd·nl + uKs·nh</code>. ⑥ <code>aSrgb(lineal)</code> y <code>color</code>. Después de la salida, el hardware hace la prueba de profundidad contra el <i>z-buffer</i>, mezcla si hay transparencia y escribe el píxel. A la derecha, el caso de la tetera en el centro del brillo: <code>nl</code> = 0,9221 y <code>nh</code> = 1, para el material de la tetera sale <span class="math">(1{,}2092; 0{,}6885; 0{,}5447)</span> en lineal, que se recorta a sRGB <span class="math">(255; 216; 195)</span>.</figcaption></figure><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un editor de <i>shaders</i> de fragmentos con el resultado en vivo: ondas, ruido y patrones a partir de las coordenadas del píxel</h3></div><p class="hint">Elige un ejemplo (ondas, ruido, patrón, o las coordenadas del píxel como color) y pulsa «Ejecutar»: el <i>shader</i> de fragmentos del cuadro de texto corre en la GPU una vez por píxel del lienzo. Cambia la frecuencia con el deslizador, que llega al <i>shader</i> como el <i>uniform</i> <code>uFrecuencia</code>, y mueve el tiempo (<code>uTiempo</code>) o pulsa «Animar». Edita el código: cambia un número, una constante de color, la función. Rómpelo a propósito y lee el registro de compilación. Con «Ctrl + Intro» también se ejecuta. Si tu navegador no tiene WebGL 2, el laboratorio muestra una versión en JavaScript de cada ejemplo (sin poder ejecutar tus cambios) y lo dice.</p><style>
+[id="08-lab-1"] .c8a-cod{width:100%;box-sizing:border-box;min-height:19em;font:500 .8rem/1.45 var(--f-mono);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical;tab-size:2;white-space:pre;overflow:auto}
+[id="08-lab-1"] .c8a-vista{display:grid;gap:4px}
+[id="08-lab-1"] .c8a-vista canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:6px;border:1px solid var(--line);background:var(--paper);margin:0 auto}
+[id="08-lab-1"] .c8a-modo{font:600 .82rem var(--f-display);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="08-lab-1"] .c8a-modo.gpu{border-color:var(--c-enl);background:var(--c-enl-s)}
+[id="08-lab-1"] .c8a-modo.cpu{border-color:var(--c-fis);background:var(--c-fis-s)}
+[id="08-lab-1"] .c8a-err{font:500 .8rem var(--f-mono);color:var(--c-apl);white-space:pre-wrap;margin:0}
+[id="08-lab-1"] details pre{font:500 .78rem/1.4 var(--f-mono);background:var(--paper);padding:8px;border-radius:8px;overflow:auto;margin:6px 0 0}
+</style>
+<div class="c8a-modo" id="c8a-modo" aria-live="polite">Comprobando si este navegador tiene WebGL 2…</div>
+<div class="opciones">
+  <label>Ejemplo<select id="c8a-pre">
+    <option value="ondas" selected>Ondas: círculos que se expanden</option>
+    <option value="ruido">Ruido de valor: nubes</option>
+    <option value="patron">Patrón: tablero con discos</option>
+    <option value="coord">Las coordenadas del píxel como color</option>
+  </select></label>
+  <label><input type="checkbox" id="c8a-anim"> Animar</label>
+</div>
+<div class="ctls">
+  <label class="ctl">Frecuencia <code>uFrecuencia</code> <output id="c8a-f-o">8,0</output><input id="c8a-f" type="range" min="1" max="16" step="0.5" value="8" aria-label="uFrecuencia, de 1 a 16"></label>
+  <label class="ctl">Tiempo <code>uTiempo</code> <output id="c8a-t-o">0,0</output><input id="c8a-t" type="range" min="0" max="10" step="0.1" value="0" aria-label="uTiempo en segundos, de 0 a 10"></label>
+</div>
+<label class="hint" for="c8a-cod">El <em>shader</em> de fragmentos, en GLSL ES 3.00. Edítalo y pulsa «Ejecutar» (o Ctrl + Intro). Los <em>uniforms</em> disponibles son <code>uResolucion</code>, <code>uTiempo</code> y <code>uFrecuencia</code>.</label>
+<textarea class="c8a-cod" id="c8a-cod" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Código GLSL del shader de fragmentos"></textarea>
+<div class="btns">
+  <button type="button" class="primary" id="c8a-run">Ejecutar</button>
+  <button type="button" id="c8a-reset">Restaurar el ejemplo</button>
+</div>
+<div class="c8a-vista"><canvas id="c8a-cv" width="320" height="240" role="img" aria-label="El resultado del shader de fragmentos, calculado píxel a píxel"></canvas></div>
+<pre class="c8a-err" id="c8a-err" role="status" aria-live="polite"></pre>
+<div class="readout texto" id="c8a-out" aria-live="polite"></div>
+<details>
+  <summary>El <em>shader</em> de vértices (fijo): un triángulo grande sin <em>buffers</em></summary>
+  <pre id="c8a-vs"></pre>
+</details>
+<details>
+  <summary>La versión en JavaScript del ejemplo (la que se dibuja cuando no hay WebGL 2)</summary>
+  <pre id="c8a-js"></pre>
+</details></div></section>
+<section><h2>Estado, llamadas de dibujo y por qué agruparlas</h2><div class="analogia"><b>Imagínalo así</b><p>Un mesero que lleva pedidos a la cocina. Cada viaje cuesta lo mismo, lleve un plato o cinco. Si por cada plato hace un viaje, la cocina espera mientras él camina; si junta los pedidos, la cocina trabaja sin pausas. Y antes de cada viaje, cambiarle al mesero la hoja de instrucciones es más caro que cambiarle el plato.</p></div><div class="prose"><p>WebGL es una <b>máquina de estados</b> (<i>state machine</i>): casi todo lo que se hace con <code>gl</code> cambia una variable de un estado global, y las llamadas de dibujo usan el estado que haya en ese momento. <code>useProgram</code> elige el programa, <code>bindVertexArray</code> la malla, <code>bindTexture</code> la textura en la unidad activa, <code>uniform...</code> los <i>uniforms</i> del programa en uso, <code>enable(DEPTH_TEST)</code> la prueba de profundidad. Una <b>llamada de dibujo</b> (<i>draw call</i>), <code>drawArrays</code> o <code>drawElements</code>, es la orden que lanza el <i>pipeline</i> con todo ese estado. Un cuadro de la escena del curso son dos llamadas, la del piso y la de la tetera.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function dibujar(gl, prog, u, vista, proyeccion, escena) {</span>
+<span class="ln">  gl.viewport(0, 0, 320, 240);</span>
+<span class="ln">  gl.enable(gl.DEPTH_TEST);</span>
+<span class="ln">  gl.clearColor(170 / 255, 200 / 255, 235 / 255, 1);</span>
+<span class="ln">  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);</span>
+<span class="ln"></span>
+<span class="ln">  gl.useProgram(prog);</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uVista, false, vista);              // iguales para las dos llamadas</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uProyeccion, false, proyeccion);</span>
+<span class="ln">  gl.uniform3f(u.uLuz, 5, 8, 6);</span>
+<span class="ln">  gl.uniform3f(u.uOjo, 0, 4, 9);</span>
+<span class="ln"></span>
+<span class="ln">  // Llamada 1: el piso, con la textura</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uModelo, false, identidad());</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uMatrizNormal, false, identidad());</span>
+<span class="ln">  gl.uniform1i(u.uUsarTextura, 1); gl.uniform1f(u.uKs, 0);</span>
+<span class="ln">  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, escena.textura);</span>
+<span class="ln">  gl.uniform1i(u.uTextura, 0);                              // la textura está en la unidad 0</span>
+<span class="ln">  gl.bindVertexArray(escena.piso.vao);</span>
+<span class="ln">  gl.drawElements(gl.TRIANGLES, escena.piso.cantidad, gl.UNSIGNED_INT, 0);</span>
+<span class="ln"></span>
+<span class="ln">  // Llamada 2: la tetera, con su color y su pose de 30°</span>
+<span class="ln">  var modelo = rotacionY(rad(30));</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uModelo, false, modelo);</span>
+<span class="ln">  gl.uniformMatrix4fv(u.uMatrizNormal, false, matrizNormal(modelo));</span>
+<span class="ln">  gl.uniform1i(u.uUsarTextura, 0); gl.uniform1f(u.uKs, 0.5); gl.uniform1f(u.uBrillo, 128);</span>
+<span class="ln">  gl.uniform3f(u.uKd, 0.6939, 0.1845, 0.0437);</span>
+<span class="ln">  gl.bindVertexArray(escena.tetera.vao);</span>
+<span class="ln">  gl.drawElements(gl.TRIANGLES, escena.tetera.cantidad, gl.UNSIGNED_INT, 0);</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 30 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(<code>identidad</code>, <code>rotacionY</code>, <code>rad</code> y <code>matrizNormal</code> son las de <code>mat.js</code>; <code>u</code> es el objeto con las ubicaciones de los <i>uniforms</i>, que se piden una vez con <code>gl.getUniformLocation(prog, "uModelo")</code> y compañía.)</p><p>¿Por qué importa cuántas llamadas hay? Porque cada una tiene un costo <b>fijo en la CPU</b>, aparte de lo que cueste dibujar: el navegador valida el estado, el controlador de la GPU lo traduce y se arma una orden para la cola. Es trabajo del anfitrión, y en WebGL, además, pasa por una capa de validación. La GPU puede dibujar la tetera de 2.256 triángulos en una fracción de milisegundo; si se pide en 2.256 llamadas de un triángulo cada una, la CPU se vuelve el cuello de botella. Un cuadro a 60 por segundo dura 16,7 ms, y esa CPU también tiene que hacer lo demás.</p><p>Las reglas que salen de ahí son las de siempre en un motor gráfico:</p><ul><li><b>Agrupar la geometría</b>: una malla grande en una sola llamada, no una por parche; los objetos del mismo material, juntos.</li><li><b>Cambiar el estado lo menos posible</b>: ordenar las llamadas por programa, y dentro del programa, por textura; cada <code>useProgram</code> o <code>bindTexture</code> de más es un cambio de estado que hay que validar.</li><li><b>Instanciar</b>: para muchas copias de una malla (hojas, partículas), una sola llamada con <code>drawElementsInstanced</code>, y el <i>shader</i> recibe <code>gl_InstanceID</code> para saber cuál copia es.</li><li><b>Subir una vez</b>: los <i>buffers</i> con <code>STATIC_DRAW</code> y los VAO se crean al cargar, no por cuadro.</li></ul></div><figure class="fig fig-comparacion" id="08-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="Comparación del estado de WebGL y de tres maneras de dibujar la tetera. A la izquierda, el estado como un tablero de casillas: programa activo, VAO, unidades de textura, uniforms, DEPTH_TEST y viewport. A la derecha, tres barras con el número de llamadas de dibujo para los mismos 2.256 triángulos: 1 llamada, 141 llamadas de 16 triángulos y 2.256 llamadas de uno. El trabajo de la GPU es el mismo; lo que crece es el de la CPU. Abajo, la regla: agrupar, ordenar por estado e instanciar.">
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">ESTADO Y LLAMADAS DE DIBUJO</text>
+<text x="20" y="52" class="t t-b" text-anchor="start">El estado de gl (lo que usa cada llamada)</text>
+<rect x="20" y="70" width="190" height="58" rx="6" class="c-red"/>
+<text x="30" y="94" class="t t-s t-b t-mono" text-anchor="start">useProgram</text>
+<text x="30" y="114" class="t t-s t-m" text-anchor="start">el programa en uso</text>
+<rect x="220" y="70" width="190" height="58" rx="6" class="c-red"/>
+<text x="230" y="94" class="t t-s t-b t-mono" text-anchor="start">bindVertexArray</text>
+<text x="230" y="114" class="t t-s t-m" text-anchor="start">la malla (VAO)</text>
+<rect x="20" y="140" width="190" height="58" rx="6" class="c-red"/>
+<text x="30" y="164" class="t t-s t-b t-mono" text-anchor="start">bindTexture</text>
+<text x="30" y="184" class="t t-s t-m" text-anchor="start">textura en la unidad 0</text>
+<rect x="220" y="140" width="190" height="58" rx="6" class="caja"/>
+<text x="230" y="164" class="t t-s t-b t-mono" text-anchor="start">uniform...</text>
+<text x="230" y="184" class="t t-s t-m" text-anchor="start">uniforms del programa</text>
+<rect x="20" y="210" width="190" height="58" rx="6" class="caja"/>
+<text x="30" y="234" class="t t-s t-b t-mono" text-anchor="start">enable(DEPTH_TEST)</text>
+<text x="30" y="254" class="t t-s t-m" text-anchor="start">prueba de profundidad</text>
+<rect x="220" y="210" width="190" height="58" rx="6" class="caja"/>
+<text x="230" y="234" class="t t-s t-b t-mono" text-anchor="start">viewport</text>
+<text x="230" y="254" class="t t-s t-m" text-anchor="start">0, 0, 320, 240</text>
+<text x="20" y="300" class="t t-s t-m" text-anchor="start">Cada bind, useProgram o uniform mueve una casilla;</text>
+<text x="20" y="316" class="t t-s t-m" text-anchor="start">cada drawElements lanza el pipeline con todas ellas.</text>
+<text x="450" y="52" class="t t-b" text-anchor="start">Una tetera de 2.256 triángulos, tres maneras</text>
+<text x="450" y="84" class="t t-s t-b" text-anchor="start">1 llamada</text>
+<text x="450" y="100" class="t t-s t-m" text-anchor="start">todo el índice junto</text>
+<rect x="450" y="110" width="3" height="16" rx="3" class="c-fis"/>
+<text x="461" y="123" class="t t-s t-m" text-anchor="start"></text>
+<text x="450" y="164" class="t t-s t-b" text-anchor="start">141 llamadas</text>
+<text x="450" y="180" class="t t-s t-m" text-anchor="start">grupos de 16 triángulos</text>
+<rect x="450" y="190" width="18.8" height="16" rx="3" class="c-fis"/>
+<text x="476.8" y="203" class="t t-s t-m" text-anchor="start"></text>
+<text x="450" y="244" class="t t-s t-b" text-anchor="start">2.256 llamadas</text>
+<text x="450" y="260" class="t t-s t-m" text-anchor="start">un triángulo cada una</text>
+<rect x="450" y="270" width="300" height="16" rx="3" class="c-apl"/>
+<text x="758" y="283" class="t t-s t-m" text-anchor="start">trabajo de CPU</text>
+<text x="450" y="330" class="t t-s t-m" text-anchor="start">La GPU hace el mismo trabajo de vértices y fragmentos.</text>
+<text x="450" y="346" class="t t-s t-m" text-anchor="start">Lo que crece es el costo fijo de cada llamada, en la CPU.</text>
+<text x="20" y="380" class="t t-s t-b" text-anchor="start">Reglas: agrupar la geometría, ordenar por programa y textura, instanciar las copias.</text>
+</svg></div><figcaption><b>Estado y llamadas de dibujo.</b> A la izquierda, el estado de WebGL como un tablero con sus casillas: programa activo, VAO, unidades de textura, <i>uniforms</i> del programa, <code>DEPTH_TEST</code>, <code>viewport</code>. Cada <code>bind</code>, <code>useProgram</code> o <code>uniform</code> mueve una casilla. A la derecha, tres maneras de dibujar la tetera de 2.256 triángulos: <b>1 llamada</b> (todo el índice junto), <b>141 llamadas</b> de 16 triángulos y <b>2.256 llamadas</b> de un triángulo. El número de triángulos es el mismo y lo que crece es el trabajo de la CPU, dibujado como barras de las mismas llamadas; la GPU hace el mismo trabajo de vértices y de fragmentos en los tres casos. Abajo, la regla: agrupar, ordenar por estado e instanciar.</figcaption></figure></section>
+<section><h2>Depurar en la GPU: pintar valores como colores</h2><div class="prose"><p>Un <i>shader</i> no se puede ejecutar paso a paso, ni tiene <code>console.log</code>: corre miles de veces a la vez, en otro procesador, y lo único que produce es un color. De ahí sale la técnica más antigua y más útil de los gráficos: <b>pintar el valor que quieres ver como color</b>. Si no sabes si las normales están bien, haz que el <i>shader</i> devuelva la normal como color. Si no sabes si las UV llegan, devuelve las UV. En el <i>shader</i> del capítulo están las cuatro primeras, y se activan con <code>uDepurar</code>:</p><ul><li><b>La normal.</b> Sus componentes están en <span class="math">[-1, 1]</span> y un color solo admite <span class="math">[0, 1]</span>, así que se codifica igual que en un mapa de normales: <code>n * 0.5 + 0.5</code>. Una esfera bien orientada se ve con rojo a la derecha, verde arriba y azul hacia el que mira. Si la normal se ve negra donde debería haber color, está al revés.</li><li><b>Las UV.</b> <code>vec4(fract(vUV), 0.0, 1.0)</code>: rojo crece con <span class="math">u</span>, verde con <span class="math">v</span>, y <code>fract</code> hace visible la repetición. En el piso verás diez repeticiones por lado.</li><li><b>N · L</b> como gris: es el término difuso solo. Si está bien, la iluminación defectuosa es del especular o del color.</li><li><b>La profundidad</b>, como gris: <code>1.0 / gl_FragCoord.w</code> es la profundidad del fragmento en el eje de la vista (su coordenada <span class="math">w</span> de recorte), no la distancia en línea recta al ojo, y se divide entre algo que la acote a <span class="math">[0, 1]</span>.</li></ul><p>Algunas reglas de la técnica: acotar siempre el valor a <span class="math">[0, 1]</span> (lo demás se recorta sin avisar); mostrar <b>una</b> cosa a la vez; usar <code>step</code> o <code>smoothstep</code> para convertir una condición («¿es mayor que 1?») en blanco y negro; y recordar que la salida de depuración no debe pasar por <code>aSrgb</code>, porque lo que se busca es ver el número, no la luz. Otras herramientas completan el cuadro. <code>gl.getError()</code> devuelve la primera orden mal formada desde la última vez que se consultó. <code>gl.readPixels</code> trae de vuelta un píxel concreto para compararlo con el que debería salir (el laboratorio lo usa para medir la diferencia con la CPU). Y las herramientas que capturan un cuadro completo, como <b>Spector.js</b>, que la práctica de más abajo usa, muestran cada llamada de dibujo con su estado.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La tetera del curso en WebGL: edita el <i>shader</i> de vértices y el de fragmentos y compara con el renderizador propio</h3></div><p class="hint">A la izquierda, la escena del curso (la tetera con el material de la página y el piso de ajedrez) dibujada por WebGL 2 con los dos <i>shaders</i> del capítulo, que puedes editar; a la derecha, la misma escena dibujada por el renderizador de la CPU. La lectura da la diferencia media entre las dos imágenes: con los <i>shaders</i> originales es de menos de 1 a unas pocas unidades de 255, y se debe a las 8 bits de la textura, al filtrado anisotrópico y al redondeo de cada GPU. Elige las vistas de depuración (la normal, las UV, N · L, la profundidad) y mira los valores como colores. Cambia el filtrado del piso. Edita el <i>shader</i> de fragmentos, por ejemplo cambia <code>0.1 * kd</code> por <code>0.5 * kd</code>, y pulsa «Ejecutar»: la diferencia con la CPU crece, porque la CPU sigue con la fórmula original. Provoca un error de compilación (borra un punto y coma) y lee el registro. Cambia el número de llamadas de dibujo de la tetera y mira el tiempo que tarda la CPU en pedirlas. Si tu navegador no tiene WebGL 2, el laboratorio dibuja solo la imagen de la CPU y lo dice.</p><style>
+[id="08-lab-2"] .c8b-par{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+[id="08-lab-2"] .c8b-par figure{margin:0;display:grid;gap:3px}
+[id="08-lab-2"] .c8b-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="08-lab-2"] .c8b-par canvas{width:100%;height:auto;display:block;border-radius:6px;border:1px solid var(--line);background:var(--paper)}
+[id="08-lab-2"] .c8b-modo{font:600 .82rem var(--f-display);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="08-lab-2"] .c8b-modo.gpu{border-color:var(--c-enl);background:var(--c-enl-s)}
+[id="08-lab-2"] .c8b-modo.cpu{border-color:var(--c-fis);background:var(--c-fis-s)}
+[id="08-lab-2"] .c8b-cod{width:100%;box-sizing:border-box;min-height:22em;font:500 .78rem/1.45 var(--f-mono);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical;tab-size:2;white-space:pre;overflow:auto}
+[id="08-lab-2"] .c8b-cod[hidden]{display:none}
+[id="08-lab-2"] .c8b-err{font:500 .8rem var(--f-mono);color:var(--c-apl);white-space:pre-wrap;margin:0}
+@media (max-width:600px){[id="08-lab-2"] .c8b-par{grid-template-columns:1fr}}
+</style>
+<div class="c8b-modo" id="c8b-modo" aria-live="polite">Comprobando si este navegador tiene WebGL 2…</div>
+<div class="opciones">
+  <label>Vista<select id="c8b-dep">
+    <option value="0" selected>Color final (Blinn-Phong)</option>
+    <option value="1">La normal como color</option>
+    <option value="2">Las UV como color</option>
+    <option value="3">Solo N · L</option>
+    <option value="4">La profundidad / 30</option>
+  </select></label>
+  <label>Filtrado del piso<select id="c8b-fil">
+    <option value="lineal">Bilineal (LINEAR, sin mipmaps)</option>
+    <option value="trilineal">Trilineal (LINEAR_MIPMAP_LINEAR)</option>
+    <option value="aniso" selected>Trilineal con anisotropía de 16×</option>
+  </select></label>
+  <label>Teselado de la tetera<select id="c8b-n">
+    <option value="2">n = 2 (240 triángulos)</option>
+    <option value="4">n = 4 (992)</option>
+    <option value="6" selected>n = 6 (2.256)</option>
+    <option value="8">n = 8 (4.032)</option>
+    <option value="12">n = 12 (9.120)</option>
+  </select></label>
+  <label>Llamadas de dibujo de la tetera<select id="c8b-ll">
+    <option value="1" selected>Una sola (todo junto)</option>
+    <option value="16">Grupos de 16 triángulos</option>
+    <option value="0">Una por triángulo</option>
+  </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Giro de la tetera <output id="c8b-g-o">30°</output><input id="c8b-g" type="range" min="0" max="360" step="5" value="30" aria-label="Giro de la tetera alrededor del eje y, en grados"></label>
+  <label class="ctl">Exponente de Blinn-Phong <output id="c8b-b-o">128</output><input id="c8b-b" type="range" min="1" max="256" step="1" value="128" aria-label="Exponente de Blinn-Phong, de 1 a 256"></label>
+</div>
+<div class="opciones"><label><input type="checkbox" id="c8b-cont"> Redibujar continuamente (para capturar con Spector.js)</label></div>
+<div class="btns" role="group" aria-label="Qué shader se edita">
+  <button type="button" id="c8b-tv" aria-pressed="false">Shader de vértices</button>
+  <button type="button" id="c8b-tf" aria-pressed="true">Shader de fragmentos</button>
+</div>
+<textarea class="c8b-cod" id="c8b-cv" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Código GLSL del shader de vértices" hidden></textarea>
+<textarea class="c8b-cod" id="c8b-cf" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Código GLSL del shader de fragmentos"></textarea>
+<div class="btns">
+  <button type="button" class="primary" id="c8b-run">Ejecutar</button>
+  <button type="button" id="c8b-reset">Restaurar los shaders</button>
+</div>
+<div class="c8b-par">
+  <figure><canvas id="c8b-cg" width="320" height="240" role="img" aria-label="La escena del curso dibujada por WebGL 2 con los dos shaders"></canvas><figcaption id="c8b-capg">WebGL 2 (los dos shaders de arriba)</figcaption></figure>
+  <figure><canvas id="c8b-cc" width="320" height="240" role="img" aria-label="La misma escena dibujada por el renderizador de la CPU con la fórmula original"></canvas><figcaption>Renderizador propio (CPU, fórmula original)</figcaption></figure>
+</div>
+<pre class="c8b-err" id="c8b-err" role="status" aria-live="polite"></pre>
+<div class="readout texto" id="c8b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Captura un cuadro de WebGL con Spector.js y lee cada llamada de dibujo</h3></div><p>Spector.js es una extensión gratuita de código abierto (del equipo de Babylon.js) para Chrome y Firefox. Instálala solo si te sientes cómodo con extensiones; no necesita cuenta y solo observa la página que tú le indicas.</p><ol class="steps"><li><span>Instala la extensión desde la <a href="https://chromewebstore.google.com/detail/spectorjs/denbgaamihkadbghdceggmchnflmhpmk" target="_blank" rel="noopener">Chrome Web Store</a> (en Firefox, desde <a href="https://addons.mozilla.org/en-US/firefox/addon/spector-js/" target="_blank" rel="noopener">addons.mozilla.org</a>). La página del proyecto es <a href="https://spector.babylonjs.com/" target="_blank" rel="noopener">spector.babylonjs.com</a>.</span></li><li><span>En el laboratorio «La tetera del curso en WebGL» de esta página, marca la casilla «Redibujar continuamente (para capturar con Spector.js)». Spector captura el siguiente cuadro que la página dibuja, y por eso hace falta que dibuje cuadros.</span></li><li><span>Pulsa el ícono de Spector en la barra del navegador y elige «Record» (o «Capture»). Si te pide elegir un <code>canvas</code>, elige el del laboratorio. Se abre un panel con el cuadro capturado.</span></li><li><span>Recorre la lista de comandos. Busca los <code>drawElements</code>: debe haber dos, el del piso y el de la tetera. Pulsa uno y mira la información: el programa con el código de sus <i>shaders</i>, los <i>uniforms</i> y las texturas, y el estado en ese momento.</span></li><li><span>En el laboratorio, cambia las llamadas de dibujo de la tetera a «141» y repite la captura. Para otra comparación, abre el <a href="https://threejs.org/examples/webgl_geometry_teapot.html" target="_blank" rel="noopener">ejemplo de la tetera de three.js</a> y captura un cuadro suyo.</span></li></ol><p><b>Qué observar:</b> la lista de llamadas de dibujo (dos en el laboratorio con la opción de una llamada para la tetera, y 142 con la de 141), los <i>shaders</i> de cada una, con el texto que escribiste, y el estado de la GPU en cada paso: el programa en uso, la textura en la unidad 0, el <code>DEPTH_TEST</code> activo y los <i>uniforms</i> con sus valores (compara <code>uLuz</code> y <code>uBrillo</code> con el capítulo). Verás también las llamadas de preparación, como <code>bufferData</code> y <code>texImage2D</code>, si capturas un cuadro justo después de cargar. Según la versión de la extensión, los paneles tienen nombres algo distintos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Provoca un error de <i>shader</i> y lee su registro en la consola</h3></div><p>Un cuaderno en blanco del navegador y las herramientas de desarrollo bastan. El código crea un <code>canvas</code> que no se muestra, compila un <i>shader</i> con un error a propósito y no toca nada de tu equipo.</p><ol class="steps"><li><span>Abre una pestaña nueva con la dirección <code>about:blank</code>.</span></li><li><span>Abre las herramientas de desarrollo (F12 en Windows y Linux; Opción + Comando + I en macOS) y entra a la pestaña «Console» (Consola).</span></li><li><span>Pega este código y pulsa Intro. Chrome y Firefox, la primera vez, piden escribir <code>allow pasting</code> en la consola y pulsar Intro antes de aceptar texto pegado:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var gl = document.createElement("canvas").getContext("webgl2");</span>
+<span class="ln">var sh = gl.createShader(gl.FRAGMENT_SHADER);</span>
+<span class="ln">gl.shaderSource(sh, "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() {\n  color = vec4(1.0, 0.5, 0.0)\n}\n");</span>
+<span class="ln">gl.compileShader(sh);</span>
+<span class="ln">console.log(gl.getShaderParameter(sh, gl.COMPILE_STATUS), gl.getShaderInfoLog(sh));</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="4" style="counter-reset:st 3"><li><span>Corrige el error (le falta un componente al <code>vec4</code> y un punto y coma) y vuelve a pegar. Cambia <code>vec4(1.0, 0.5, 0.0)</code> por <code>vec4(1.0, 0.5, 0.0, 1.0);</code> y comprueba que la primera salida pasa a <code>true</code>.</span></li></ol><p><b>Qué observar:</b> la primera salida es <code>false</code> y el registro de Chrome tiene dos líneas: <code>ERROR: 0:5: 'constructor' : not enough data provided for construction</code> (al <code>vec4</code> le faltan datos) y <code>ERROR: 0:6: '}' : syntax error</code> (falta el punto y coma de la línea anterior). El 5 y el 6 son las líneas del <i>shader</i> donde el compilador tropezó (la primera línea del texto es <code>#version 300 es</code>). Es el mismo registro que muestra el laboratorio del capítulo cuando rompes un <i>shader</i>. El mensaje exacto lo escribe el controlador de tu GPU, así que cambia de un equipo a otro. Si <code>getContext</code> devuelve <code>null</code>, tu navegador no tiene WebGL 2 y la línea siguiente falla con un error de JavaScript: es la razón de que los laboratorios comprueben el contexto.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un <b><i>shader</b></i> es una <b>función pura</b> que la GPU ejecuta en paralelo para cada vértice o para cada fragmento. Las dos etapas que se programan son el <b><i>shader</i> de vértices</b>, que lleva cada vértice del modelo al espacio de recorte con la cadena <span class="math">P \cdot V \cdot M \cdot p</span> del capítulo 3 (<code>gl_Position</code>), y el <b><i>shader</i> de fragmentos</b>, que calcula el Blinn-Phong del capítulo 6 y lee la textura del capítulo 7. Los datos llegan por <b>atributos</b> (por vértice, de un <i>buffer</i> guardado en un VAO), por <b><i>uniforms</b></i> (los mismos para toda la <b>llamada de dibujo</b>: las matrices, la luz, el ojo) y por <b><i>varyings</b></i> (calculados por vértice e interpolados por el rasterizador). WebGL 2 es una máquina de estados: cada llamada usa el estado vigente, y cada una cuesta tiempo de CPU, así que conviene agrupar la geometría, ordenar por estado e instanciar. Y como un <i>shader</i> no se depura paso a paso, se <b>pinta como color</b> el valor que se quiere ver.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué viene de un <i>buffer</i> y qué viene de un <i>uniform</i>: <code>aNormal</code>, <code>uLuz</code>, <code>aUV</code>, <code>uModelo</code>?</summary><p>Vienen de <i>buffers</i> (atributos, distintos en cada vértice) <code>aNormal</code> y <code>aUV</code>; son <i>uniforms</i> (iguales para toda la llamada) <code>uLuz</code> y <code>uModelo</code>.</p></details><details><summary>¿Por qué la tetera, con 2.256 triángulos, tiene 1.568 vértices y no 6.768 en el <i>buffer</i>?</summary><p>Porque los triángulos comparten vértices y se reutilizan con un <i>buffer</i> de índices: 2.256 triángulos × 3 = 6.768 referencias a 1.568 vértices. El <i>shader</i> de vértices corre 4,3 veces menos.</p></details><details><summary>¿Qué hace el hardware después de <code>gl_Position</code>? ¿Cuál es el píxel de la punta del pico si <code>gl_Position</code> es (5,754; 3,311; 9,768; 10,564)?</summary><p>Divide entre <span class="math">w</span> y aplica el <i>viewport</i>. NDC = (0,5446; 0,3134; 0,9246); <span class="math">x_p = (0{,}5446 + 1)/2 \cdot 320 = 247{,}1</span> e <span class="math">y_p = (1 - 0{,}3134)/2 \cdot 240 = 82{,}4</span>: el píxel (247, 82).</p></details><details><summary>¿Por qué el <i>shader</i> de fragmentos convierte a sRGB al final y no antes?</summary><p>Porque la luz se suma en espacio lineal (capítulo 5): el ambiente, el difuso y el especular se suman en lineal y solo el resultado se codifica con <code>aSrgb</code>.</p></details><details><summary>¿Por qué <code>n * 0.5 + 0.5</code> para pintar una normal como color?</summary><p>Los componentes de la normal van de −1 a 1 y un color solo admite de 0 a 1: la transformación lineal <span class="math">(n + 1)/2</span> los lleva al rango de los colores; una normal (0, 0, 1) sale (0,5; 0,5; 1).</p></details><details><summary>Si la tetera se dibuja en 2.256 llamadas de un triángulo, ¿qué cambia con respecto a una sola llamada?</summary><p>La GPU hace el mismo trabajo de vértices y de fragmentos, pero la CPU paga 2.256 veces el costo fijo de validar y enviar una llamada. En un cuadro de 16,7 ms, esa CPU es el cuello de botella.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son los objetos de <i>buffer</i> uniformes (<i>uniform buffer objects</i>) de WebGL 2 y qué problema resuelven frente a fijar los <i>uniforms</i> uno por uno?<small>Pista: busca «WebGL2 uniform buffer objects».</small></li><li>¿Qué es la <b>retroalimentación de transformación</b> (<i>transform feedback</i>) y por qué permite calcular partículas en la GPU en WebGL 2?<small>Pista: busca «WebGL2 transform feedback particles».</small></li><li>¿Qué es el <i>overdraw</i> y cómo lo reduce la prueba de profundidad temprana (<i>early-Z</i>)?</li><li>¿Cómo traduce ANGLE las llamadas de WebGL a Direct3D, Metal o Vulkan según el sistema?<small>Pista: busca «ANGLE WebGL Direct3D».</small></li><li>¿Qué precisión tienen los tipos <code>lowp</code>, <code>mediump</code> y <code>highp</code> en GLSL ES y por qué en los celulares a veces se nota la diferencia?</li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://webgl2fundamentals.org/" target="_blank" rel="noopener">WebGL2 Fundamentals <small>tutoriales paso a paso de WebGL 2, desde el primer triángulo hasta la iluminación, en inglés</small></a><a class="vid" href="https://thebookofshaders.com/" target="_blank" rel="noopener">El libro de los <i>shaders</i> <small>una introducción amable a los <i>shaders</i> de fragmentos, con editor en vivo, en varios idiomas incluido el español</small></a><a class="vid" href="https://registry.khronos.org/webgl/specs/latest/2.0/" target="_blank" rel="noopener">Especificación de WebGL 2.0 <small>el estándar de Khronos, en inglés</small></a><a class="vid" href="https://registry.khronos.org/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf" target="_blank" rel="noopener">Especificación de OpenGL ES 3.0 (con GLSL ES 3.00) <small>el lenguaje de los <i>shaders</i> de este capítulo, en inglés</small></a><a class="vid" href="https://spector.babylonjs.com/" target="_blank" rel="noopener">Spector.js <small>la herramienta de la práctica para capturar y mirar un cuadro de WebGL, en inglés</small></a><a class="vid" href="https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices" target="_blank" rel="noopener">Buenas prácticas de WebGL, en MDN <small>cómo reducir el costo de las llamadas y de los cambios de estado, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="08-lab-1"]');
+  function $(id){return raiz.querySelector('#c8a-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',');}
+  var W=320,H=240;
+
+  var CAB='#version 300 es\nprecision highp float;\nuniform vec2 uResolucion;   // 320 x 240\nuniform float uTiempo;      // segundos\nuniform float uFrecuencia;  // del deslizador\nout vec4 color;\n\n';
+  var HASH=
+'float hash(vec2 celda) {\n'+
+'  uvec2 q = uvec2(ivec2(floor(celda)) + 32768);\n'+
+'  uint h = q.x * 1597334677u ^ q.y * 3812015801u;\n'+
+'  h = (h ^ (h >> 15u)) * 2246822519u;\n'+
+'  h = (h ^ (h >> 13u)) * 3266489917u;\n'+
+'  h = h ^ (h >> 16u);\n'+
+'  return float(h) / 4294967296.0;     // un número entre 0 y 1 para cada celda entera\n'+
+'}\n\n'+
+'float ruido(vec2 p) {\n'+
+'  vec2 i = floor(p), f = fract(p);\n'+
+'  f = f * f * (3.0 - 2.0 * f);        // suaviza la interpolación\n'+
+'  float a = mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x);\n'+
+'  float b = mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x);\n'+
+'  return mix(a, b, f.y);\n'+
+'}\n\n';
+  var PRE={
+    ondas:{f:8,fuente:CAB+
+'void main() {\n'+
+'  vec2 uv = gl_FragCoord.xy / uResolucion;                             // 0 a 1; el origen está abajo a la izquierda\n'+
+'  vec2 p = (uv - 0.5) * vec2(uResolucion.x / uResolucion.y, 1.0);      // centro en (0, 0), sin deformar\n'+
+'  float d = length(p);\n'+
+'  float v = 0.5 + 0.5 * sin(d * uFrecuencia * 6.2831853 - uTiempo * 2.0);\n'+
+'  vec3 c = mix(vec3(0.05, 0.10, 0.30), vec3(0.95, 0.60, 0.20), v);\n'+
+'  color = vec4(c, 1.0);\n'+
+'}\n'},
+    ruido:{f:4,fuente:CAB+HASH+
+'void main() {\n'+
+'  vec2 uv = gl_FragCoord.xy / uResolucion;\n'+
+'  vec2 p = uv * vec2(uResolucion.x / uResolucion.y, 1.0) * uFrecuencia;\n'+
+'  float v = 0.0, a = 0.5;\n'+
+'  for (int k = 0; k < 4; k++) {                                         // 4 octavas\n'+
+'    v += a * ruido(p + uTiempo * 0.3);\n'+
+'    p *= 2.0;\n'+
+'    a *= 0.5;\n'+
+'  }\n'+
+'  color = vec4(vec3(v), 1.0);\n'+
+'}\n'},
+    patron:{f:8,fuente:CAB+
+'void main() {\n'+
+'  vec2 uv = gl_FragCoord.xy / uResolucion;\n'+
+'  vec2 q = uv * vec2(uResolucion.x / uResolucion.y, 1.0) * uFrecuencia;\n'+
+'  vec2 celda = floor(q);\n'+
+'  vec2 f = fract(q) - 0.5;                                              // coordenadas dentro de la casilla\n'+
+'  float tablero = mod(celda.x + celda.y, 2.0);\n'+
+'  float radio = 0.32 + 0.08 * sin(uTiempo + celda.x + celda.y);\n'+
+'  float disco = 1.0 - smoothstep(radio - 0.02, radio + 0.02, length(f));\n'+
+'  vec3 c = mix(vec3(0.92), vec3(0.18), tablero);\n'+
+'  c = mix(c, vec3(0.85, 0.47, 0.23), disco);                            // los discos, del naranja de la tetera\n'+
+'  color = vec4(c, 1.0);\n'+
+'}\n'},
+    coord:{f:8,fuente:CAB+
+'void main() {\n'+
+'  vec2 uv = gl_FragCoord.xy / uResolucion;     // 0 a 1; el origen está abajo a la izquierda\n'+
+'  color = vec4(uv, 0.0, 1.0);                  // x -> rojo, y -> verde\n'+
+'}\n'}
+  };
+  var VS='#version 300 es\n// Tres vértices que cubren toda la pantalla, sin atributos: la posición sale del número de vértice.\nvoid main() {\n  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));   // (0,0) (2,0) (0,2)\n  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);                              // (-1,-1) (3,-1) (-1,3)\n}\n';
+  $('vs').textContent=VS;
+
+  /* ---- Las versiones en JavaScript, para cuando no hay WebGL 2 (en doble precisión; el ruido usa el mismo hash entero) ---- */
+  function suavizar(a,b,x){var t=Math.min(Math.max((x-a)/(b-a),0),1);return t*t*(3-2*t);}
+  function mezcla(a,b,t){return a+(b-a)*t;}
+  function hash(cx,cy){
+    var qx=(Math.floor(cx)+32768)>>>0,qy=(Math.floor(cy)+32768)>>>0;
+    var h=(Math.imul(qx,1597334677)^Math.imul(qy,3812015801))>>>0;
+    h=Math.imul(h^(h>>>15),2246822519)>>>0;h=Math.imul(h^(h>>>13),3266489917)>>>0;h=(h^(h>>>16))>>>0;
+    return h/4294967296;
+  }
+  function ruido(px,py){
+    var ix=Math.floor(px),iy=Math.floor(py),fx=px-ix,fy=py-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+    return mezcla(mezcla(hash(ix,iy),hash(ix+1,iy),fx),mezcla(hash(ix,iy+1),hash(ix+1,iy+1),fx),fy);
+  }
+  var JSP={
+    ondas:function(x,y,w,h,t,f){var d=Math.hypot((x/w-0.5)*w/h,y/h-0.5),v=0.5+0.5*Math.sin(d*f*6.2831853-t*2);return [mezcla(0.05,0.95,v),mezcla(0.10,0.60,v),mezcla(0.30,0.20,v)];},
+    ruido:function(x,y,w,h,t,f){var px=x/w*(w/h)*f,py=y/h*f,v=0,a=0.5;for(var k=0;k<4;k++){v+=a*ruido(px+t*0.3,py+t*0.3);px*=2;py*=2;a*=0.5;}return [v,v,v];},
+    patron:function(x,y,w,h,t,f){var qx=x/w*(w/h)*f,qy=y/h*f,cx=Math.floor(qx),cy=Math.floor(qy),fx=qx-cx-0.5,fy=qy-cy-0.5;
+      var tab=((cx+cy)%2+2)%2,r=0.32+0.08*Math.sin(t+cx+cy),d=1-suavizar(r-0.02,r+0.02,Math.hypot(fx,fy)),g=mezcla(0.92,0.18,tab);
+      return [mezcla(g,0.85,d),mezcla(g,0.47,d),mezcla(g,0.23,d)];},
+    coord:function(x,y,w,h){return [x/w,y/h,0];}
+  };
+  $('js').textContent=
+'// x, y: coordenadas del píxel como gl_FragCoord (el origen abajo a la izquierda); w, h: la resolución.\n'+
+'function ondas(x, y, w, h, t, f) {\n'+
+'  var d = Math.hypot((x / w - 0.5) * w / h, y / h - 0.5);\n'+
+'  var v = 0.5 + 0.5 * Math.sin(d * f * 6.2831853 - t * 2);\n'+
+'  return [0.05 + 0.90 * v, 0.10 + 0.50 * v, 0.30 - 0.10 * v];   // mix(azul, naranja, v)\n'+
+'}\n'+
+'// Los otros ejemplos (ruido, patron, coord) son la traducción línea por línea de su GLSL.\n';
+
+  /* ---- Estado ---- */
+  var cv=$('cv'),gl=null,prog=null,loc={},ctx2=null,motivoSin='',renderer='';
+  var tiempo=0,animando=false,visible=true,ultimo=0,rafId=0;
+
+  function compilar(tipo,fuente){
+    var sh=gl.createShader(tipo);gl.shaderSource(sh,fuente);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){var log=gl.getShaderInfoLog(sh)||'(el compilador no dio detalles)';gl.deleteShader(sh);throw new Error(log);}
+    return sh;
+  }
+  function crearPrograma(fv,ff){
+    var vs=compilar(gl.VERTEX_SHADER,fv),fs;
+    try{fs=compilar(gl.FRAGMENT_SHADER,ff);}catch(e){gl.deleteShader(vs);throw e;}
+    var p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);gl.deleteShader(vs);gl.deleteShader(fs);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)){var log=gl.getProgramInfoLog(p)||'(el enlazador no dio detalles)';gl.deleteProgram(p);throw new Error(log);}
+    return p;
+  }
+  function iniciar(){
+    try{
+      gl=cv.getContext('webgl2',{antialias:false});
+      if(!gl){motivoSin='este navegador no ofrece WebGL 2 (<code>getContext("webgl2")</code> devolvió <code>null</code>)';return false;}
+      var d=gl.getExtension('WEBGL_debug_renderer_info');renderer=d?String(gl.getParameter(d.UNMASKED_RENDERER_WEBGL)):'GPU sin nombre';
+      cv.addEventListener('webglcontextlost',function(ev){ev.preventDefault();gl=null;prog=null;$('modo').className='c8a-modo cpu';$('modo').textContent='Se perdió el contexto de WebGL (la GPU se reinició). Recarga la página para volver a empezar.';});
+      return true;
+    }catch(e){motivoSin='WebGL 2 falló al iniciarse: '+String(e&&e.message||e).slice(0,100);gl=null;return false;}
+  }
+
+  function leerControles(){return {f:+$('f').value,t:+$('t').value};}
+  function dibujarGPU(){
+    var c=leerControles();tiempo=c.t;
+    gl.viewport(0,0,W,H);
+    gl.useProgram(prog);
+    gl.uniform2f(loc.uResolucion,W,H);gl.uniform1f(loc.uTiempo,c.t);gl.uniform1f(loc.uFrecuencia,c.f);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    var px=new Uint8Array(4);gl.readPixels(W/2,H/2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    return px;
+  }
+  var cpuW=160,cpuH=120;
+  function dibujarCPU(){
+    if(!ctx2){cv.width=cpuW;cv.height=cpuH;ctx2=cv.getContext('2d');}
+    var c=leerControles(),fn=JSP[$('pre').value],im=ctx2.createImageData(cpuW,cpuH),d=im.data;
+    for(var j=0;j<cpuH;j++)for(var i=0;i<cpuW;i++){
+      var rgb=fn(i+0.5,cpuH-(j+0.5),cpuW,cpuH,c.t,c.f),o=(j*cpuW+i)*4;
+      d[o]=Math.min(255,Math.max(0,Math.round(rgb[0]*255)));d[o+1]=Math.min(255,Math.max(0,Math.round(rgb[1]*255)));d[o+2]=Math.min(255,Math.max(0,Math.round(rgb[2]*255)));d[o+3]=255;
+    }
+    ctx2.putImageData(im,0,0);
+    var m=fn(cpuW/2,cpuH/2,cpuW,cpuH,c.t,c.f);
+    return [Math.round(m[0]*255),Math.round(m[1]*255),Math.round(m[2]*255)];
+  }
+
+  function ejecutar(){
+    try{
+      $('f-o').textContent=nf(+$('f').value,1);$('t-o').textContent=nf(+$('t').value,1);
+      $('err').textContent='';
+      var c=leerControles();
+      if(gl){
+        var fuente=$('cod').value,nuevo=null;
+        try{nuevo=crearPrograma(VS,fuente);}
+        catch(e){
+          $('err').textContent=String(e.message).split('\n').filter(Boolean).slice(0,6).join('\n');
+          $('out').innerHTML='<span><b>El compilador de GLSL rechazó el código</b> (el registro está arriba: «0:12» es la línea 12 del texto, y la línea 1 es <code>#version 300 es</code>). '+(prog?'Se sigue mostrando el último <em>shader</em> que compiló. ':'')+'Corrige y pulsa «Ejecutar».</span>';
+          return;
+        }
+        if(prog)gl.deleteProgram(prog);
+        prog=nuevo;loc={};['uResolucion','uTiempo','uFrecuencia'].forEach(function(n){loc[n]=gl.getUniformLocation(prog,n);});
+        var px=dibujarGPU(),err=gl.getError();
+        var usados=Object.keys(loc).filter(function(n){return loc[n];}).length;
+        $('out').innerHTML='<span><b>Compilado y ejecutado en tu GPU</b> ('+renderer.slice(0,60)+'): el <em>shader</em> de fragmentos corrió '+nf(W*H,0)+' veces, una por píxel, con <code>uTiempo</code> = '+nf(c.t,1)+' s y <code>uFrecuencia</code> = '+nf(c.f,1)+'. Usa '+usados+' de los 3 <em>uniforms</em> disponibles. El píxel del centro vale ('+px[0]+'; '+px[1]+'; '+px[2]+')'+(err?' (aviso de WebGL: código '+err+')':'')+'.</span>';
+      }else{
+        var edit=$('cod').value.trim()!==PRE[$('pre').value].fuente.trim(),m=dibujarCPU();
+        $('out').innerHTML='<span><b>Sin WebGL 2: lo dibujó la CPU con la versión en JavaScript del ejemplo</b> (a 160 × 120, para que sea rápido). '+(edit?'Tu código editado no se puede ejecutar sin WebGL 2, así que se muestra el ejemplo original. ':'')+'Con <code>uTiempo</code> = '+nf(c.t,1)+' s y <code>uFrecuencia</code> = '+nf(c.f,1)+', el píxel del centro vale ('+m[0]+'; '+m[1]+'; '+m[2]+'). Con WebGL 2 el mismo ejemplo corre en la GPU a 320 × 240.</span>';
+      }
+    }catch(e){
+      $('err').textContent='Error inesperado: '+String(e&&e.message||e).slice(0,200);
+      $('out').innerHTML='<span>Algo falló al ejecutar; el laboratorio sigue disponible. Pulsa «Restaurar el ejemplo».</span>';
+    }
+  }
+  function redibujar(){ /* solo cambian los uniforms: no se vuelve a compilar */
+    $('f-o').textContent=nf(+$('f').value,1);$('t-o').textContent=nf(+$('t').value,1);
+    try{
+      if(gl&&prog){var px=dibujarGPU();var c=leerControles();
+        $('out').innerHTML='<span><b>Ejecutado en tu GPU</b> con <code>uTiempo</code> = '+nf(c.t,1)+' s y <code>uFrecuencia</code> = '+nf(c.f,1)+': '+nf(W*H,0)+' fragmentos. El píxel del centro vale ('+px[0]+'; '+px[1]+'; '+px[2]+').</span>';}
+      else if(!gl)ejecutar();
+    }catch(e){$('err').textContent='Error inesperado: '+String(e&&e.message||e).slice(0,200);}
+  }
+  function elegirEjemplo(){
+    var p=PRE[$('pre').value];$('cod').value=p.fuente;$('f').value=p.f;ejecutar();
+  }
+
+  /* ---- Animación: solo mientras el laboratorio es visible ---- */
+  function cuadro(ahora){
+    rafId=0;
+    if(!animando||!visible||document.hidden)return;
+    var dt=Math.min((ahora-ultimo)/1000,0.1);ultimo=ahora;
+    var t=(+$('t').value+dt)%10;$('t').value=t;
+    redibujar();
+    rafId=requestAnimationFrame(cuadro);
+  }
+  function arrancar(){if(animando&&visible&&!document.hidden&&!rafId){ultimo=performance.now();rafId=requestAnimationFrame(cuadro);}}
+  if('IntersectionObserver' in window){new IntersectionObserver(function(es){visible=es[0].isIntersecting;arrancar();}).observe(raiz);}
+  document.addEventListener('visibilitychange',arrancar);
+
+  $('run').addEventListener('click',ejecutar);
+  $('reset').addEventListener('click',elegirEjemplo);
+  $('pre').addEventListener('change',elegirEjemplo);
+  $('f').addEventListener('input',redibujar);
+  $('t').addEventListener('input',redibujar);
+  $('anim').addEventListener('change',function(){animando=$('anim').checked;arrancar();});
+  $('cod').addEventListener('keydown',function(ev){if((ev.ctrlKey||ev.metaKey)&&ev.key==='Enter'){ev.preventDefault();ejecutar();}});
+
+  var ok=iniciar(),m=$('modo');
+  if(ok){m.className='c8a-modo gpu';m.textContent='WebGL 2 disponible: el shader se compila y corre en tu GPU.';}
+  else{m.className='c8a-modo cpu';m.innerHTML='Sin WebGL 2: '+motivoSin+'. El laboratorio dibuja la versión en JavaScript de cada ejemplo en la CPU y no puede ejecutar el código que edites.';}
+  elegirEjemplo();
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="08-lab-2"]');
+  function $(id){return raiz.querySelector('#c8b-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',');}
+  var W=320,H=240,NEAR=0.5,FAR=50;
+
+  /* ================= De mat.js (sin cambiar nombres ni convenciones) ================= */
+  function normalizar(a){var l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+  function restar(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+  function cruz(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+  function punto(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+  function rad(g){return g*Math.PI/180;}
+  function identidad(){var m=new Float32Array(16);m[0]=m[5]=m[10]=m[15]=1;return m;}
+  function mul(a,b){var r=new Float32Array(16);for(var c=0;c<4;c++)for(var f=0;f<4;f++){var s=0;for(var k=0;k<4;k++)s+=a[k*4+f]*b[c*4+k];r[c*4+f]=s;}return r;}
+  function aplicar(m,p){var r=[0,0,0,0];for(var f=0;f<4;f++)r[f]=m[f]*p[0]+m[4+f]*p[1]+m[8+f]*p[2]+m[12+f]*p[3];return r;}
+  function rotacionY(a){var m=identidad(),c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m;}
+  function transpuesta(m){var r=new Float32Array(16);for(var c=0;c<4;c++)for(var f=0;f<4;f++)r[f*4+c]=m[c*4+f];return r;}
+  function inversa(m){
+    var a=[],i,j,k;
+    for(i=0;i<4;i++){a.push([]);for(j=0;j<4;j++)a[i].push(m[j*4+i]);for(j=0;j<4;j++)a[i].push(i===j?1:0);}
+    for(i=0;i<4;i++){
+      var p=i;for(k=i+1;k<4;k++)if(Math.abs(a[k][i])>Math.abs(a[p][i]))p=k;
+      if(Math.abs(a[p][i])<1e-12)return null;
+      var t=a[i];a[i]=a[p];a[p]=t;
+      var d=a[i][i];for(j=0;j<8;j++)a[i][j]/=d;
+      for(k=0;k<4;k++)if(k!==i){var f=a[k][i];for(j=0;j<8;j++)a[k][j]-=f*a[i][j];}
+    }
+    var r=new Float32Array(16);for(i=0;i<4;i++)for(j=0;j<4;j++)r[j*4+i]=a[i][j+4];return r;
+  }
+  function matrizNormal(m){return transpuesta(inversa(m));}
+  function lookAt(ojo,objetivo,arriba){
+    var z=normalizar(restar(ojo,objetivo)),x=normalizar(cruz(arriba,z)),y=cruz(z,x),m=identidad();
+    m[0]=x[0];m[4]=x[1];m[8]=x[2];m[1]=y[0];m[5]=y[1];m[9]=y[2];m[2]=z[0];m[6]=z[1];m[10]=z[2];
+    m[12]=-punto(x,ojo);m[13]=-punto(y,ojo);m[14]=-punto(z,ojo);return m;
+  }
+  function perspectiva(fovy,aspecto,cerca,lejos){
+    var f=1/Math.tan(fovy/2),m=new Float32Array(16);
+    m[0]=f/aspecto;m[5]=f;m[10]=(lejos+cerca)/(cerca-lejos);m[11]=-1;m[14]=2*lejos*cerca/(cerca-lejos);return m;
+  }
+  function srgbALineal(c){return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
+  function linealASrgb(c){c=Math.min(Math.max(c,0),1);return c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;}
+
+  /* ================= La tetera (tetera.js) ================= */
+// La tetera de Utah (Martin Newell, 1975): 32 parches de Bézier bicúbicos sobre 290 puntos de control.
+// Datos de dominio público, tomados de TeapotGeometry.js de three.js (licencia MIT), que deja 290 puntos únicos
+// de los 306 originales. Coordenadas de Newell: z hacia arriba; teselarTetera las pasa a y hacia arriba.
+// Copia este archivo tal cual dentro de la IIFE de un laboratorio que necesite la tetera.
+var TETERA_VERTICES = [1.4,0,2.4,1.4,-0.784,2.4,0.784,-1.4,2.4,0,-1.4,2.4,1.3375,0,2.53125,1.3375,-0.749,2.53125,0.749,-1.3375,2.53125,0,-1.3375,2.53125,1.4375,0,2.53125,1.4375,-0.805,2.53125,0.805,-1.4375,2.53125,0,-1.4375,2.53125,1.5,0,2.4,1.5,-0.84,2.4,0.84,-1.5,2.4,0,-1.5,2.4,-0.784,-1.4,2.4,-1.4,-0.784,2.4,-1.4,0,2.4,-0.749,-1.3375,2.53125,-1.3375,-0.749,2.53125,-1.3375,0,2.53125,-0.805,-1.4375,2.53125,-1.4375,-0.805,2.53125,-1.4375,0,2.53125,-0.84,-1.5,2.4,-1.5,-0.84,2.4,-1.5,0,2.4,-1.4,0.784,2.4,-0.784,1.4,2.4,0,1.4,2.4,-1.3375,0.749,2.53125,-0.749,1.3375,2.53125,0,1.3375,2.53125,-1.4375,0.805,2.53125,-0.805,1.4375,2.53125,0,1.4375,2.53125,-1.5,0.84,2.4,-0.84,1.5,2.4,0,1.5,2.4,0.784,1.4,2.4,1.4,0.784,2.4,0.749,1.3375,2.53125,1.3375,0.749,2.53125,0.805,1.4375,2.53125,1.4375,0.805,2.53125,0.84,1.5,2.4,1.5,0.84,2.4,1.75,0,1.875,1.75,-0.98,1.875,0.98,-1.75,1.875,0,-1.75,1.875,2,0,1.35,2,-1.12,1.35,1.12,-2,1.35,0,-2,1.35,2,0,0.9,2,-1.12,0.9,1.12,-2,0.9,0,-2,0.9,-0.98,-1.75,1.875,-1.75,-0.98,1.875,-1.75,0,1.875,-1.12,-2,1.35,-2,-1.12,1.35,-2,0,1.35,-1.12,-2,0.9,-2,-1.12,0.9,-2,0,0.9,-1.75,0.98,1.875,-0.98,1.75,1.875,0,1.75,1.875,-2,1.12,1.35,-1.12,2,1.35,0,2,1.35,-2,1.12,0.9,-1.12,2,0.9,0,2,0.9,0.98,1.75,1.875,1.75,0.98,1.875,1.12,2,1.35,2,1.12,1.35,1.12,2,0.9,2,1.12,0.9,2,0,0.45,2,-1.12,0.45,1.12,-2,0.45,0,-2,0.45,1.5,0,0.225,1.5,-0.84,0.225,0.84,-1.5,0.225,0,-1.5,0.225,1.5,0,0.15,1.5,-0.84,0.15,0.84,-1.5,0.15,0,-1.5,0.15,-1.12,-2,0.45,-2,-1.12,0.45,-2,0,0.45,-0.84,-1.5,0.225,-1.5,-0.84,0.225,-1.5,0,0.225,-0.84,-1.5,0.15,-1.5,-0.84,0.15,-1.5,0,0.15,-2,1.12,0.45,-1.12,2,0.45,0,2,0.45,-1.5,0.84,0.225,-0.84,1.5,0.225,0,1.5,0.225,-1.5,0.84,0.15,-0.84,1.5,0.15,0,1.5,0.15,1.12,2,0.45,2,1.12,0.45,0.84,1.5,0.225,1.5,0.84,0.225,0.84,1.5,0.15,1.5,0.84,0.15,-1.6,0,2.025,-1.6,-0.3,2.025,-1.5,-0.3,2.25,-1.5,0,2.25,-2.3,0,2.025,-2.3,-0.3,2.025,-2.5,-0.3,2.25,-2.5,0,2.25,-2.7,0,2.025,-2.7,-0.3,2.025,-3,-0.3,2.25,-3,0,2.25,-2.7,0,1.8,-2.7,-0.3,1.8,-3,-0.3,1.8,-3,0,1.8,-1.5,0.3,2.25,-1.6,0.3,2.025,-2.5,0.3,2.25,-2.3,0.3,2.025,-3,0.3,2.25,-2.7,0.3,2.025,-3,0.3,1.8,-2.7,0.3,1.8,-2.7,0,1.575,-2.7,-0.3,1.575,-3,-0.3,1.35,-3,0,1.35,-2.5,0,1.125,-2.5,-0.3,1.125,-2.65,-0.3,0.9375,-2.65,0,0.9375,-2,-0.3,0.9,-1.9,-0.3,0.6,-1.9,0,0.6,-3,0.3,1.35,-2.7,0.3,1.575,-2.65,0.3,0.9375,-2.5,0.3,1.125,-1.9,0.3,0.6,-2,0.3,0.9,1.7,0,1.425,1.7,-0.66,1.425,1.7,-0.66,0.6,1.7,0,0.6,2.6,0,1.425,2.6,-0.66,1.425,3.1,-0.66,0.825,3.1,0,0.825,2.3,0,2.1,2.3,-0.25,2.1,2.4,-0.25,2.025,2.4,0,2.025,2.7,0,2.4,2.7,-0.25,2.4,3.3,-0.25,2.4,3.3,0,2.4,1.7,0.66,0.6,1.7,0.66,1.425,3.1,0.66,0.825,2.6,0.66,1.425,2.4,0.25,2.025,2.3,0.25,2.1,3.3,0.25,2.4,2.7,0.25,2.4,2.8,0,2.475,2.8,-0.25,2.475,3.525,-0.25,2.49375,3.525,0,2.49375,2.9,0,2.475,2.9,-0.15,2.475,3.45,-0.15,2.5125,3.45,0,2.5125,2.8,0,2.4,2.8,-0.15,2.4,3.2,-0.15,2.4,3.2,0,2.4,3.525,0.25,2.49375,2.8,0.25,2.475,3.45,0.15,2.5125,2.9,0.15,2.475,3.2,0.15,2.4,2.8,0.15,2.4,0,0,3.15,0.8,0,3.15,0.8,-0.45,3.15,0.45,-0.8,3.15,0,-0.8,3.15,0,0,2.85,0.2,0,2.7,0.2,-0.112,2.7,0.112,-0.2,2.7,0,-0.2,2.7,-0.45,-0.8,3.15,-0.8,-0.45,3.15,-0.8,0,3.15,-0.112,-0.2,2.7,-0.2,-0.112,2.7,-0.2,0,2.7,-0.8,0.45,3.15,-0.45,0.8,3.15,0,0.8,3.15,-0.2,0.112,2.7,-0.112,0.2,2.7,0,0.2,2.7,0.45,0.8,3.15,0.8,0.45,3.15,0.112,0.2,2.7,0.2,0.112,2.7,0.4,0,2.55,0.4,-0.224,2.55,0.224,-0.4,2.55,0,-0.4,2.55,1.3,0,2.55,1.3,-0.728,2.55,0.728,-1.3,2.55,0,-1.3,2.55,1.3,0,2.4,1.3,-0.728,2.4,0.728,-1.3,2.4,0,-1.3,2.4,-0.224,-0.4,2.55,-0.4,-0.224,2.55,-0.4,0,2.55,-0.728,-1.3,2.55,-1.3,-0.728,2.55,-1.3,0,2.55,-0.728,-1.3,2.4,-1.3,-0.728,2.4,-1.3,0,2.4,-0.4,0.224,2.55,-0.224,0.4,2.55,0,0.4,2.55,-1.3,0.728,2.55,-0.728,1.3,2.55,0,1.3,2.55,-1.3,0.728,2.4,-0.728,1.3,2.4,0,1.3,2.4,0.224,0.4,2.55,0.4,0.224,2.55,0.728,1.3,2.55,1.3,0.728,2.55,0.728,1.3,2.4,1.3,0.728,2.4,0,0,0,1.425,0,0,1.425,0.798,0,0.798,1.425,0,0,1.425,0,1.5,0,0.075,1.5,0.84,0.075,0.84,1.5,0.075,0,1.5,0.075,-0.798,1.425,0,-1.425,0.798,0,-1.425,0,0,-0.84,1.5,0.075,-1.5,0.84,0.075,-1.5,0,0.075,-1.425,-0.798,0,-0.798,-1.425,0,0,-1.425,0,-1.5,-0.84,0.075,-0.84,-1.5,0.075,0,-1.5,0.075,0.798,-1.425,0,1.425,-0.798,0,0.84,-1.5,0.075,1.5,-0.84,0.075];
+var TETERA_PARCHES = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,3,16,17,18,7,19,20,21,11,22,23,24,15,25,26,27,18,28,29,30,21,31,32,33,24,34,35,36,27,37,38,39,30,40,41,0,33,42,43,4,36,44,45,8,39,46,47,12,12,13,14,15,48,49,50,51,52,53,54,55,56,57,58,59,15,25,26,27,51,60,61,62,55,63,64,65,59,66,67,68,27,37,38,39,62,69,70,71,65,72,73,74,68,75,76,77,39,46,47,12,71,78,79,48,74,80,81,52,77,82,83,56,56,57,58,59,84,85,86,87,88,89,90,91,92,93,94,95,59,66,67,68,87,96,97,98,91,99,100,101,95,102,103,104,68,75,76,77,98,105,106,107,101,108,109,110,104,111,112,113,77,82,83,56,107,114,115,84,110,116,117,88,113,118,119,92,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,123,136,137,120,127,138,139,124,131,140,141,128,135,142,143,132,132,133,134,135,144,145,146,147,148,149,150,151,68,152,153,154,135,142,143,132,147,155,156,144,151,157,158,148,154,159,160,68,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,164,177,178,161,168,179,180,165,172,181,182,169,176,183,184,173,173,174,175,176,185,186,187,188,189,190,191,192,193,194,195,196,176,183,184,173,188,197,198,185,192,199,200,189,196,201,202,193,203,203,203,203,204,205,206,207,208,208,208,208,209,210,211,212,203,203,203,203,207,213,214,215,208,208,208,208,212,216,217,218,203,203,203,203,215,219,220,221,208,208,208,208,218,222,223,224,203,203,203,203,221,225,226,204,208,208,208,208,224,227,228,209,209,210,211,212,229,230,231,232,233,234,235,236,237,238,239,240,212,216,217,218,232,241,242,243,236,244,245,246,240,247,248,249,218,222,223,224,243,250,251,252,246,253,254,255,249,256,257,258,224,227,228,209,252,259,260,229,255,261,262,233,258,263,264,237,265,265,265,265,266,267,268,269,270,271,272,273,92,119,118,113,265,265,265,265,269,274,275,276,273,277,278,279,113,112,111,104,265,265,265,265,276,280,281,282,279,283,284,285,104,103,102,95,265,265,265,265,282,286,287,266,285,288,289,270,95,94,93,92];
+
+// Teselado: n segmentos por lado de cada parche (n = 6 por omisión en el curso).
+// Devuelve {posiciones: Float32Array (x,y,z), normales: Float32Array, indices: Uint32Array} con y hacia arriba
+// (x, y, z)_mundo = (x, z, -y)_Newell. Quita los triángulos degenerados de las cúspides (tapa y fondo).
+function teselarTetera(n) {
+  n = n || 6;
+  var B = function (t) { var s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; };
+  var dB = function (t) { var s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
+  var pos = [], nor = [], idx = [];
+  for (var p = 0; p < 32; p++) {
+    var base = pos.length / 3;
+    var P = [];
+    for (var k = 0; k < 16; k++) {
+      var i3 = TETERA_PARCHES[p * 16 + k] * 3;
+      P.push([TETERA_VERTICES[i3], TETERA_VERTICES[i3 + 2], -TETERA_VERTICES[i3 + 1]]);
+    }
+    for (var a = 0; a <= n; a++) {
+      var u = a / n, bu = B(u), dbu = dB(u);
+      for (var b = 0; b <= n; b++) {
+        var w = b / n, bw = B(w), dbw = dB(w);
+        var q = [0, 0, 0], du = [0, 0, 0], dw = [0, 0, 0];
+        for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+          var cp = P[r * 4 + c];
+          for (var e = 0; e < 3; e++) {
+            q[e] += bu[r] * bw[c] * cp[e];
+            du[e] += dbu[r] * bw[c] * cp[e];
+            dw[e] += bu[r] * dbw[c] * cp[e];
+          }
+        }
+        // normal hacia afuera = dw × du (con el orden de los parches de Newell, du × dw apunta hacia adentro)
+        var nx = dw[1] * du[2] - dw[2] * du[1], ny = dw[2] * du[0] - dw[0] * du[2], nz = dw[0] * du[1] - dw[1] * du[0];
+        var L = Math.hypot(nx, ny, nz);
+        if (L < 1e-9) { // cúspide (centro de la tapa o del fondo): la normal apunta hacia arriba o hacia abajo
+          nx = 0; nz = 0; ny = q[1] > 1.5 ? 1 : -1; L = 1;
+        }
+        pos.push(q[0], q[1], q[2]);
+        nor.push(nx / L, ny / L, nz / L);
+      }
+    }
+    for (var a2 = 0; a2 < n; a2++) for (var b2 = 0; b2 < n; b2++) {
+      var i0 = base + a2 * (n + 1) + b2, i1 = i0 + 1, i2 = i0 + n + 1, i3b = i2 + 1;
+      var tris = [[i0, i1, i2], [i1, i3b, i2]]; // antihorario visto desde afuera (cara frontal de WebGL)
+      for (var t = 0; t < 2; t++) {
+        var T = tris[t];
+        var x0 = pos.slice(T[0] * 3, T[0] * 3 + 3), x1 = pos.slice(T[1] * 3, T[1] * 3 + 3), x2 = pos.slice(T[2] * 3, T[2] * 3 + 3);
+        var ux = x1[0] - x0[0], uy = x1[1] - x0[1], uz = x1[2] - x0[2], vx = x2[0] - x0[0], vy = x2[1] - x0[1], vz = x2[2] - x0[2];
+        var area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        if (area > 1e-12) idx.push(T[0], T[1], T[2]);
+      }
+    }
+  }
+  return { posiciones: new Float32Array(pos), normales: new Float32Array(nor), indices: new Uint32Array(idx) };
+}
+
+
+
+  /* ================= Los dos shaders del capítulo 8 ================= */
+  var FUENTE_V=`#version 300 es
+// Se ejecuta una vez por vértice (1.568 veces para la tetera).
+in vec3 aPosicion;           // atributos: distintos en cada vértice
+in vec3 aNormal;
+in vec2 aUV;
+
+uniform mat4 uModelo;        // uniforms: iguales para toda la llamada de dibujo
+uniform mat4 uVista;
+uniform mat4 uProyeccion;
+uniform mat4 uMatrizNormal;  // (M⁻¹)ᵀ, la de la sección de normales del capítulo 2
+
+out vec3 vPosicion;          // salidas: el rasterizador las interpola
+out vec3 vNormal;
+out vec2 vUV;
+
+void main() {
+  vec4 mundo = uModelo * vec4(aPosicion, 1.0);
+  vPosicion = mundo.xyz;
+  vNormal = mat3(uMatrizNormal) * aNormal;
+  vUV = aUV;
+  gl_Position = uProyeccion * uVista * mundo;    // coordenadas de recorte: P · V · M · p
+}
+`;
+  var FUENTE_F=`#version 300 es
+precision highp float;       // en los fragmentos hay que declarar la precisión de los float
+in vec3 vPosicion;
+in vec3 vNormal;
+in vec2 vUV;
+
+uniform vec3 uLuz;           // (5; 8; 6)
+uniform vec3 uOjo;           // (0; 4; 9)
+uniform vec3 uKd;            // color difuso en lineal: #D9773B = (0,6939; 0,1845; 0,0437)
+uniform float uKs;           // especular: 0,5 para la tetera
+uniform float uBrillo;       // exponente de Blinn-Phong: 128
+uniform bool uUsarTextura;   // el piso usa la textura; la tetera, su color
+uniform sampler2D uTextura;
+uniform int uDepurar;        // 0: color final; los demás, valores pintados como colores
+out vec4 color;
+
+vec3 aSrgb(vec3 c) {         // lineal -> sRGB (capítulo 5)
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+void main() {
+  vec3 n = normalize(vNormal);                      // la interpolación la acorta: se renormaliza
+  if (!gl_FrontFacing) n = -n;                      // la tetera se dibuja por las dos caras
+  vec3 l = normalize(uLuz - vPosicion);
+  vec3 v = normalize(uOjo - vPosicion);
+  vec3 h = normalize(l + v);                        // el vector intermedio de Blinn
+  vec3 kd = uUsarTextura ? texture(uTextura, vUV).rgb : uKd;   // la textura sRGB sale ya en lineal
+  float nl = max(dot(n, l), 0.0);
+  float nh = nl > 0.0 ? pow(max(dot(n, h), 0.0), uBrillo) : 0.0;
+  vec3 lineal = 0.1 * kd + kd * nl + uKs * nh;      // ambiente + difuso + especular
+
+  if (uDepurar == 1) { color = vec4(n * 0.5 + 0.5, 1.0); return; }          // la normal como color
+  if (uDepurar == 2) { color = vec4(fract(vUV), 0.0, 1.0); return; }        // las UV como color
+  if (uDepurar == 3) { color = vec4(vec3(nl), 1.0); return; }               // solo N · L
+  if (uDepurar == 4) { color = vec4(vec3(1.0 / gl_FragCoord.w / 30.0), 1.0); return; }   // profundidad / 30
+  color = vec4(aSrgb(lineal), 1.0);                 // al final se codifica para la pantalla
+}
+`;
+
+  /* ================= WebGL 2: las funciones del capítulo ================= */
+function compilar(gl, tipo, fuente) {
+  var sh = gl.createShader(tipo);
+  gl.shaderSource(sh, fuente);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    var log = gl.getShaderInfoLog(sh);
+    gl.deleteShader(sh);
+    throw new Error(log);                       // «ERROR: 0:12: ...»: línea 12 del código del shader
+  }
+  return sh;
+}
+
+function crearPrograma(gl, fuenteVertices, fuenteFragmentos) {
+  var vs = compilar(gl, gl.VERTEX_SHADER, fuenteVertices);
+  var fs = compilar(gl, gl.FRAGMENT_SHADER, fuenteFragmentos);
+  var prog = gl.createProgram();
+  gl.attachShader(prog, vs); gl.attachShader(prog, fs);
+  gl.bindAttribLocation(prog, 0, "aPosicion");  // el atributo 0 es la posición
+  gl.bindAttribLocation(prog, 1, "aNormal");
+  gl.bindAttribLocation(prog, 2, "aUV");
+  gl.linkProgram(prog);
+  gl.deleteShader(vs); gl.deleteShader(fs);     // el programa ya los lleva dentro
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    var log = gl.getProgramInfoLog(prog);
+    gl.deleteProgram(prog);
+    throw new Error(log);
+  }
+  return prog;
+}
+
+function subirMalla(gl, posiciones, normales, uvs, indices) {
+  var vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  function atributo(ubicacion, datos, componentes) {
+    var b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, datos, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(ubicacion);
+    gl.vertexAttribPointer(ubicacion, componentes, gl.FLOAT, false, 0, 0);
+  }
+  atributo(0, posiciones, 3);
+  atributo(1, normales, 3);
+  if (uvs) atributo(2, uvs, 2); else gl.vertexAttrib2f(2, 0, 0);   // sin UV: un valor constante
+  var ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { vao: vao, cantidad: indices.length };
+}
+
+function crearTexturaAjedrez(gl) {
+  var tam = 256, lado = 128, bytes = new Uint8Array(tam * tam * 4);
+  for (var j = 0; j < tam; j++) for (var i = 0; i < tam; i++) {
+    var c = ((Math.floor(i / lado) + Math.floor(j / lado)) % 2) ? 60 : 230;
+    bytes.set([c, c, c, 255], (j * tam + i) * 4);
+  }
+  var t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, tam, tam, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+  gl.generateMipmap(gl.TEXTURE_2D);                  // la pirámide de 9 niveles, hecha por la GPU
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);   // trilineal
+  var ext = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, 16);      // anisotrópico
+  return t;
+}
+
+
+  /* ================= La escena del curso ================= */
+  var OJO=[0,4,9],OBJ=[0,1.5,0],LUZ=[5,8,6];
+  var KD=[srgbALineal(217/255),srgbALineal(119/255),srgbALineal(59/255)];            /* #D9773B en lineal */
+  var CLARO=srgbALineal(230/255),OSCURO=srgbALineal(60/255),SKY=[170,200,235];
+  var VISTA=lookAt(OJO,OBJ,[0,1,0]),PROY=perspectiva(rad(45),W/H,NEAR,FAR),PV=mul(PROY,VISTA);
+  var NOMBRES_U=['uModelo','uVista','uProyeccion','uMatrizNormal','uLuz','uOjo','uKd','uKs','uBrillo','uUsarTextura','uTextura','uDepurar'];
+
+  var gl=null,prog=null,u={},escena=null,maxAniso=1,renderer='',motivoSin='';
+  var cg=$('cg'),cc=$('cc'),ctxC=cc.getContext('2d'),ctxG2=null;
+  var cpuBuf=new Uint8ClampedArray(W*H*4),hayCPU=false;
+
+  /* ---- La textura del piso en la CPU (capítulo 7): ajedrez gris, un solo canal, y su pirámide ---- */
+  var niv=[];
+  (function(){
+    var d=new Float32Array(256*256);
+    for(var j=0;j<256;j++)for(var i=0;i<256;i++)d[j*256+i]=((Math.floor(i/128)+Math.floor(j/128))%2)?OSCURO:CLARO;
+    var n={ancho:256,d:d};niv.push(n);
+    while(n.ancho>1){var a=n.ancho>>1,e=new Float32Array(a*a);
+      for(var y=0;y<a;y++)for(var x=0;x<a;x++)e[y*a+x]=0.25*(n.d[2*y*n.ancho+2*x]+n.d[2*y*n.ancho+2*x+1]+n.d[(2*y+1)*n.ancho+2*x]+n.d[(2*y+1)*n.ancho+2*x+1]);
+      n={ancho:a,d:e};niv.push(n);}
+  })();
+  var NIV=niv.length;
+  function bilinealNivel(k,u_,v_){
+    var N=niv[k],w=N.ancho,m=w-1,x=u_*w-0.5,y=v_*w-0.5,i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,d=N.d;
+    var i0=i&m,i1=(i+1)&m,j0=(j&m)*w,j1=((j+1)&m)*w;
+    return (1-fx)*(1-fy)*d[j0+i0]+fx*(1-fy)*d[j0+i1]+(1-fx)*fy*d[j1+i0]+fx*fy*d[j1+i1];
+  }
+  function trilineal(u_,v_,lod){lod=Math.min(Math.max(lod,0),NIV-1);var l0=Math.floor(lod),l1=Math.min(l0+1,NIV-1),f=lod-l0,a=bilinealNivel(l0,u_,v_);return l1===l0?a:a+f*(bilinealNivel(l1,u_,v_)-a);}
+  function muestrear(modo,u_,v_,dux,dvx,duy,dvy,tope){
+    if(modo==='lineal')return bilinealNivel(0,u_,v_);
+    var lx=Math.hypot(dux*256,dvx*256),ly=Math.hypot(duy*256,dvy*256),mayor=Math.max(lx,ly),menor=Math.max(Math.min(lx,ly),1e-6);
+    if(modo==='trilineal')return trilineal(u_,v_,Math.log2(mayor));
+    var n=Math.max(1,Math.min(Math.ceil(mayor/menor),tope)),ex=lx>=ly?dux:duy,ey=lx>=ly?dvx:dvy,lod=Math.log2(mayor/n),s=0;
+    for(var k=0;k<n;k++){var t=(k+0.5)/n-0.5;s+=trilineal(u_+ex*t,v_+ey*t,lod);}
+    return s/n;
+  }
+
+  /* ---- El sombreado de fragmentos, línea por línea como el GLSL ---- */
+  function aByte(x){return Math.round(linealASrgb(x)*255);}
+  function sombrear(P,nrm,frente,kd,ks,brillo,uv,dist,dep,out){
+    var n=normalizar(nrm);if(!frente)n=[-n[0],-n[1],-n[2]];
+    var l=normalizar(restar(LUZ,P)),v=normalizar(restar(OJO,P)),h=normalizar([l[0]+v[0],l[1]+v[1],l[2]+v[2]]);
+    var nl=Math.max(punto(n,l),0),nh=nl>0?Math.pow(Math.max(punto(n,h),0),brillo):0;
+    if(dep===1){out[0]=Math.round((n[0]*0.5+0.5)*255);out[1]=Math.round((n[1]*0.5+0.5)*255);out[2]=Math.round((n[2]*0.5+0.5)*255);return;}
+    if(dep===2){out[0]=Math.round((uv[0]-Math.floor(uv[0]))*255);out[1]=Math.round((uv[1]-Math.floor(uv[1]))*255);out[2]=0;return;}
+    if(dep===3){var g=Math.round(Math.min(nl,1)*255);out[0]=out[1]=out[2]=g;return;}
+    if(dep===4){var g2=Math.round(Math.min(dist/30,1)*255);out[0]=out[1]=out[2]=g2;return;}
+    for(var c=0;c<3;c++)out[c]=aByte(0.1*kd[c]+kd[c]*nl+ks*nh);
+  }
+
+  /* ---- El piso en la CPU: un rayo por píxel hasta el plano y = 0 (equivale al rasterizador con corrección de perspectiva) ---- */
+  var cam=(function(){
+    var f=normalizar(restar(OBJ,OJO)),r=normalizar([-f[2],0,f[0]]),up=cruz(r,f),t=Math.tan(rad(45)/2);
+    return {f:f,r:r,u:up,t:t,ah:t*W/H};
+  })();
+  var gU=0,gV=0,gT=0,gX=0,gZ=0;
+  function hitUV(cx,cy){
+    var sx=(cx/W*2-1)*cam.ah,sy=(1-cy/H*2)*cam.t;
+    var dx=cam.f[0]+sx*cam.r[0]+sy*cam.u[0],dy=cam.f[1]+sx*cam.r[1]+sy*cam.u[1],dz=cam.f[2]+sx*cam.r[2]+sy*cam.u[2];
+    if(dy>=-1e-9)return false;
+    var t=-OJO[1]/dy,x=OJO[0]+t*dx,z=OJO[2]+t*dz;
+    if(x<-10||x>10||z<-10||z>10)return false;
+    gX=x;gZ=z;gU=(x+10)/2;gV=(z+10)/2;gT=t*(dx*cam.f[0]+dy*cam.f[1]+dz*cam.f[2]); /* profundidad de vista (el w de recorte) */
+    return true;
+  }
+  var tmp=[0,0,0];
+  function renderCPU(a){
+    var zb=new Float32Array(W*H).fill(2),d=cpuBuf,i,j;
+    for(i=0;i<W*H;i++){d[i*4]=SKY[0];d[i*4+1]=SKY[1];d[i*4+2]=SKY[2];d[i*4+3]=255;}
+    /* piso */
+    for(j=0;j<H;j++)for(i=0;i<W;i++){
+      if(!hitUV(i+0.5,j+0.5))continue;
+      var P=[gX,0,gZ],uu=gU,vv=gV,dep=gT,u0=gU,v0=gV;
+      if(dep<NEAR||dep>FAR)continue;
+      var dux,dvx,duy,dvy;
+      if(hitUV(i+1.5,j+0.5)){dux=gU-u0;dvx=gV-v0;}else if(hitUV(i-0.5,j+0.5)){dux=u0-gU;dvx=v0-gV;}else{dux=0;dvx=0;}
+      if(hitUV(i+0.5,j+1.5)){duy=gU-u0;dvy=gV-v0;}else if(hitUV(i+0.5,j-0.5)){duy=u0-gU;dvy=v0-gV;}else{duy=0;dvy=0;}
+      var g=muestrear(a.fil,uu,vv,dux,dvx,duy,dvy,a.tope);
+      sombrear(P,[0,1,0],true,[g,g,g],0,a.brillo,[uu,vv],dep,a.dep,tmp);
+      var o=(j*W+i)*4;d[o]=tmp[0];d[o+1]=tmp[1];d[o+2]=tmp[2];
+      zb[j*W+i]=(FAR+NEAR)/(FAR-NEAR)-2*FAR*NEAR/((FAR-NEAR)*dep);
+    }
+    /* tetera: transformar vértices y rasterizar triángulos con z-buffer y corrección de perspectiva */
+    var M=rotacionY(rad(a.giro)),NM=matrizNormal(M),pos=a.malla.posiciones,nor=a.malla.normales,idx=a.malla.indices,nv=pos.length/3;
+    var X=new Float32Array(nv),Y=new Float32Array(nv),Z=new Float32Array(nv),Wc=new Float32Array(nv),WP=new Float32Array(nv*3),WN=new Float32Array(nv*3);
+    for(i=0;i<nv;i++){
+      var w4=aplicar(M,[pos[i*3],pos[i*3+1],pos[i*3+2],1]);WP[i*3]=w4[0];WP[i*3+1]=w4[1];WP[i*3+2]=w4[2];
+      var nn=aplicar(NM,[nor[i*3],nor[i*3+1],nor[i*3+2],0]);WN[i*3]=nn[0];WN[i*3+1]=nn[1];WN[i*3+2]=nn[2];
+      var c=aplicar(PV,[w4[0],w4[1],w4[2],1]);Wc[i]=c[3];
+      X[i]=(c[0]/c[3]+1)/2*W;Y[i]=(1-c[1]/c[3])/2*H;Z[i]=c[2]/c[3];
+    }
+    var col=[0,0,0],uv0=[0,0];
+    for(var t=0;t<idx.length;t+=3){
+      var a0=idx[t],a1=idx[t+1],a2=idx[t+2];
+      if(Wc[a0]<=0||Wc[a1]<=0||Wc[a2]<=0)continue;
+      var x0=X[a0],y0=Y[a0],x1=X[a1],y1=Y[a1],x2=X[a2],y2=Y[a2];
+      var area=(x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);
+      if(area===0)continue;
+      var frente=area<0;
+      var mnx=Math.max(0,Math.floor(Math.min(x0,x1,x2))),mxx=Math.min(W-1,Math.ceil(Math.max(x0,x1,x2)));
+      var mny=Math.max(0,Math.floor(Math.min(y0,y1,y2))),mxy=Math.min(H-1,Math.ceil(Math.max(y0,y1,y2)));
+      for(var py=mny;py<=mxy;py++)for(var px=mnx;px<=mxx;px++){
+        var cx=px+0.5,cy=py+0.5;
+        var l0=((x1-cx)*(y2-cy)-(x2-cx)*(y1-cy))/area,l1=((x2-cx)*(y0-cy)-(x0-cx)*(y2-cy))/area,l2=1-l0-l1;
+        if(l0<0||l1<0||l2<0)continue;
+        var z=l0*Z[a0]+l1*Z[a1]+l2*Z[a2];
+        if(z<-1||z>1||z>=zb[py*W+px])continue;
+        zb[py*W+px]=z;
+        var iw=l0/Wc[a0]+l1/Wc[a1]+l2/Wc[a2],p0=l0/Wc[a0]/iw,p1=l1/Wc[a1]/iw,p2=l2/Wc[a2]/iw;
+        var P2=[p0*WP[a0*3]+p1*WP[a1*3]+p2*WP[a2*3],p0*WP[a0*3+1]+p1*WP[a1*3+1]+p2*WP[a2*3+1],p0*WP[a0*3+2]+p1*WP[a1*3+2]+p2*WP[a2*3+2]];
+        var N2=[p0*WN[a0*3]+p1*WN[a1*3]+p2*WN[a2*3],p0*WN[a0*3+1]+p1*WN[a1*3+1]+p2*WN[a2*3+1],p0*WN[a0*3+2]+p1*WN[a1*3+2]+p2*WN[a2*3+2]];
+        sombrear(P2,N2,frente,KD,0.5,a.brillo,uv0,1/iw,a.dep,col);
+        var o2=(py*W+px)*4;d[o2]=col[0];d[o2+1]=col[1];d[o2+2]=col[2];
+      }
+    }
+    ctxC.putImageData(new ImageData(cpuBuf,W,H),0,0);
+    hayCPU=true;
+  }
+
+  /* ---- El dibujo en WebGL (el de la sección «Estado, llamadas de dibujo...», con los parámetros del laboratorio) ---- */
+  function dibujarGL(a){
+    gl.viewport(0,0,W,H);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(SKY[0]/255,SKY[1]/255,SKY[2]/255,1);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(u.uVista,false,VISTA);
+    gl.uniformMatrix4fv(u.uProyeccion,false,PROY);
+    gl.uniform3f(u.uLuz,LUZ[0],LUZ[1],LUZ[2]);
+    gl.uniform3f(u.uOjo,OJO[0],OJO[1],OJO[2]);
+    gl.uniform1i(u.uDepurar,a.dep);
+    gl.uniform1f(u.uBrillo,a.brillo);
+    gl.uniformMatrix4fv(u.uModelo,false,identidad());
+    gl.uniformMatrix4fv(u.uMatrizNormal,false,identidad());
+    gl.uniform1i(u.uUsarTextura,1);gl.uniform1f(u.uKs,0);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,escena.textura);
+    gl.uniform1i(u.uTextura,0);
+    gl.bindVertexArray(escena.piso.vao);
+    gl.drawElements(gl.TRIANGLES,escena.piso.cantidad,gl.UNSIGNED_INT,0);
+    var modelo=rotacionY(rad(a.giro));
+    gl.uniformMatrix4fv(u.uModelo,false,modelo);
+    gl.uniformMatrix4fv(u.uMatrizNormal,false,matrizNormal(modelo));
+    gl.uniform1i(u.uUsarTextura,0);gl.uniform1f(u.uKs,0.5);
+    gl.uniform3f(u.uKd,KD[0],KD[1],KD[2]);
+    gl.bindVertexArray(escena.tetera.vao);
+    var total=escena.tetera.cantidad,porLlamada=a.ll===0?3:(a.ll===1?total:a.ll*3),llamadas=0,t0=performance.now();
+    for(var desde=0;desde<total;desde+=porLlamada){
+      gl.drawElements(gl.TRIANGLES,Math.min(porLlamada,total-desde),gl.UNSIGNED_INT,desde*4);
+      llamadas++;
+    }
+    var tEnvio=performance.now()-t0;
+    return {llamadas:llamadas,tEnvio:tEnvio};
+  }
+  function ajustarFiltro(modo){
+    gl.bindTexture(gl.TEXTURE_2D,escena.textura);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,modo==='lineal'?gl.LINEAR:gl.LINEAR_MIPMAP_LINEAR);
+    var ext=gl.getExtension('EXT_texture_filter_anisotropic');
+    if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,modo==='aniso'?maxAniso:1);
+  }
+
+  /* ---- Controles y ciclo de dibujo ---- */
+  var mallaClave=0,mallaTetera=null;
+  function ajustes(){
+    var n=+$('n').value;
+    if(mallaClave!==n){mallaTetera=teselarTetera(n);mallaClave=n;if(gl){if(escena.tetera)gl.deleteVertexArray(escena.tetera.vao);escena.tetera=subirMalla(gl,mallaTetera.posiciones,mallaTetera.normales,null,mallaTetera.indices);}}
+    return {dep:+$('dep').value,fil:$('fil').value,tope:Math.min(16,maxAniso),giro:+$('g').value,brillo:+$('b').value,ll:+$('ll').value,n:n,malla:mallaTetera};
+  }
+  function mensajeSinGL(){
+    ctxG2=cg.getContext('2d');
+    ctxG2.fillStyle='#10131c';ctxG2.fillRect(0,0,W,H);ctxG2.fillStyle='#e5eaf6';ctxG2.font='13px sans-serif';
+    ['Este navegador no tiene WebGL 2:','aquí iría la imagen de la GPU.','A la derecha, la misma escena','dibujada por el renderizador de la CPU.'].forEach(function(t,k){ctxG2.fillText(t,16,60+k*20);});
+  }
+  function diferencia(){
+    var px=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    var suma=0,malos=0;
+    for(var j=0;j<H;j++)for(var i=0;i<W;i++){
+      var o=(j*W+i)*4,og=((H-1-j)*W+i)*4,dr=Math.abs(px[og]-cpuBuf[o]),dg=Math.abs(px[og+1]-cpuBuf[o+1]),db=Math.abs(px[og+2]-cpuBuf[o+2]);
+      suma+=dr+dg+db;if(Math.max(dr,dg,db)>16)malos++;
+    }
+    return {media:suma/(W*H*3),malos:malos/(W*H)*100};
+  }
+  var pendiente=false,enCurso=false;
+  function programar(){if(pendiente)return;pendiente=true;requestAnimationFrame(function(){pendiente=false;renderizar(true);});}
+  function renderizar(completo){
+    try{
+      $('g-o').textContent=$('g').value+'°';$('b-o').textContent=$('b').value;
+      var a=ajustes(),info=null;
+      if(completo)renderCPU(a);
+      var t0=performance.now();
+      if(gl&&prog){
+        ajustarFiltro(a.fil);
+        info=dibujarGL(a);
+        var d=hayCPU?diferencia():null;   /* readPixels espera a que la GPU termine: el tiempo total incluye la GPU */
+        var tTotal=performance.now()-t0,err=gl.getError();
+        informar(a,info,d,tTotal,err);
+      }else if(completo){
+        informar(a,null,null,0,0);
+      }
+    }catch(e){
+      $('err').textContent='Error inesperado: '+String(e&&e.message||e).slice(0,200);
+      $('out').innerHTML='<span>Algo falló al dibujar; el laboratorio sigue disponible. Pulsa «Restaurar los shaders».</span>';
+    }
+  }
+  function informar(a,info,d,tTotal,err){
+    var tris=a.malla.indices.length/3,txt;
+    var cuerpo='Escena: '+nf(a.malla.posiciones.length/3,0)+' vértices y '+nf(tris,0)+' triángulos en la tetera, más 4 vértices y 2 triángulos en el piso.';
+    if(info){
+      txt='<b>WebGL 2 y CPU lado a lado.</b> '+cuerpo+' La tetera se pidió en '+nf(info.llamadas,0)+' llamada'+(info.llamadas===1?'':'s')+' de dibujo (más una para el piso): el JavaScript tardó '+(info.tEnvio<0.1?'menos de 0,1':nf(info.tEnvio,1))+' ms en emitirlas y el cuadro completo, con la GPU, '+nf(tTotal,1)+' ms (mide más de una vez; varía entre ejecuciones y equipos). '+
+        (d?'Diferencia media entre las dos imágenes: '+nf(d.media,1)+' de 255 por canal, y el '+nf(d.malos,1)+' % de los píxeles difiere en más de 16. '+(d.media<4?'Es lo esperable con los shaders originales: viene de los bordes de los triángulos, de la textura de 8 bits y del filtrado anisotrópico de cada GPU.':'Con los shaders originales sería de unas pocas unidades: aquí algo cambió (tu código, el exponente, o una vista distinta del color final).'):'')+(err?' Aviso de WebGL: código '+err+'.':'');
+    }else{
+      txt='<b>Solo la CPU.</b> '+cuerpo+' Esta es la escena del renderizador propio, con el giro, el exponente y la vista que elegiste. Con WebGL 2 verías al lado la imagen de la GPU y su diferencia.';
+    }
+    $('out').innerHTML='<span>'+txt+'</span>';
+  }
+
+  /* ---- Editar y ejecutar los shaders ---- */
+  function ejecutar(){
+    $('err').textContent='';
+    if(!gl){$('out').innerHTML='<span><b>Sin WebGL 2 no se pueden compilar los <em>shaders</em>.</b> '+motivoSin+'. La imagen de la derecha sigue mostrando el renderizador de la CPU.</span>';return;}
+    var etapa='vértices';
+    try{
+      var vs=$('cv').value,fs=$('cf').value;
+      var s1=compilar(gl,gl.VERTEX_SHADER,vs);gl.deleteShader(s1);
+      etapa='fragmentos';
+      var s2=compilar(gl,gl.FRAGMENT_SHADER,fs);gl.deleteShader(s2);
+      etapa='enlace';
+      var nuevo=crearPrograma(gl,vs,fs);
+      if(prog)gl.deleteProgram(prog);
+      prog=nuevo;u={};NOMBRES_U.forEach(function(n){u[n]=gl.getUniformLocation(prog,n);});
+      $('capg').textContent='WebGL 2 (los dos shaders de arriba)';
+      renderizar(false);
+    }catch(e){
+      $('err').textContent='Shader de '+etapa+':\n'+String(e&&e.message||e).split('\n').filter(Boolean).slice(0,6).join('\n');
+      $('out').innerHTML='<span><b>El compilador de GLSL rechazó el <em>shader</em> de '+etapa+'</b> (el registro está arriba: «0:12» es la línea 12 de ese texto, y la línea 1 es <code>#version 300 es</code>). Se sigue mostrando el último programa que compiló. Corrige y pulsa «Ejecutar».</span>';
+    }
+  }
+  function pestana(v){
+    $('cv').hidden=!v;$('cf').hidden=v;$('tv').setAttribute('aria-pressed',v?'true':'false');$('tf').setAttribute('aria-pressed',v?'false':'true');
+  }
+  $('tv').addEventListener('click',function(){pestana(true);});
+  $('tf').addEventListener('click',function(){pestana(false);});
+  $('run').addEventListener('click',ejecutar);
+  $('reset').addEventListener('click',function(){$('cv').value=FUENTE_V;$('cf').value=FUENTE_F;ejecutar();});
+  ['cv','cf'].forEach(function(id){$(id).addEventListener('keydown',function(ev){if((ev.ctrlKey||ev.metaKey)&&ev.key==='Enter'){ev.preventDefault();ejecutar();}});});
+  ['dep','fil','n','ll'].forEach(function(id){$(id).addEventListener('change',programar);});
+  ['g','b'].forEach(function(id){$(id).addEventListener('input',programar);});
+
+  /* ---- Dibujo continuo (para Spector.js): solo la GPU, y solo mientras el laboratorio se ve ---- */
+  var continuo=false,visible=true,rafId=0;
+  function bucle(){
+    rafId=0;
+    if(!continuo||!visible||document.hidden||!gl||!prog)return;
+    try{var a=ajustes();ajustarFiltro(a.fil);dibujarGL(a);}catch(e){continuo=false;$('cont').checked=false;return;}
+    rafId=requestAnimationFrame(bucle);
+  }
+  function arrancar(){if(continuo&&visible&&!document.hidden&&!rafId)rafId=requestAnimationFrame(bucle);}
+  if('IntersectionObserver' in window){new IntersectionObserver(function(es){visible=es[0].isIntersecting;arrancar();}).observe(raiz);}
+  document.addEventListener('visibilitychange',arrancar);
+  $('cont').addEventListener('change',function(){continuo=$('cont').checked;if(!gl){continuo=false;$('cont').checked=false;return;}arrancar();});
+
+  /* ---- Arranque ---- */
+  $('cv').value=FUENTE_V;$('cf').value=FUENTE_F;
+  var m=$('modo');
+  try{
+    gl=cg.getContext('webgl2',{antialias:false});
+    if(!gl)motivoSin='<code>getContext("webgl2")</code> devolvió <code>null</code>';
+  }catch(e){gl=null;motivoSin='WebGL 2 falló al iniciarse';}
+  if(gl){
+    try{
+      var di=gl.getExtension('WEBGL_debug_renderer_info');renderer=di?String(gl.getParameter(di.UNMASKED_RENDERER_WEBGL)):'GPU sin nombre';
+      var ex=gl.getExtension('EXT_texture_filter_anisotropic');maxAniso=ex?gl.getParameter(ex.MAX_TEXTURE_MAX_ANISOTROPY_EXT):1;
+      cg.addEventListener('webglcontextlost',function(ev){ev.preventDefault();gl=null;prog=null;m.className='c8b-modo cpu';m.textContent='Se perdió el contexto de WebGL (la GPU se reinició). Recarga la página.';});
+      prog=crearPrograma(gl,FUENTE_V,FUENTE_F);NOMBRES_U.forEach(function(n){u[n]=gl.getUniformLocation(prog,n);});
+      var piso=subirMalla(gl,new Float32Array([-10,0,-10, -10,0,10, 10,0,10, 10,0,-10]),new Float32Array([0,1,0, 0,1,0, 0,1,0, 0,1,0]),new Float32Array([0,0, 0,10, 10,10, 10,0]),new Uint32Array([0,1,2, 0,2,3]));
+      escena={piso:piso,tetera:null,textura:crearTexturaAjedrez(gl)};
+      m.className='c8b-modo gpu';m.textContent='WebGL 2 disponible: '+renderer.slice(0,70)+(maxAniso>1?' (anisotropía hasta '+maxAniso+'×).':' (sin anisotropía).');
+    }catch(e){
+      gl=null;prog=null;motivoSin='la inicialización falló ('+String(e&&e.message||e).slice(0,100)+')';
+    }
+  }
+  if(!gl){
+    m.className='c8b-modo cpu';m.innerHTML='Sin WebGL 2: '+motivoSin+'. El laboratorio dibuja solo el renderizador de la CPU; los <em>shaders</em> se muestran pero no se pueden ejecutar.';
+    try{mensajeSinGL();}catch(e){}
+  }
+  try{
+    var a0=ajustes();
+    if(gl&&!escena.tetera)escena.tetera=subirMalla(gl,mallaTetera.posiciones,mallaTetera.normales,null,mallaTetera.indices);
+    renderizar(true);
+  }catch(e){
+    $('err').textContent='Error inesperado al iniciar: '+String(e&&e.message||e).slice(0,200);
+  }
+})();
+</script>
+</body>
+</html>

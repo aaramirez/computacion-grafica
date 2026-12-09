@@ -1,0 +1,999 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Texturas · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="texturas">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 13</span><h1>Texturas y muestreo</h1><p class="lede">El renderizador del curso ya llena triángulos y calcula su color con luz. Pero un piso gris no se parece a un piso: le falta detalle, y el detalle no se modela con triángulos, se pega en forma de imagen. Este capítulo escribe `muestrear(textura, u, v, modo)`, la función que pregunta «¿de qué color es este punto de la imagen?», y descubre que la pregunta es más difícil de lo que parece. De cerca, la imagen se ve a cuadritos; de lejos, un solo píxel cubre decenas de texeles y la imagen tiembla y forma dibujos que no existen. Con el piso de ajedrez de la escena, 256 × 256 texeles repetidos diez veces por lado, el capítulo recorre los remedios: el filtrado bilineal, los *mipmaps*, el filtrado trilineal y el anisotrópico. Al final, las texturas que no son color, como los mapas de normales, y los mapas de entorno.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Coordenadas de textura (UV) y cómo se despliegan sobre una malla</h2><div class="analogia"><b>Imagínalo así</b><p>Forrar un regalo con papel de envolver. El papel es plano y tiene un dibujo; el regalo es una caja. Para forrarlo hay que decidir qué parte del papel va en cada cara: a cada punto de la caja le corresponde un punto del papel. Si el papel es más chico que la caja se repite, como en el papel de regalo de rollo. Ese «a cada punto de la caja, un punto del papel» es toda la idea de las coordenadas de textura.</p></div><div class="prose"><p>Una <b>textura</b> (<i>texture</i>) es una imagen que se pega sobre una superficie. Sus píxeles se llaman <b>texeles</b> (<i>texels</i>, de <i>texture elements</i>) para no confundirlos con los píxeles de la pantalla. Para saber qué texel va en cada punto de una malla, cada vértice guarda, además de su posición y su normal, un par de números <span class="math">(u, v)</span>, las <b>coordenadas de textura</b> (<i>texture coordinates</i>, o <b>UV</b>). Van de 0 a 1 en la imagen entera, sin importar su tamaño: <span class="math">(0, 0)</span> es una esquina, <span class="math">(1, 1)</span> la opuesta, y <span class="math">(0{,}5; 0{,}5)</span> el centro, tenga la textura 256 o 4.096 texeles de lado. La idea de pegar imágenes sobre superficies viene de la tesis de Edwin Catmull (1974), y Jim Blinn y Martin Newell la extendieron en 1976 al reflejo del entorno; el mismo Newell de la tetera.</p><p>La convención del curso, la de WebGL al subir un arreglo sin voltearlo: <span class="math">u</span> crece hacia la derecha y <span class="math">v</span> hacia abajo en la imagen, de modo que la fila 0 de los datos es <span class="math">v = 0</span>.</p><p>El rasterizador del capítulo 4 ya sabe interpolar cualquier dato de vértice con coordenadas baricéntricas y con corrección de perspectiva: <code>u</code> y <code>v</code> son dos atributos más, como el color. Para cada fragmento llegan <span class="math">(u, v)</span> interpolados, y el sombreador los usa para pedirle un color a la textura. La corrección de perspectiva no es un lujo aquí: sin ella, la textura de un piso que se aleja se vería torcida, como en la figura del capítulo 4.</p><p><b>El piso de la escena.</b> Es el plano <span class="math">y = 0</span> de 20 × 20 unidades, de <span class="math">-10</span> a <span class="math">10</span> en <span class="math">x</span> y en <span class="math">z</span>. Su textura es un ajedrez de <span class="math">256 \times 256</span> texeles con <span class="math">2 \times 2</span> casillas de 128 texeles, y el piso la repite 10 veces por lado: sus UV van de 0 a 10. Con <span class="math">x</span> y <span class="math">z</span> de <span class="math">-10</span> a <span class="math">10</span>, queda <span class="math">u = (x + 10)/2</span> y <span class="math">v = (z + 10)/2</span>: una repetición de la textura cubre 2 unidades del piso, y cada casilla, 1 unidad. Hay <span class="math">10 \times 10 \times 4 = 400</span> casillas en total, y una unidad del piso son 128 texeles.</p><p>¿Qué pasa con <span class="math">u &gt; 1</span>? El <b>modo de envoltura</b> (<i>wrap mode</i>) lo decide. <b>Repetir</b> (<i>repeat</i>) toma solo la parte fraccionaria: <span class="math">u = 2{,}3</span> cae donde <span class="math">u = 0{,}3</span>, y es el modo del piso. <b>Espejo</b> (<i>mirror</i>) refleja la imagen en cada repetición, y evita saltos visibles en texturas que no encajan consigo mismas. <b>Sujetar</b> (<i>clamp</i>) repite el texel del borde indefinidamente, y es lo que se usa para texturas que se pegan una sola vez.</p></div><figure class="fig fig-esquema" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 396" style="min-width:760px" role="img" aria-label="Esquema del espacio UV al piso. A la izquierda, el cuadrado de la textura, de u 0 a 1 y v 0 a 1, con un ajedrez de 2 por 2 casillas de 128 texeles y 256 texeles por lado. En el centro, el piso de 20 por 20 unidades visto desde arriba con la textura repetida 10 veces por lado, UV de 0 a 10, y una repetición marcada que cubre 2 unidades. A la derecha, tres gráficas de cómo se envuelve u entre 0 y 3: repetir, espejo y sujetar."><defs><marker id="a07d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a07d1-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">DEL ESPACIO UV AL PISO</text>
+<text x="20" y="48" class="t t-b" text-anchor="start">La textura</text>
+<rect x="20" y="66" width="80" height="80" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="100" y="66" width="80" height="80" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="20" y="146" width="80" height="80" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="100" y="146" width="80" height="80" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="20" y="66" width="160" height="160" rx="0" class="caja" style="fill:none"/>
+<text x="100" y="262" class="t t-s" text-anchor="middle">256 × 256 texeles</text>
+<text x="100" y="278" class="t t-s t-m" text-anchor="middle">2 × 2 casillas de 128 texeles</text>
+<path d="M20 236L176 236" class="ln s-muted" style="stroke-width:1.6" marker-end="url(#a07d1-ink)"/>
+<text x="180" y="240" class="t t-b t-mono" text-anchor="start">u</text>
+<path d="M10 66L10 222" class="ln" style="stroke-width:1.6" marker-end="url(#a07d1-ink)"/>
+<text x="14" y="236" class="t t-b t-mono" text-anchor="start">v</text>
+<path d="M200 146L262 146" class="ln s-red" style="stroke-width:2.5" marker-end="url(#a07d1-red)"/>
+<text x="231" y="136" class="t t-s t-m" text-anchor="middle">se repite</text>
+<text x="231" y="164" class="t t-s t-m" text-anchor="middle">10 × 10</text>
+<text x="290" y="48" class="t t-b" text-anchor="start">El piso visto desde arriba</text>
+<rect x="290" y="66" width="200" height="200" rx="0" class="caja" style="fill:none"/>
+<path d="M310 66L310 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 86L490 86" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M330 66L330 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 106L490 106" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M350 66L350 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 126L490 126" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M370 66L370 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 146L490 146" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M390 66L390 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 166L490 166" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M410 66L410 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 186L490 186" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M430 66L430 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 206L490 206" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M450 66L450 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 226L490 226" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M470 66L470 266" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<path d="M290 246L490 246" class="ln" style="stroke-width:.8;stroke-opacity:.5"/>
+<rect x="330" y="106" width="20" height="20" rx="0" class="c-enl"/>
+<text x="342" y="146" class="t t-s k-enl" text-anchor="start">1 repetición</text>
+<text x="390" y="280" class="t t-s" text-anchor="middle">20 × 20 unidades · UV de 0 a 10</text>
+<text x="390" y="296" class="t t-s t-m" text-anchor="middle">una repetición = 2 unidades; una casilla = 1</text>
+<text x="390" y="312" class="t t-s t-m" text-anchor="middle">10 × 10 × 4 = 400 casillas</text>
+<text x="20" y="336" class="t t-mono" text-anchor="start">u = (x + 10) / 2   y   v = (z + 10) / 2</text>
+<text x="530" y="48" class="t t-b" text-anchor="start">Qué pasa con u &gt; 1</text>
+<text x="530" y="94" class="t t-s t-b" text-anchor="start">repetir</text>
+<path d="M560 116L830 116" class="ln" style="stroke-width:1"/>
+<path d="M560.0 116L560.0 120" class="ln"/>
+<text x="560.0" y="132" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M650.0 116L650.0 120" class="ln"/>
+<text x="650.0" y="132" class="t t-xs t-m" text-anchor="middle">1</text>
+<path d="M740.0 116L740.0 120" class="ln"/>
+<text x="740.0" y="132" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M830.0 116L830.0 120" class="ln"/>
+<text x="830.0" y="132" class="t t-xs t-m" text-anchor="middle">3</text>
+<path d="M560.0 116.0L560.9 115.5L561.8 115.0L562.7 114.4L563.6 113.9L564.5 113.4L565.4 112.9L566.3 112.4L567.2 111.8L568.1 111.3L569.0 110.8L569.9 110.3L570.8 109.8L571.7 109.2L572.6 108.7L573.5 108.2L574.4 107.7L575.3 107.2L576.2 106.6L577.1 106.1L578.0 105.6L578.9 105.1L579.8 104.6L580.7 104.0L581.6 103.5L582.5 103.0L583.4 102.5L584.3 102.0L585.2 101.4L586.1 100.9L587.0 100.4L587.9 99.9L588.8 99.4L589.7 98.8L590.6 98.3L591.5 97.8L592.4 97.3L593.3 96.8L594.2 96.2L595.1 95.7L596.0 95.2L596.9 94.7L597.8 94.2L598.7 93.6L599.6 93.1L600.5 92.6L601.4 92.1L602.3 91.6L603.2 91.0L604.1 90.5L605.0 90.0L605.9 89.5L606.8 89.0L607.7 88.4L608.6 87.9L609.5 87.4L610.4 86.9L611.3 86.4L612.2 85.8L613.1 85.3L614.0 84.8L614.9 84.3L615.8 83.8L616.7 83.2L617.6 82.7L618.5 82.2L619.4 81.7L620.3 81.2L621.2 80.6L622.1 80.1L623.0 79.6L623.9 79.1L624.8 78.6L625.7 78.0L626.6 77.5L627.5 77.0L628.4 76.5L629.3 76.0L630.2 75.4L631.1 74.9L632.0 74.4L632.9 73.9L633.8 73.4L634.7 72.8L635.6 72.3L636.5 71.8L637.4 71.3L638.3 70.8L639.2 70.2L640.1 69.7L641.0 69.2L641.9 68.7L642.8 68.2L643.7 67.6L644.6 67.1L645.5 66.6L646.4 66.1L647.3 65.6L648.2 65.0L649.1 64.5L650.0 116.0L650.9 115.5L651.8 115.0L652.7 114.4L653.6 113.9L654.5 113.4L655.4 112.9L656.3 112.4L657.2 111.8L658.1 111.3L659.0 110.8L659.9 110.3L660.8 109.8L661.7 109.2L662.6 108.7L663.5 108.2L664.4 107.7L665.3 107.2L666.2 106.6L667.1 106.1L668.0 105.6L668.9 105.1L669.8 104.6L670.7 104.0L671.6 103.5L672.5 103.0L673.4 102.5L674.3 102.0L675.2 101.4L676.1 100.9L677.0 100.4L677.9 99.9L678.8 99.4L679.7 98.8L680.6 98.3L681.5 97.8L682.4 97.3L683.3 96.8L684.2 96.2L685.1 95.7L686.0 95.2L686.9 94.7L687.8 94.2L688.7 93.6L689.6 93.1L690.5 92.6L691.4 92.1L692.3 91.6L693.2 91.0L694.1 90.5L695.0 90.0L695.9 89.5L696.8 89.0L697.7 88.4L698.6 87.9L699.5 87.4L700.4 86.9L701.3 86.4L702.2 85.8L703.1 85.3L704.0 84.8L704.9 84.3L705.8 83.8L706.7 83.2L707.6 82.7L708.5 82.2L709.4 81.7L710.3 81.2L711.2 80.6L712.1 80.1L713.0 79.6L713.9 79.1L714.8 78.6L715.7 78.0L716.6 77.5L717.5 77.0L718.4 76.5L719.3 76.0L720.2 75.4L721.1 74.9L722.0 74.4L722.9 73.9L723.8 73.4L724.7 72.8L725.6 72.3L726.5 71.8L727.4 71.3L728.3 70.8L729.2 70.2L730.1 69.7L731.0 69.2L731.9 68.7L732.8 68.2L733.7 67.6L734.6 67.1L735.5 66.6L736.4 66.1L737.3 65.6L738.2 65.0L739.1 64.5L740.0 116.0L740.9 115.5L741.8 115.0L742.7 114.4L743.6 113.9L744.5 113.4L745.4 112.9L746.3 112.4L747.2 111.8L748.1 111.3L749.0 110.8L749.9 110.3L750.8 109.8L751.7 109.2L752.6 108.7L753.5 108.2L754.4 107.7L755.3 107.2L756.2 106.6L757.1 106.1L758.0 105.6L758.9 105.1L759.8 104.6L760.7 104.0L761.6 103.5L762.5 103.0L763.4 102.5L764.3 102.0L765.2 101.4L766.1 100.9L767.0 100.4L767.9 99.9L768.8 99.4L769.7 98.8L770.6 98.3L771.5 97.8L772.4 97.3L773.3 96.8L774.2 96.2L775.1 95.7L776.0 95.2L776.9 94.7L777.8 94.2L778.7 93.6L779.6 93.1L780.5 92.6L781.4 92.1L782.3 91.6L783.2 91.0L784.1 90.5L785.0 90.0L785.9 89.5L786.8 89.0L787.7 88.4L788.6 87.9L789.5 87.4L790.4 86.9L791.3 86.4L792.2 85.8L793.1 85.3L794.0 84.8L794.9 84.3L795.8 83.8L796.7 83.2L797.6 82.7L798.5 82.2L799.4 81.7L800.3 81.2L801.2 80.6L802.1 80.1L803.0 79.6L803.9 79.1L804.8 78.6L805.7 78.0L806.6 77.5L807.5 77.0L808.4 76.5L809.3 76.0L810.2 75.4L811.1 74.9L812.0 74.4L812.9 73.9L813.8 73.4L814.7 72.8L815.6 72.3L816.5 71.8L817.4 71.3L818.3 70.8L819.2 70.2L820.1 69.7L821.0 69.2L821.9 68.7L822.8 68.2L823.7 67.6L824.6 67.1L825.5 66.6L826.4 66.1L827.3 65.6L828.2 65.0L829.1 64.5L830.0 64.1" class="ln s-enl" style="stroke-width:2.2"/>
+<text x="530" y="174" class="t t-s t-b" text-anchor="start">espejo</text>
+<path d="M560 196L830 196" class="ln" style="stroke-width:1"/>
+<path d="M560.0 196L560.0 200" class="ln"/>
+<text x="560.0" y="212" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M650.0 196L650.0 200" class="ln"/>
+<text x="650.0" y="212" class="t t-xs t-m" text-anchor="middle">1</text>
+<path d="M740.0 196L740.0 200" class="ln"/>
+<text x="740.0" y="212" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M830.0 196L830.0 200" class="ln"/>
+<text x="830.0" y="212" class="t t-xs t-m" text-anchor="middle">3</text>
+<path d="M560.0 196.0L560.9 195.5L561.8 195.0L562.7 194.4L563.6 193.9L564.5 193.4L565.4 192.9L566.3 192.4L567.2 191.8L568.1 191.3L569.0 190.8L569.9 190.3L570.8 189.8L571.7 189.2L572.6 188.7L573.5 188.2L574.4 187.7L575.3 187.2L576.2 186.6L577.1 186.1L578.0 185.6L578.9 185.1L579.8 184.6L580.7 184.0L581.6 183.5L582.5 183.0L583.4 182.5L584.3 182.0L585.2 181.4L586.1 180.9L587.0 180.4L587.9 179.9L588.8 179.4L589.7 178.8L590.6 178.3L591.5 177.8L592.4 177.3L593.3 176.8L594.2 176.2L595.1 175.7L596.0 175.2L596.9 174.7L597.8 174.2L598.7 173.6L599.6 173.1L600.5 172.6L601.4 172.1L602.3 171.6L603.2 171.0L604.1 170.5L605.0 170.0L605.9 169.5L606.8 169.0L607.7 168.4L608.6 167.9L609.5 167.4L610.4 166.9L611.3 166.4L612.2 165.8L613.1 165.3L614.0 164.8L614.9 164.3L615.8 163.8L616.7 163.2L617.6 162.7L618.5 162.2L619.4 161.7L620.3 161.2L621.2 160.6L622.1 160.1L623.0 159.6L623.9 159.1L624.8 158.6L625.7 158.0L626.6 157.5L627.5 157.0L628.4 156.5L629.3 156.0L630.2 155.4L631.1 154.9L632.0 154.4L632.9 153.9L633.8 153.4L634.7 152.8L635.6 152.3L636.5 151.8L637.4 151.3L638.3 150.8L639.2 150.2L640.1 149.7L641.0 149.2L641.9 148.7L642.8 148.2L643.7 147.6L644.6 147.1L645.5 146.6L646.4 146.1L647.3 145.6L648.2 145.0L649.1 144.5L650.0 144.0L650.9 144.5L651.8 145.0L652.7 145.6L653.6 146.1L654.5 146.6L655.4 147.1L656.3 147.6L657.2 148.2L658.1 148.7L659.0 149.2L659.9 149.7L660.8 150.2L661.7 150.8L662.6 151.3L663.5 151.8L664.4 152.3L665.3 152.8L666.2 153.4L667.1 153.9L668.0 154.4L668.9 154.9L669.8 155.4L670.7 156.0L671.6 156.5L672.5 157.0L673.4 157.5L674.3 158.0L675.2 158.6L676.1 159.1L677.0 159.6L677.9 160.1L678.8 160.6L679.7 161.2L680.6 161.7L681.5 162.2L682.4 162.7L683.3 163.2L684.2 163.8L685.1 164.3L686.0 164.8L686.9 165.3L687.8 165.8L688.7 166.4L689.6 166.9L690.5 167.4L691.4 167.9L692.3 168.4L693.2 169.0L694.1 169.5L695.0 170.0L695.9 170.5L696.8 171.0L697.7 171.6L698.6 172.1L699.5 172.6L700.4 173.1L701.3 173.6L702.2 174.2L703.1 174.7L704.0 175.2L704.9 175.7L705.8 176.2L706.7 176.8L707.6 177.3L708.5 177.8L709.4 178.3L710.3 178.8L711.2 179.4L712.1 179.9L713.0 180.4L713.9 180.9L714.8 181.4L715.7 182.0L716.6 182.5L717.5 183.0L718.4 183.5L719.3 184.0L720.2 184.6L721.1 185.1L722.0 185.6L722.9 186.1L723.8 186.6L724.7 187.2L725.6 187.7L726.5 188.2L727.4 188.7L728.3 189.2L729.2 189.8L730.1 190.3L731.0 190.8L731.9 191.3L732.8 191.8L733.7 192.4L734.6 192.9L735.5 193.4L736.4 193.9L737.3 194.4L738.2 195.0L739.1 195.5L740.0 196.0L740.9 195.5L741.8 195.0L742.7 194.4L743.6 193.9L744.5 193.4L745.4 192.9L746.3 192.4L747.2 191.8L748.1 191.3L749.0 190.8L749.9 190.3L750.8 189.8L751.7 189.2L752.6 188.7L753.5 188.2L754.4 187.7L755.3 187.2L756.2 186.6L757.1 186.1L758.0 185.6L758.9 185.1L759.8 184.6L760.7 184.0L761.6 183.5L762.5 183.0L763.4 182.5L764.3 182.0L765.2 181.4L766.1 180.9L767.0 180.4L767.9 179.9L768.8 179.4L769.7 178.8L770.6 178.3L771.5 177.8L772.4 177.3L773.3 176.8L774.2 176.2L775.1 175.7L776.0 175.2L776.9 174.7L777.8 174.2L778.7 173.6L779.6 173.1L780.5 172.6L781.4 172.1L782.3 171.6L783.2 171.0L784.1 170.5L785.0 170.0L785.9 169.5L786.8 169.0L787.7 168.4L788.6 167.9L789.5 167.4L790.4 166.9L791.3 166.4L792.2 165.8L793.1 165.3L794.0 164.8L794.9 164.3L795.8 163.8L796.7 163.2L797.6 162.7L798.5 162.2L799.4 161.7L800.3 161.2L801.2 160.6L802.1 160.1L803.0 159.6L803.9 159.1L804.8 158.6L805.7 158.0L806.6 157.5L807.5 157.0L808.4 156.5L809.3 156.0L810.2 155.4L811.1 154.9L812.0 154.4L812.9 153.9L813.8 153.4L814.7 152.8L815.6 152.3L816.5 151.8L817.4 151.3L818.3 150.8L819.2 150.2L820.1 149.7L821.0 149.2L821.9 148.7L822.8 148.2L823.7 147.6L824.6 147.1L825.5 146.6L826.4 146.1L827.3 145.6L828.2 145.0L829.1 144.5L830.0 144.0" class="ln s-tra" style="stroke-width:2.2"/>
+<text x="530" y="254" class="t t-s t-b" text-anchor="start">sujetar</text>
+<path d="M560 276L830 276" class="ln" style="stroke-width:1"/>
+<path d="M560.0 276L560.0 280" class="ln"/>
+<text x="560.0" y="292" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M650.0 276L650.0 280" class="ln"/>
+<text x="650.0" y="292" class="t t-xs t-m" text-anchor="middle">1</text>
+<path d="M740.0 276L740.0 280" class="ln"/>
+<text x="740.0" y="292" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M830.0 276L830.0 280" class="ln"/>
+<text x="830.0" y="292" class="t t-xs t-m" text-anchor="middle">3</text>
+<path d="M560.0 276.0L560.9 275.5L561.8 275.0L562.7 274.4L563.6 273.9L564.5 273.4L565.4 272.9L566.3 272.4L567.2 271.8L568.1 271.3L569.0 270.8L569.9 270.3L570.8 269.8L571.7 269.2L572.6 268.7L573.5 268.2L574.4 267.7L575.3 267.2L576.2 266.6L577.1 266.1L578.0 265.6L578.9 265.1L579.8 264.6L580.7 264.0L581.6 263.5L582.5 263.0L583.4 262.5L584.3 262.0L585.2 261.4L586.1 260.9L587.0 260.4L587.9 259.9L588.8 259.4L589.7 258.8L590.6 258.3L591.5 257.8L592.4 257.3L593.3 256.8L594.2 256.2L595.1 255.7L596.0 255.2L596.9 254.7L597.8 254.2L598.7 253.6L599.6 253.1L600.5 252.6L601.4 252.1L602.3 251.6L603.2 251.0L604.1 250.5L605.0 250.0L605.9 249.5L606.8 249.0L607.7 248.4L608.6 247.9L609.5 247.4L610.4 246.9L611.3 246.4L612.2 245.8L613.1 245.3L614.0 244.8L614.9 244.3L615.8 243.8L616.7 243.2L617.6 242.7L618.5 242.2L619.4 241.7L620.3 241.2L621.2 240.6L622.1 240.1L623.0 239.6L623.9 239.1L624.8 238.6L625.7 238.0L626.6 237.5L627.5 237.0L628.4 236.5L629.3 236.0L630.2 235.4L631.1 234.9L632.0 234.4L632.9 233.9L633.8 233.4L634.7 232.8L635.6 232.3L636.5 231.8L637.4 231.3L638.3 230.8L639.2 230.2L640.1 229.7L641.0 229.2L641.9 228.7L642.8 228.2L643.7 227.6L644.6 227.1L645.5 226.6L646.4 226.1L647.3 225.6L648.2 225.0L649.1 224.5L650.0 224.0L650.9 224.0L651.8 224.0L652.7 224.0L653.6 224.0L654.5 224.0L655.4 224.0L656.3 224.0L657.2 224.0L658.1 224.0L659.0 224.0L659.9 224.0L660.8 224.0L661.7 224.0L662.6 224.0L663.5 224.0L664.4 224.0L665.3 224.0L666.2 224.0L667.1 224.0L668.0 224.0L668.9 224.0L669.8 224.0L670.7 224.0L671.6 224.0L672.5 224.0L673.4 224.0L674.3 224.0L675.2 224.0L676.1 224.0L677.0 224.0L677.9 224.0L678.8 224.0L679.7 224.0L680.6 224.0L681.5 224.0L682.4 224.0L683.3 224.0L684.2 224.0L685.1 224.0L686.0 224.0L686.9 224.0L687.8 224.0L688.7 224.0L689.6 224.0L690.5 224.0L691.4 224.0L692.3 224.0L693.2 224.0L694.1 224.0L695.0 224.0L695.9 224.0L696.8 224.0L697.7 224.0L698.6 224.0L699.5 224.0L700.4 224.0L701.3 224.0L702.2 224.0L703.1 224.0L704.0 224.0L704.9 224.0L705.8 224.0L706.7 224.0L707.6 224.0L708.5 224.0L709.4 224.0L710.3 224.0L711.2 224.0L712.1 224.0L713.0 224.0L713.9 224.0L714.8 224.0L715.7 224.0L716.6 224.0L717.5 224.0L718.4 224.0L719.3 224.0L720.2 224.0L721.1 224.0L722.0 224.0L722.9 224.0L723.8 224.0L724.7 224.0L725.6 224.0L726.5 224.0L727.4 224.0L728.3 224.0L729.2 224.0L730.1 224.0L731.0 224.0L731.9 224.0L732.8 224.0L733.7 224.0L734.6 224.0L735.5 224.0L736.4 224.0L737.3 224.0L738.2 224.0L739.1 224.0L740.0 224.0L740.9 224.0L741.8 224.0L742.7 224.0L743.6 224.0L744.5 224.0L745.4 224.0L746.3 224.0L747.2 224.0L748.1 224.0L749.0 224.0L749.9 224.0L750.8 224.0L751.7 224.0L752.6 224.0L753.5 224.0L754.4 224.0L755.3 224.0L756.2 224.0L757.1 224.0L758.0 224.0L758.9 224.0L759.8 224.0L760.7 224.0L761.6 224.0L762.5 224.0L763.4 224.0L764.3 224.0L765.2 224.0L766.1 224.0L767.0 224.0L767.9 224.0L768.8 224.0L769.7 224.0L770.6 224.0L771.5 224.0L772.4 224.0L773.3 224.0L774.2 224.0L775.1 224.0L776.0 224.0L776.9 224.0L777.8 224.0L778.7 224.0L779.6 224.0L780.5 224.0L781.4 224.0L782.3 224.0L783.2 224.0L784.1 224.0L785.0 224.0L785.9 224.0L786.8 224.0L787.7 224.0L788.6 224.0L789.5 224.0L790.4 224.0L791.3 224.0L792.2 224.0L793.1 224.0L794.0 224.0L794.9 224.0L795.8 224.0L796.7 224.0L797.6 224.0L798.5 224.0L799.4 224.0L800.3 224.0L801.2 224.0L802.1 224.0L803.0 224.0L803.9 224.0L804.8 224.0L805.7 224.0L806.6 224.0L807.5 224.0L808.4 224.0L809.3 224.0L810.2 224.0L811.1 224.0L812.0 224.0L812.9 224.0L813.8 224.0L814.7 224.0L815.6 224.0L816.5 224.0L817.4 224.0L818.3 224.0L819.2 224.0L820.1 224.0L821.0 224.0L821.9 224.0L822.8 224.0L823.7 224.0L824.6 224.0L825.5 224.0L826.4 224.0L827.3 224.0L828.2 224.0L829.1 224.0L830.0 224.0" class="ln s-apl" style="stroke-width:2.2"/>
+<text x="20" y="362" class="t t-s t-m" text-anchor="start">En las tres gráficas, el eje vertical es la coordenada que se lee dentro de la textura (0 a 1).</text>
+<text x="20" y="380" class="t t-s t-m" text-anchor="start">El piso usa «repetir»: toma solo la parte fraccionaria de u.</text>
+</svg></div><figcaption><b>Del espacio UV al piso.</b> A la izquierda, el espacio de la textura: un cuadrado de <span class="math">u</span> de 0 a 1 y <span class="math">v</span> de 0 a 1 con el ajedrez de <span class="math">2 \times 2</span> casillas de 128 texeles, 256 texeles por lado. En el centro, el piso de 20 × 20 unidades visto desde arriba, con la textura repetida 10 veces por lado: UV de 0 a 10, una repetición cada 2 unidades; se dibuja una cuadrícula de <span class="math">10 \times 10</span> repeticiones y se marca una. A la derecha, los tres modos de envoltura para <span class="math">u</span> entre 0 y 3: repetir, espejo y sujetar.</figcaption></figure><div class="prose"><p>¿Quién inventa los UV de una malla? Para un plano, una fórmula; para la tetera de Utah, el propio teselado: cada parche se recorre en una cuadrícula <span class="math">(a/n, b/n)</span> con <span class="math">a, b = 0 \ldots n</span>, y ese par es un UV natural por parche (cada uno de los 32 parches mostraría la imagen entera). Para una malla cualquiera, el artista <b>despliega</b> la superficie (<i>UV unwrapping</i>): la corta por <b>costuras</b> (<i>seams</i>) hasta que quede plana, como el patrón de un molde de costura, y acomoda las piezas en el cuadrado. Todo despliegue distorsiona algo, porque una esfera no se aplana sin estirarse, igual que un planisferio; y en cada costura un mismo punto del espacio queda con dos UV distintos, de modo que ahí los vértices se duplican.</p></div></section>
+<section><h2>Muestreo: vecino más cercano y bilineal</h2><div class="analogia"><b>Imagínalo así</b><p>Una hoja de papel milimetrado en que cada cuadrito está pintado de un solo color. Alguien te pregunta de qué color es el punto que está a 3,4 cuadritos del borde izquierdo. Puedes responder con el color del cuadrito que lo contiene, y entonces el dibujo es de bloques. O puedes decir «a medio camino entre este cuadrito y el siguiente», y mezclar. La primera respuesta es rápida y tosca; la segunda es suave.</p></div><div class="prose"><p>Una textura es una función definida solo en puntos discretos, los centros de sus texeles; pero el rasterizador pide su valor en cualquier <span class="math">(u, v)</span>. A responder esa pregunta se le llama <b>muestrear</b> (<i>sampling</i>). El centro del texel <span class="math">(i, j)</span> está en <span class="math">\left(\frac{i + 0{,}5}{W}, \frac{j + 0{,}5}{H}\right)</span>, el mismo criterio de «el centro del píxel es <span class="math">(i + 0{,}5; j + 0{,}5)</span>» del resto del curso.</p><p>El <b>vecino más cercano</b> (<i>nearest neighbor</i>) devuelve el texel que contiene el punto: <span class="math">i = \lfloor uW \rfloor</span>, <span class="math">j = \lfloor vH \rfloor</span>. Es lo más barato (una lectura), y cuando la cámara está cerca y un texel cubre muchos píxeles, la imagen se ve <b>pixelada</b>, hecha de cuadros: es el aspecto de los juegos retro, a veces buscado.</p><p>El <b>filtrado bilineal</b> (<i>bilinear filtering</i>) mezcla los cuatro texeles que rodean el punto. Desplazado medio texel, el punto cae entre cuatro centros: <span class="math">x = uW - 0{,}5</span>, con parte entera <span class="math">i</span> y parte fraccionaria <span class="math">f_x</span> (y lo mismo en <span class="math">y</span>). Con <span class="math">a</span>, <span class="math">b</span>, <span class="math">c</span>, <span class="math">d</span> los texeles de arriba a la izquierda, arriba a la derecha, abajo a la izquierda y abajo a la derecha, el resultado es:</p><div class="math-display">t = (1 - f_x)(1 - f_y)\,a + f_x(1 - f_y)\,b + (1 - f_x)f_y\,c + f_x f_y\,d</div><p>Cada peso es el área del rectángulo opuesto al texel, y suman 1. Con los cuatro texeles <span class="math">\begin{bmatrix} 0 &amp; 255 \\ 255 &amp; 0 \end{bmatrix}</span> y el punto <span class="math">f_x = 0{,}25</span>, <span class="math">f_y = 0{,}75</span>, el resultado es <span class="math">0{,}0625 \cdot 255 + 0{,}5625 \cdot 255 = 159{,}38</span>: más cerca de 255 porque el punto está más cerca de los dos texeles claros.</p><p>La textura en el código del renderizador es una lista de <b>niveles</b>; por ahora, uno solo. Guarda los texeles como RGB en <b>lineal</b> (el capítulo 5: los promedios se hacen en lineal, nunca sobre los valores sRGB):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Una textura es una lista de niveles; cada nivel guarda texeles RGB en lineal, por filas (la fila 0 es v = 0).</span>
+<span class="ln">function crearTextura(ancho, alto, datos) {</span>
+<span class="ln">  return { niveles: [{ ancho: ancho, alto: alto, datos: datos }] };</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// El ajedrez del piso: casillas x casillas, de tam / casillas texeles cada una (claro y oscuro son [r, g, b] en lineal).</span>
+<span class="ln">function texturaAjedrez(tam, casillas, claro, oscuro) {</span>
+<span class="ln">  var datos = new Float32Array(tam * tam * 3), lado = tam / casillas;</span>
+<span class="ln">  for (var j = 0; j &lt; tam; j++) for (var i = 0; i &lt; tam; i++) {</span>
+<span class="ln">    var c = ((Math.floor(i / lado) + Math.floor(j / lado)) % 2) ? oscuro : claro;</span>
+<span class="ln">    datos.set(c, (j * tam + i) * 3);</span>
+<span class="ln">  }</span>
+<span class="ln">  return crearTextura(tam, tam, datos);</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// Un texel, con el modo «repetir»: los índices fuera del nivel dan la vuelta.</span>
+<span class="ln">function texel(nivel, i, j) {</span>
+<span class="ln">  i = ((i % nivel.ancho) + nivel.ancho) % nivel.ancho;</span>
+<span class="ln">  j = ((j % nivel.alto) + nivel.alto) % nivel.alto;</span>
+<span class="ln">  var k = (j * nivel.ancho + i) * 3;</span>
+<span class="ln">  return [nivel.datos[k], nivel.datos[k + 1], nivel.datos[k + 2]];</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function bilineal4(a, b, c, d, fx, fy) {</span>
+<span class="ln">  return (1 - fx) * (1 - fy) * a + fx * (1 - fy) * b + (1 - fx) * fy * c + fx * fy * d;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// Muestrea un nivel en (u, v): vecino más cercano o bilineal.</span>
+<span class="ln">function muestrearNivel(nivel, u, v, bilineal) {</span>
+<span class="ln">  var x = u * nivel.ancho, y = v * nivel.alto;            // coordenadas en texeles</span>
+<span class="ln">  if (!bilineal) return texel(nivel, Math.floor(x), Math.floor(y));</span>
+<span class="ln">  x -= 0.5; y -= 0.5;                                     // los centros de los texeles están en (i + 0,5)</span>
+<span class="ln">  var i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;</span>
+<span class="ln">  var a = texel(nivel, i, j), b = texel(nivel, i + 1, j);</span>
+<span class="ln">  var c = texel(nivel, i, j + 1), d = texel(nivel, i + 1, j + 1);</span>
+<span class="ln">  return [bilineal4(a[0], b[0], c[0], d[0], fx, fy),</span>
+<span class="ln">          bilineal4(a[1], b[1], c[1], d[1], fx, fy),</span>
+<span class="ln">          bilineal4(a[2], b[2], c[2], d[2], fx, fy)];</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 39 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El piso del curso sale de <code>texturaAjedrez(256, 2, claro, oscuro)</code>, con casillas de sRGB 230 y 60 pasadas a lineal con <code>srgbALineal</code>.</p><p>Dos detalles. El <code>%</code> de JavaScript conserva el signo del dividendo, así que <code>texel</code> suma el ancho antes del segundo <code>%</code> para que los índices negativos (que aparecen al pedir el vecino de la izquierda del texel 0) den la vuelta en vez de salirse. Y en la práctica la GPU (el procesador gráfico) hace esto mismo en circuitos dedicados, las <b>unidades de textura</b> (<i>texture units</i>): leer cuatro texeles y mezclarlos es tan común que el hardware lo hace en un solo paso.</p><p>El filtrado bilineal resuelve la <b>magnificación</b> (<i>magnification</i>): cuando un texel cubre más de un píxel de pantalla, el bilineal suaviza el escalón. Pero deja sin resolver el problema opuesto, que es el del resto del capítulo.</p></div></section>
+<section><h2>Minificación, <i>aliasing</i> y <i>mipmaps</i></h2><div class="analogia"><b>Imagínalo así</b><p>Una foto de 12.000 píxeles de ancho que se reduce a una miniatura de 300 tomando uno de cada 40 píxeles: la miniatura sale con trazos rotos, porque quedó al azar lo que cayó en cada muestra. Los programas de edición la reducen bien promediando cada bloque de 40 × 40 antes de tirarlo. Un renderizador no puede promediar 40 × 40 texeles para cada píxel de cada cuadro, así que hace el trabajo una sola vez, por adelantado, para varios tamaños: un álbum de miniaturas ya hechas, de cada tamaño, y para cada píxel elige la que corresponde.</p></div><div class="prose"><p>Ahora el piso se aleja. Con la cámara del curso (ojo en <span class="math">(0; 4; 9)</span>, objetivo en <span class="math">(0; 1{,}5; 0)</span>), un píxel del piso cubre más de un texel, y en el fondo muchos más. La cuenta sale del renderizador: se traza el rayo del centro de cada píxel hasta el plano <span class="math">y = 0</span> y se mide cuánto avanza <span class="math">(u, v)</span> de un píxel al vecino. En la columna central, en la fila 239 (la de abajo del todo, a 6,5 unidades del ojo), un píxel cubre 2,7 texeles a lo ancho y 4,0 a lo alto; en la fila 160, a 10,0 unidades, 4,4 por 10,8; y en la fila 102, el borde del fondo del piso, a 19,1 unidades, <b>8,4 por 39,7 texeles</b>. Un píxel promedia en la realidad la luz de unos 330 texeles, y el vecino más cercano o el bilineal leen <b>uno solo</b> (o cuatro, que da igual). Qué texel resulte leído depende del azar de dónde cae el centro del píxel, y al mover la cámara el resultado salta de un texel claro a uno oscuro: el <b>parpadeo</b> (<i>shimmering</i>). Cuando las casillas son más chicas que un píxel, el resultado se descompone en franjas que no existen en la textura, el <b>muaré</b> (<i>moiré</i>). Es el <i>aliasing</i> del capítulo 4, ahora en el espacio de la textura: un muestreo demasiado escaso de una señal que cambia demasiado rápido.</p></div><figure class="fig fig-comparacion" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 410" style="min-width:760px" role="img" aria-label="Tres huellas del mismo píxel del piso sobre el ajedrez de la textura, en texeles. Abajo del todo del piso, a 6,5 unidades, la huella mide 2,7 por 4,0 texeles y le toca el nivel de mipmap 2,0. En el medio, a 10,0 unidades, mide 4,4 por 10,8 y le toca el nivel 3,4. En el borde del fondo, a 19,1 unidades, mide 8,4 por 39,7, una tira larga y angosta, y le toca el nivel 5,3. El vecino más cercano lee un solo texel de los cientos que cubre cada huella.">
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LO QUE VE UN PÍXEL DEL PISO (COLUMNA CENTRAL, CÁMARA DEL CURSO)</text>
+<text x="20" y="52" class="t t-b" text-anchor="start">Fila 239 · a 6,5 unidades</text>
+<rect x="20.0" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="122.4" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="20.0" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="122.4" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="20" y="66" width="204.8" height="204.8" rx="0" class="caja" style="fill:none"/>
+<rect x="141.3" y="166.8" width="2.1" height="3.2" rx="0" class="c-apl" style="fill-opacity:.35;stroke-width:1.6"/>
+<circle cx="142.4" cy="168.4" r="3.2" class="c-fis" style="stroke-width:1.4"/>
+<text x="20" y="294.8" class="t t-s" text-anchor="start">La huella mide 2,7 × 4,0 texeles</text>
+<text x="20" y="312.8" class="t t-s t-m" text-anchor="start">nivel 2,0 · anisotropía 1,5 : 1</text>
+<text x="300" y="52" class="t t-b" text-anchor="start">Fila 160 · a 10,0 unidades</text>
+<rect x="300.0" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="402.4" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="300.0" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="402.4" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="300" y="66" width="204.8" height="204.8" rx="0" class="caja" style="fill:none"/>
+<rect x="420.6" y="164.1" width="3.5" height="8.7" rx="0" class="c-apl" style="fill-opacity:.35;stroke-width:1.6"/>
+<circle cx="422.4" cy="168.4" r="3.2" class="c-fis" style="stroke-width:1.4"/>
+<text x="300" y="294.8" class="t t-s" text-anchor="start">La huella mide 4,4 × 10,8 texeles</text>
+<text x="300" y="312.8" class="t t-s t-m" text-anchor="start">nivel 3,4 · anisotropía 2,5 : 1</text>
+<text x="580" y="52" class="t t-b" text-anchor="start">Fila 102 · a 19,1 unidades</text>
+<rect x="580.0" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="682.4" y="66.0" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="580.0" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="682.4" y="168.4" width="102.4" height="102.4" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="580" y="66" width="204.8" height="204.8" rx="0" class="caja" style="fill:none"/>
+<rect x="699.0" y="152.5" width="6.8" height="31.7" rx="0" class="c-apl" style="fill-opacity:.35;stroke-width:1.6"/>
+<circle cx="702.4" cy="168.4" r="3.2" class="c-fis" style="stroke-width:1.4"/>
+<text x="580" y="294.8" class="t t-s" text-anchor="start">La huella mide 8,4 × 39,7 texeles</text>
+<text x="580" y="312.8" class="t t-s t-m" text-anchor="start">nivel 5,3 · anisotropía 4,7 : 1</text>
+<text x="20" y="336" class="t t-s t-m" text-anchor="start">Escala: 0,8 px por texel; el parche mostrado es de 2 × 2 casillas (256 × 256 texeles).</text>
+<circle cx="34" cy="360" r="3.2" class="c-fis" style="stroke-width:1.4"/>
+<text x="46" y="364" class="t t-s" text-anchor="start">el único texel que lee el vecino más cercano (o los 4 del bilineal): de cientos que cubre la huella</text>
+<rect x="27" y="380" width="14" height="10" rx="0" class="c-apl" style="fill-opacity:.35"/>
+<text x="46" y="389" class="t t-s" text-anchor="start">la huella del píxel sobre la textura</text>
+</svg></div><figcaption><b>Lo que ve un píxel del piso.</b> Tres huellas del mismo píxel sobre el ajedrez de la textura, con el texel como unidad. Abajo del todo (fila 239, distancia 6,5): la huella mide 2,7 × 4,0 texeles. En el medio (fila 160, 10,0): 4,4 × 10,8. En el fondo (fila 102, 19,1): 8,4 × 39,7, una tira larga y angosta. Al lado de cada una, el nivel de <i>mipmap</i> que le toca, 2,0; 3,4 y 5,3. El punto es el único texel que leería el muestreo por vecino más cercano: de los cientos que cubre la huella, uno.</figcaption></figure><div class="prose"><p>El remedio es filtrar <b>antes</b>: el <b><i>mipmapping</b></i> (de <i>multum in parvo</i>, «mucho en poco») que Lance Williams presentó en 1983 en <i>Pyramidal Parametrics</i>. Se guarda la textura junto con versiones reducidas a la mitad, cada una el promedio de bloques de <span class="math">2 \times 2</span> de la anterior, hasta llegar a un solo texel. Cada versión es un <b>nivel</b> (<i>level</i>): el nivel 0 es la textura original; el nivel 1, de <span class="math">128 \times 128</span>; y así hasta el nivel 8, de <span class="math">1 \times 1</span>. Son <b>9 niveles</b>, de 256 a 1. Todos juntos ocupan 87.381 texeles, un <b>33,3 % más</b> que la textura sola: la serie <span class="math">1 + \frac{1}{4} + \frac{1}{16} + \cdots</span> tiende a <span class="math">\frac{4}{3}</span>. Con cuatro canales de 8 bits (rojo, verde, azul y transparencia, <i>RGBA</i>) son 341,3 KiB frente a los 256 KiB de la textura sola.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Construye la pirámide: cada nivel es el promedio de bloques de 2 x 2 del anterior (en lineal).</span>
+<span class="ln">function generarMipmaps(textura) {</span>
+<span class="ln">  var n = textura.niveles[0];</span>
+<span class="ln">  while (n.ancho &gt; 1 || n.alto &gt; 1) {</span>
+<span class="ln">    var a = Math.max(1, n.ancho &gt;&gt; 1), h = Math.max(1, n.alto &gt;&gt; 1);</span>
+<span class="ln">    var d = new Float32Array(a * h * 3);</span>
+<span class="ln">    for (var j = 0; j &lt; h; j++) for (var i = 0; i &lt; a; i++) {</span>
+<span class="ln">      var i1 = Math.min(2 * i + 1, n.ancho - 1), j1 = Math.min(2 * j + 1, n.alto - 1);</span>
+<span class="ln">      var a0 = (2 * j * n.ancho + 2 * i) * 3, a1 = (2 * j * n.ancho + i1) * 3;   // arriba: izquierda y derecha</span>
+<span class="ln">      var b0 = (j1 * n.ancho + 2 * i) * 3, b1 = (j1 * n.ancho + i1) * 3;         // abajo: izquierda y derecha</span>
+<span class="ln">      for (var c = 0; c &lt; 3; c++) {</span>
+<span class="ln">        d[(j * a + i) * 3 + c] = 0.25 * (n.datos[a0 + c] + n.datos[a1 + c] + n.datos[b0 + c] + n.datos[b1 + c]);</span>
+<span class="ln">      }</span>
+<span class="ln">    }</span>
+<span class="ln">    n = { ancho: a, alto: h, datos: d };</span>
+<span class="ln">    textura.niveles.push(n);</span>
+<span class="ln">  }</span>
+<span class="ln">  return textura;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Como el promedio es en lineal, el nivel de <span class="math">1 \times 1</span> de nuestro ajedrez no es el gris medio de los valores sRGB: con casillas de sRGB 230 y 60, el promedio en lineal se codifica como sRGB 173, y el de los valores sRGB sería 145. Un piso lejano se ve claro porque, de verdad, refleja el promedio de la luz y no el de los números. (En la GPU, una textura de formato sRGB hace esa conversión sola antes de filtrar.)</p><p><b>¿Qué nivel le toca a cada píxel?</b> El que haga que un texel de ese nivel cubra más o menos un píxel. Se mide con las derivadas de <span class="math">(u, v)</span> respecto de la pantalla, <span class="math">\partial \mathbf{t}/\partial x</span> y <span class="math">\partial \mathbf{t}/\partial y</span>, convertidas a texeles del nivel 0. Con sus largos <span class="math">\ell_x</span> y <span class="math">\ell_y</span>, el <b>nivel de detalle</b> (<i>level of detail</i>, LOD) es:</p><div class="math-display">\lambda = \log_2 \max(\ell_x, \ell_y)</div><p>Si un píxel cubre 4 texeles de ancho, <span class="math">\lambda = 2</span> y toca el nivel 2, donde cada texel mide 4 de los originales. Para las filas anteriores sale <span class="math">\lambda = 2{,}0</span>; 3,4 y 5,3 (el máximo de los dos ejes, no su promedio). La GPU obtiene las derivadas de un modo ingenioso: ejecuta los fragmentos en <b>cuadritos de <span class="math">2 \times 2</span></b> (<i>quads</i>) y resta lo que valía <span class="math">(u, v)</span> en el vecino de al lado y en el de abajo (<code>dFdx</code> y <code>dFdy</code> en GLSL, el lenguaje de los sombreadores de WebGL y OpenGL, <i>OpenGL Shading Language</i>, que usa el <a href="08-shaders-webgl.html">capítulo 8</a>). En el renderizador propio, el rasterizador del capítulo 4 puede evaluar <span class="math">(u, v)</span> en los píxeles <span class="math">(i + 1, j)</span> y <span class="math">(i, j + 1)</span> con las mismas baricéntricas y restar.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// ddx = [du/dx, dv/dx] y ddy = [du/dy, dv/dy]: cuánto avanza (u, v) de un píxel al vecino. Devuelve el LOD.</span>
+<span class="ln">function calcularLod(textura, ddx, ddy) {</span>
+<span class="ln">  var n0 = textura.niveles[0];</span>
+<span class="ln">  var lx = Math.hypot(ddx[0] * n0.ancho, ddx[1] * n0.alto);      // largo de la huella en x, en texeles</span>
+<span class="ln">  var ly = Math.hypot(ddy[0] * n0.ancho, ddy[1] * n0.alto);</span>
+<span class="ln">  var lod = Math.log2(Math.max(lx, ly));</span>
+<span class="ln">  return Math.min(Math.max(lod, 0), textura.niveles.length - 1);  // si lod &lt; 0, es magnificación: nivel 0</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con el LOD y el nivel a mano, <code>muestrear(textura, u, v, "mipmap", lod)</code> elige el nivel entero más cercano y filtra en él con bilineal: lee 4 texeles de un nivel que ya vino promediado. El resultado deja de parpadear.</p><p>Los <i>mipmaps</i> tienen un segundo beneficio, menos visible. Los píxeles vecinos de la pantalla leen texeles vecinos de un nivel pequeño, y esos texeles caben juntos en la caché; sin <i>mipmaps</i>, un piso lejano salta por todo el nivel 0 con cada píxel (la caché se cuenta en el capítulo <a href="https://aaramirez.github.io/arquitectura-del-computador/12-la-cache.html" target="_blank" rel="noopener">La caché</a> de Arquitectura del computador). Por eso las GPU generan <i>mipmaps</i> hasta para texturas que nunca se ven lejos.</p></div><figure class="fig fig-flujo" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="Flujo de la pirámide de mipmaps de la textura del piso. Nueve niveles, del 0, de 256 por 256 texeles, al 8, de un texel, cada uno la mitad del anterior y dibujado a escala, y cada uno el promedio en lineal de bloques de 2 por 2 del nivel anterior. A la derecha, la lista de tamaños y la suma, 87.381 texeles, un 33,3 por ciento más que el nivel 0. Debajo de los niveles 2, 3 y 5 están las filas 239, 160 y 102 del piso, cuyo nivel de detalle es 2,0, 3,4 y 5,3."><defs><marker id="a07d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA PIRÁMIDE DE MIPMAPS (A ESCALA: 1 PX = 2 TEXELES DEL NIVEL 0)</text>
+<text x="84.0" y="94.0" class="t t-s t-b" text-anchor="middle">nivel 0</text>
+<rect x="20.0" y="102.0" width="64.0" height="64.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="84.0" y="102.0" width="64.0" height="64.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="20.0" y="166.0" width="64.0" height="64.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="84.0" y="166.0" width="64.0" height="64.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="20" y="102.0" width="128.0" height="128.0" rx="0" class="caja" style="fill:none"/>
+<path d="M153.0 220L181.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="218.0" y="158.0" class="t t-s t-b" text-anchor="middle">nivel 1</text>
+<rect x="186.0" y="166.0" width="32.0" height="32.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="218.0" y="166.0" width="32.0" height="32.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="186.0" y="198.0" width="32.0" height="32.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="218.0" y="198.0" width="32.0" height="32.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="186.0" y="166.0" width="64.0" height="64.0" rx="0" class="caja" style="fill:none"/>
+<path d="M255.0 220L283.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="304.0" y="190.0" class="t t-s t-b" text-anchor="middle">nivel 2</text>
+<rect x="288.0" y="198.0" width="16.0" height="16.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="304.0" y="198.0" width="16.0" height="16.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="288.0" y="214.0" width="16.0" height="16.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="304.0" y="214.0" width="16.0" height="16.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="288.0" y="198.0" width="32.0" height="32.0" rx="0" class="caja" style="fill:none"/>
+<path d="M325.0 220L353.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="366.0" y="206.0" class="t t-s t-b" text-anchor="middle">3</text>
+<rect x="358.0" y="214.0" width="8.0" height="8.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="366.0" y="214.0" width="8.0" height="8.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="358.0" y="222.0" width="8.0" height="8.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="366.0" y="222.0" width="8.0" height="8.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="358.0" y="214.0" width="16.0" height="16.0" rx="0" class="caja" style="fill:none"/>
+<path d="M379.0 220L407.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="416.0" y="214.0" class="t t-s t-b" text-anchor="middle">4</text>
+<rect x="412.0" y="222.0" width="4.0" height="4.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="416.0" y="222.0" width="4.0" height="4.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="412.0" y="226.0" width="4.0" height="4.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="416.0" y="226.0" width="4.0" height="4.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="412.0" y="222.0" width="8.0" height="8.0" rx="0" class="caja" style="fill:none"/>
+<path d="M425.0 220L453.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="460.0" y="218.0" class="t t-s t-b" text-anchor="middle">5</text>
+<rect x="458.0" y="226.0" width="2.0" height="2.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="460.0" y="226.0" width="2.0" height="2.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="458.0" y="228.0" width="2.0" height="2.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="460.0" y="228.0" width="2.0" height="2.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="458.0" y="226.0" width="4.0" height="4.0" rx="0" class="caja" style="fill:none"/>
+<path d="M467.0 220L495.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="501.0" y="220.0" class="t t-s t-b" text-anchor="middle">6</text>
+<rect x="500.0" y="228.0" width="1.0" height="1.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="501.0" y="228.0" width="1.0" height="1.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="500.0" y="229.0" width="1.0" height="1.0" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="501.0" y="229.0" width="1.0" height="1.0" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="500.0" y="228.0" width="2.0" height="2.0" rx="0" class="caja" style="fill:none"/>
+<path d="M507.0 220L535.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="540.5" y="221.0" class="t t-s t-b" text-anchor="middle">7</text>
+<rect x="540.0" y="229.0" width="0.5" height="0.5" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="540.5" y="229.0" width="0.5" height="0.5" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="540.0" y="229.5" width="0.5" height="0.5" rx="0" class="" style="fill:var(--muted);fill-opacity:.55;stroke:none"/>
+<rect x="540.5" y="229.5" width="0.5" height="0.5" rx="0" class="" style="fill:var(--card);stroke:none"/>
+<rect x="540.0" y="229.0" width="1.0" height="1.0" rx="0" class="caja" style="fill:none"/>
+<path d="M546.0 220L574.0 220" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a07d3-enl)"/>
+<text x="579.25" y="221.5" class="t t-s t-b" text-anchor="middle">8</text>
+<rect x="579.0" y="229.5" width="1" height="1" rx="0" class="caja" style="fill:var(--muted);fill-opacity:.55"/>
+<text x="20" y="256" class="t t-s t-m" text-anchor="start">cada flecha: promedio de bloques de 2 × 2</text>
+<text x="20" y="272" class="t t-s t-m" text-anchor="start">(en lineal), a la mitad de tamaño</text>
+<path d="M304.0 233L304.0 310" class="ln ln-d" style="stroke-width:1"/>
+<text x="304.0" y="322" class="t t-s k-apl t-b" text-anchor="middle">fila 239: λ = 2,0</text>
+<path d="M366.0 233L366.0 334" class="ln ln-d" style="stroke-width:1"/>
+<text x="366.0" y="346" class="t t-s k-apl t-b" text-anchor="middle">fila 160: λ = 3,4</text>
+<path d="M460.0 233L460.0 310" class="ln ln-d" style="stroke-width:1"/>
+<text x="460.0" y="322" class="t t-s k-apl t-b" text-anchor="middle">fila 102: λ = 5,3</text>
+<text x="630" y="48" class="t t-b" text-anchor="start">Nivel · tamaño · texeles</text>
+<text x="630" y="70" class="t t-s t-mono" text-anchor="start">0</text>
+<text x="654" y="70" class="t t-s t-mono" text-anchor="start">256 × 256</text>
+<text x="770" y="70" class="t t-s t-mono" text-anchor="start">65.536</text>
+<text x="630" y="90" class="t t-s t-mono" text-anchor="start">1</text>
+<text x="654" y="90" class="t t-s t-mono" text-anchor="start">128 × 128</text>
+<text x="770" y="90" class="t t-s t-mono" text-anchor="start">16.384</text>
+<text x="630" y="110" class="t t-s t-mono" text-anchor="start">2</text>
+<text x="654" y="110" class="t t-s t-mono" text-anchor="start">64 × 64</text>
+<text x="770" y="110" class="t t-s t-mono" text-anchor="start">4.096</text>
+<text x="630" y="130" class="t t-s t-mono" text-anchor="start">3</text>
+<text x="654" y="130" class="t t-s t-mono" text-anchor="start">32 × 32</text>
+<text x="770" y="130" class="t t-s t-mono" text-anchor="start">1.024</text>
+<text x="630" y="150" class="t t-s t-mono" text-anchor="start">4</text>
+<text x="654" y="150" class="t t-s t-mono" text-anchor="start">16 × 16</text>
+<text x="770" y="150" class="t t-s t-mono" text-anchor="start">256</text>
+<text x="630" y="170" class="t t-s t-mono" text-anchor="start">5</text>
+<text x="654" y="170" class="t t-s t-mono" text-anchor="start">8 × 8</text>
+<text x="770" y="170" class="t t-s t-mono" text-anchor="start">64</text>
+<text x="630" y="190" class="t t-s t-mono" text-anchor="start">6</text>
+<text x="654" y="190" class="t t-s t-mono" text-anchor="start">4 × 4</text>
+<text x="770" y="190" class="t t-s t-mono" text-anchor="start">16</text>
+<text x="630" y="210" class="t t-s t-mono" text-anchor="start">7</text>
+<text x="654" y="210" class="t t-s t-mono" text-anchor="start">2 × 2</text>
+<text x="770" y="210" class="t t-s t-mono" text-anchor="start">4</text>
+<text x="630" y="230" class="t t-s t-mono" text-anchor="start">8</text>
+<text x="654" y="230" class="t t-s t-mono" text-anchor="start">1 × 1</text>
+<text x="770" y="230" class="t t-s t-mono" text-anchor="start">1</text>
+<path d="M630 240L850 240" class="ln"/>
+<text x="630" y="262" class="t t-s t-b" text-anchor="start">Suma</text>
+<text x="770" y="262" class="t t-s t-mono t-b" text-anchor="start">87.381</text>
+<text x="630" y="280" class="t t-s t-m" text-anchor="start">= 33,3 % más que el nivel 0</text>
+<text x="630" y="296" class="t t-s t-m" text-anchor="start">Solo el nivel 8 es gris uniforme.</text>
+</svg></div><figcaption><b>La pirámide de <i>mipmaps</i> de la textura del piso.</b> Nueve niveles, del 0 (256 × 256 texeles, 65.536) al 8 (1 × 1, un texel), cada uno la mitad del anterior y dibujado a escala. A la derecha de cada nivel, su tamaño, y abajo la suma: 87.381 texeles, 33,3 % más. Cada nivel es el promedio en lineal de bloques de 2 × 2 del anterior. A la izquierda, las tres huellas de la figura anterior apuntan al nivel que les toca: 2, 3 y 5.</figcaption></figure></section>
+<section><h2>Filtrado trilineal y anisotrópico</h2><div class="prose"><p>El <code>mipmap</code> de arriba tiene un defecto que se ve en cuanto la cámara avanza. Mientras <span class="math">\lambda</span> cruza 2,5, la elección salta del nivel 2 al 3 de golpe y aparece una <b>frontera</b> en el piso: una línea donde la nitidez cambia de pronto. El <b>filtrado trilineal</b> (<i>trilinear filtering</i>) la borra: toma el bilineal de los <b>dos niveles</b> que rodean a <span class="math">\lambda</span> y los mezcla según la parte fraccionaria. «Tri» porque a las dos direcciones del bilineal agrega una tercera, el nivel: son 8 texeles por muestra.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// modo: "vecino" y "bilineal" (nivel 0), "mipmap" (el nivel más cercano a lod, con bilineal)</span>
+<span class="ln">// o "trilineal" (dos niveles).</span>
+<span class="ln">function muestrear(textura, u, v, modo, lod) {</span>
+<span class="ln">  var niv = textura.niveles;</span>
+<span class="ln">  if (modo === "vecino") return muestrearNivel(niv[0], u, v, false);</span>
+<span class="ln">  if (modo === "bilineal" || !niv[1]) return muestrearNivel(niv[0], u, v, true);</span>
+<span class="ln">  lod = Math.min(Math.max(lod || 0, 0), niv.length - 1);</span>
+<span class="ln">  if (modo === "mipmap") return muestrearNivel(niv[Math.round(lod)], u, v, true);</span>
+<span class="ln">  var l0 = Math.floor(lod), l1 = Math.min(l0 + 1, niv.length - 1), f = lod - l0;   // trilineal</span>
+<span class="ln">  var a = muestrearNivel(niv[l0], u, v, true), b = muestrearNivel(niv[l1], u, v, true);</span>
+<span class="ln">  return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Queda un problema que ningún nivel resuelve. El piso visto de lado no encoge igual en las dos direcciones: en la fila 102 la huella del píxel mide 8,4 texeles a lo ancho y 39,7 a lo largo, una tira. El LOD escoge el máximo, 5,3, para cubrir la dimensión larga, y en el nivel 5 el texel mide 32 de los originales: la dimensión angosta queda <b>sobrefiltrada</b>, con 4 veces más promedio del necesario. El resultado: el piso lejano se ve <b>borroso</b>, un gris sin casillas, justo donde la vista rasante más debería mostrarlas. Es el precio del filtro isotrópico (igual en todas las direcciones), que usa una huella cuadrada para cubrir una tira.</p><p>El <b>filtrado anisotrópico</b> (<i>anisotropic filtering</i>) responde a la forma de la huella en vez de a su lado mayor. Toma varias muestras <b>a lo largo del eje mayor</b> de la huella, cada una con el LOD que corresponde al eje <b>menor</b>, y las promedia. El <b>grado de anisotropía</b> es el cociente entre los dos ejes: en la fila 102 es <span class="math">39{,}7 / 8{,}4 = 4{,}7</span>; en la 239, <span class="math">1{,}5</span>. Las GPU lo ofrecen con topes de 2×, 4×, 8× y 16× muestras (la extensión <code>EXT_texture_filter_anisotropic</code> de WebGL y OpenGL): el tope marca cuántas muestras se aceptan como máximo, y una huella más alargada de lo que el tope cubre se queda un poco borrosa.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Filtrado anisotrópico: n muestras trilineales a lo largo del eje mayor de la huella, con el LOD del eje menor.</span>
+<span class="ln">// ddx y ddy son las derivadas de (u, v) por píxel, como en calcularLod; maxAniso es el tope (1, 2, 4, 8 o 16).</span>
+<span class="ln">function muestrearAnisotropico(textura, u, v, ddx, ddy, maxAniso) {</span>
+<span class="ln">  var n0 = textura.niveles[0];</span>
+<span class="ln">  var lx = Math.hypot(ddx[0] * n0.ancho, ddx[1] * n0.alto), ly = Math.hypot(ddy[0] * n0.ancho, ddy[1] * n0.alto);</span>
+<span class="ln">  var mayor = Math.max(lx, ly), menor = Math.max(Math.min(lx, ly), 1e-6);</span>
+<span class="ln">  var n = Math.max(1, Math.min(Math.ceil(mayor / menor), maxAniso));   // cuántas muestras</span>
+<span class="ln">  var eje = lx &gt;= ly ? ddx : ddy;                                       // dirección larga, en UV por píxel</span>
+<span class="ln">  var lod = Math.min(Math.max(Math.log2(mayor / n), 0), textura.niveles.length - 1);</span>
+<span class="ln">  var suma = [0, 0, 0];</span>
+<span class="ln">  for (var k = 0; k &lt; n; k++) {</span>
+<span class="ln">    var s = (k + 0.5) / n - 0.5;                                        // de -1/2 a 1/2 a lo largo de la huella</span>
+<span class="ln">    var c = muestrear(textura, u + eje[0] * s, v + eje[1] * s, "trilineal", lod);</span>
+<span class="ln">    suma[0] += c[0]; suma[1] += c[1]; suma[2] += c[2];</span>
+<span class="ln">  }</span>
+<span class="ln">  return [suma[0] / n, suma[1] / n, suma[2] / n];</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Es la <b>calidad</b> que se paga con <b>ancho de banda</b>: la anisotropía de 16× hace hasta 16 muestras trilineales, o 128 lecturas de texel por fragmento. Por eso en los ajustes de un videojuego aparece como una opción, y es de las más baratas de subir en una GPU moderna.</p></div><figure class="fig fig-flujo" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 540" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de una llamada a muestrear entre el fragmento, la unidad de muestreo y la pirámide de niveles. Paso 1: el fragmento entrega u, v y las derivadas por píxel. Paso 2: se miden los largos de la huella en texeles y se calcula el nivel de detalle lambda como log2 del máximo. Paso 3: la unidad pide uno o dos niveles, o n puntos a lo largo de la huella si es anisotrópico. Paso 4: la pirámide devuelve 1 o 4 texeles por nivel. Paso 5: se mezclan. Paso 6: el color vuelve al fragmento. Al costado, las lecturas de texel por fragmento: 1, 4, 4, 8 y hasta 128."><defs><marker id="a07d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a07d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a07d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL CAMINO DE UNA LLAMADA A muestrear()</text>
+<rect x="25" y="40" width="170" height="44" rx="8" class="c-red"/>
+<text x="110" y="60" class="t t-b" text-anchor="middle">Fragmento</text>
+<text x="110" y="76" class="t t-s t-m" text-anchor="middle">el rasterizador</text>
+<path d="M110 84L110 520" class="vida"/>
+<rect x="285" y="40" width="170" height="44" rx="8" class="c-tra"/>
+<text x="370" y="60" class="t t-b" text-anchor="middle">muestrear()</text>
+<text x="370" y="76" class="t t-s t-m" text-anchor="middle">la unidad de muestreo</text>
+<path d="M370 84L370 520" class="vida"/>
+<rect x="545" y="40" width="170" height="44" rx="8" class="c-enl"/>
+<text x="630" y="60" class="t t-b" text-anchor="middle">Pirámide</text>
+<text x="630" y="76" class="t t-s t-m" text-anchor="middle">9 niveles de texeles</text>
+<path d="M630 84L630 520" class="vida"/>
+<path d="M110 118L368 118" class="ln s-red" style="stroke-width:2" marker-end="url(#a07d4-red)"/>
+<text x="240" y="111" class="t t-s t-b" text-anchor="middle">① u, v y las derivadas por píxel</text>
+<text x="240" y="134" class="t t-s t-m t-mono" text-anchor="middle">(dudx, dvdx) y (dudy, dvdy)</text>
+<rect x="260" y="154" width="220" height="56" rx="4" class="caja"/>
+<text x="370" y="172" class="t t-s t-b" text-anchor="middle">② ℓx, ℓy: largos de la huella</text>
+<text x="370" y="188" class="t t-s t-mono" text-anchor="middle">λ = log₂ máx(ℓx, ℓy)</text>
+<text x="370" y="203" class="t t-s t-m" text-anchor="middle">(aniso: n = mín(⌈mayor/menor⌉, tope))</text>
+<path d="M370 244L628 244" class="ln s-tra" style="stroke-width:2" marker-end="url(#a07d4-tra)"/>
+<text x="500" y="237" class="t t-s t-b" text-anchor="middle">③ pide el nivel (o dos), o n puntos</text>
+<text x="500" y="260" class="t t-s t-m" text-anchor="middle">vecino y bilineal: solo el nivel 0</text>
+<path d="M630 304L372 304" class="ln s-enl" style="stroke-width:2" marker-end="url(#a07d4-enl)"/>
+<text x="500" y="297" class="t t-s t-b" text-anchor="middle">④ 1 texel (vecino) o 4 (bilineal) por nivel</text>
+<rect x="260" y="324" width="220" height="56" rx="4" class="caja"/>
+<text x="370" y="342" class="t t-s t-b" text-anchor="middle">⑤ mezcla</text>
+<text x="370" y="358" class="t t-s" text-anchor="middle">bilineal; trilineal entre 2 niveles;</text>
+<text x="370" y="372" class="t t-s" text-anchor="middle">anisotrópico: promedio de n muestras</text>
+<path d="M370 414L112 414" class="ln s-red" style="stroke-width:3" marker-end="url(#a07d4-red)"/>
+<text x="240" y="407" class="t t-s t-b" text-anchor="middle">⑥ el color [r, g, b] en lineal</text>
+<text x="240" y="430" class="t t-s t-m" text-anchor="middle">(en la GPU, todo esto es una sola instrucción)</text>
+<rect x="700" y="90" width="150" height="244" rx="6" class="caja"/>
+<text x="775" y="110" class="t t-s t-b" text-anchor="middle">Lecturas de texel</text>
+<text x="775" y="126" class="t t-s t-b" text-anchor="middle">por fragmento</text>
+<text x="712" y="156" class="t t-s" text-anchor="start">vecino</text>
+<text x="840" y="156" class="t t-s t-mono t-b" text-anchor="end">1</text>
+<rect x="712" y="164" width="4" height="6" rx="2" class="c-fis"/>
+<text x="712" y="190" class="t t-s" text-anchor="start">bilineal</text>
+<text x="840" y="190" class="t t-s t-mono t-b" text-anchor="end">4</text>
+<rect x="712" y="198" width="16" height="6" rx="2" class="c-fis"/>
+<text x="712" y="224" class="t t-s" text-anchor="start">mipmap</text>
+<text x="840" y="224" class="t t-s t-mono t-b" text-anchor="end">4</text>
+<rect x="712" y="232" width="16" height="6" rx="2" class="c-fis"/>
+<text x="712" y="258" class="t t-s" text-anchor="start">trilineal</text>
+<text x="840" y="258" class="t t-s t-mono t-b" text-anchor="end">8</text>
+<rect x="712" y="266" width="32" height="6" rx="2" class="c-fis"/>
+<text x="712" y="292" class="t t-s" text-anchor="start">aniso 16×</text>
+<text x="840" y="292" class="t t-s t-mono t-b" text-anchor="end">hasta 128</text>
+<rect x="712" y="300" width="120" height="6" rx="2" class="c-apl"/>
+</svg></div><figcaption><b>El camino de una llamada a <code>muestrear</code>.</b> Tres participantes: el fragmento, <code>muestrear()</code> y la pirámide de niveles. ① El fragmento entrega <span class="math">(u, v)</span> y las derivadas de <span class="math">(u, v)</span> por píxel. ② Se miden los largos <span class="math">\ell_x</span> y <span class="math">\ell_y</span> de la huella en texeles y se calcula <span class="math">\lambda = \log_2 \max(\ell_x, \ell_y)</span>; en el anisotrópico, <span class="math">n = \min(\lceil \text{mayor}/\text{menor} \rceil, \text{tope})</span> y <span class="math">\lambda = \log_2(\text{mayor}/n)</span>. ③ Se piden a la pirámide el nivel (o dos niveles), o <span class="math">n</span> puntos de la huella; con vecino o bilineal solo se usa el nivel 0. ④ La pirámide devuelve 1 texel (vecino) o 4 (bilineal) por nivel. ⑤ Se mezclan: bilineal, trilineal entre dos niveles o el promedio de las <span class="math">n</span> muestras. ⑥ El color vuelve al fragmento. A la derecha, el costo en lecturas de texel por fragmento: 1, 4, 4, 8 y hasta 128.</figcaption></figure><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un piso de ajedrez que se aleja: cambia el filtrado y mira aparecer y desaparecer el muaré</h3></div><p class="hint">El piso de la escena (ajedrez de 256 × 256 texeles, repetido 10 veces por lado) con la cámara del curso, dibujado píxel a píxel por el renderizador. A la derecha, una referencia calculada con supermuestreo de 6 × 6 por píxel. Empieza con «Vecino más cercano»: el fondo se descompone en franjas, y el error frente a la referencia es el más alto (5,9 de 255 con la cámara del curso). Pasa a bilineal (5,2: casi no cambia) y a mipmap (3,7: el muaré desaparece y el fondo se vuelve un gris borroso). El trilineal quita la frontera entre niveles, pero no baja el error (4,4: un poco más que el mipmap, porque mezcla un nivel más borroso). Por último, anisotrópico: con tope 1× es igual al trilineal; a 2× el error cae a 1,8 y, desde 4×, a 1,0 (4× y 16× dan prácticamente lo mismo en este piso): las casillas del fondo recuperan su forma. Activa «Colorear el nivel de mipmap» para ver dónde cambia de nivel cada píxel, y baja la altura de la cámara para ver el piso más rasante y la anisotropía crecer. Pulsa el piso para ver los números de ese píxel.</p><style>
+[id="07-lab-1"] .c7a-par{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+[id="07-lab-1"] .c7a-par figure{margin:0;display:grid;gap:3px}
+[id="07-lab-1"] .c7a-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .c7a-par canvas{width:100%;height:auto;display:block;border-radius:6px;border:1px solid var(--line);background:var(--paper);image-rendering:pixelated;touch-action:manipulation}
+[id="07-lab-1"] .c7a-par canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[id="07-lab-1"] table.c7a-t{border-collapse:collapse;font:500 .8rem var(--f-mono);width:100%}
+[id="07-lab-1"] table.c7a-t td,[id="07-lab-1"] table.c7a-t th{border:1px solid var(--line);padding:3px 6px;text-align:left;white-space:normal}
+[id="07-lab-1"] table.c7a-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .c7a-leyenda{display:flex;flex-wrap:wrap;gap:4px 10px;font:600 .74rem var(--f-mono);color:var(--muted)}
+[id="07-lab-1"] .c7a-leyenda i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:3px;border:1px solid var(--line)}
+@media (max-width:600px){[id="07-lab-1"] .c7a-par{grid-template-columns:1fr}}
+</style>
+<div class="opciones">
+  <label>Filtrado<select id="c7a-modo">
+    <option value="vecino" selected>Vecino más cercano (1 lectura)</option>
+    <option value="bilineal">Bilineal (4 lecturas)</option>
+    <option value="mipmap">Mipmap: el nivel más cercano, con bilineal (4 lecturas)</option>
+    <option value="trilineal">Trilineal: dos niveles (8 lecturas)</option>
+    <option value="aniso">Anisotrópico: varias muestras trilineales</option>
+  </select></label>
+  <label>Tope de anisotropía<select id="c7a-aniso" disabled>
+    <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16" selected>16×</option>
+  </select></label>
+  <label><input type="checkbox" id="c7a-col"> Colorear el nivel de mipmap</label>
+</div>
+<div class="ctls">
+  <label class="ctl">Altura de la cámara <output id="c7a-h-o">4,0</output><input id="c7a-h" type="range" min="1" max="8" step="0.5" value="4" aria-label="Altura de la cámara sobre el piso, de 1 a 8 unidades"></label>
+</div>
+<div class="c7a-par">
+  <figure><canvas id="c7a-c0" width="320" height="240" tabindex="0" role="img" aria-label="El piso de ajedrez de la escena visto con la cámara del curso, con el filtrado elegido. Pulsa o usa las flechas para elegir un píxel y ver sus números."></canvas><figcaption id="c7a-cap0">Tu filtrado (pulsa un píxel del piso)</figcaption></figure>
+  <figure><canvas id="c7a-c1" width="320" height="240" role="img" aria-label="La referencia: el mismo piso calculado con supermuestreo de 6 por 6 por píxel"></canvas><figcaption>Referencia (supermuestreo 6 × 6)</figcaption></figure>
+</div>
+<div class="c7a-leyenda" id="c7a-ley" hidden aria-label="Leyenda de colores de los niveles de mipmap"></div>
+<div class="tbl"><table class="c7a-t" id="c7a-t"></table></div>
+<div class="readout texto" id="c7a-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Construye la pirámide de <i>mipmaps</i> y comprueba las cifras del capítulo</h3></div><p>Un script de Node (Node.js 18 o más reciente, gratuito, de nodejs.org) que genera la textura del piso, su pirámide y el muestreo bilineal. No instala nada más y no toca archivos fuera de la carpeta donde lo guardes.</p><ol class="steps"><li><span>Crea una carpeta nueva, <code>mip</code>, y dentro un archivo <code>mip.js</code> con este contenido:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function ajedrez(tam, casillas) {</span>
+<span class="ln">  var d = new Float32Array(tam * tam), lado = tam / casillas;</span>
+<span class="ln">  for (var j = 0; j &lt; tam; j++) for (var i = 0; i &lt; tam; i++)</span>
+<span class="ln">    d[j * tam + i] = ((Math.floor(i / lado) + Math.floor(j / lado)) % 2) ? 0.05 : 0.8;   // valores en lineal</span>
+<span class="ln">  return { ancho: tam, datos: d };</span>
+<span class="ln">}</span>
+<span class="ln">function reducir(n) {</span>
+<span class="ln">  var a = n.ancho &gt;&gt; 1, d = new Float32Array(a * a);</span>
+<span class="ln">  for (var j = 0; j &lt; a; j++) for (var i = 0; i &lt; a; i++)</span>
+<span class="ln">    d[j * a + i] = 0.25 * (n.datos[2*j*n.ancho + 2*i] + n.datos[2*j*n.ancho + 2*i + 1]</span>
+<span class="ln">                         + n.datos[(2*j+1)*n.ancho + 2*i] + n.datos[(2*j+1)*n.ancho + 2*i + 1]);</span>
+<span class="ln">  return { ancho: a, datos: d };</span>
+<span class="ln">}</span>
+<span class="ln">var niveles = [ajedrez(256, 2)], total = 256 * 256;</span>
+<span class="ln">while (niveles[niveles.length - 1].ancho &gt; 1) {</span>
+<span class="ln">  var n = reducir(niveles[niveles.length - 1]);</span>
+<span class="ln">  niveles.push(n); total += n.ancho * n.ancho;</span>
+<span class="ln">}</span>
+<span class="ln">niveles.forEach(function (n, k) {</span>
+<span class="ln">  var suma = 0, min = 9, max = -9;</span>
+<span class="ln">  for (var i = 0; i &lt; n.datos.length; i++) {</span>
+<span class="ln">    suma += n.datos[i]; min = Math.min(min, n.datos[i]); max = Math.max(max, n.datos[i]);</span>
+<span class="ln">  }</span>
+<span class="ln">  console.log("nivel " + k + ": " + n.ancho + " x " + n.ancho + ", promedio " + (suma / n.datos.length).toFixed(4)</span>
+<span class="ln">    + ", mínimo " + min.toFixed(4) + ", máximo " + max.toFixed(4));</span>
+<span class="ln">});</span>
+<span class="ln">var mas = ((total / 65536 - 1) * 100).toFixed(1);</span>
+<span class="ln">console.log("texeles en total: " + total + " (" + mas + " % más que el nivel 0)");</span>
+<span class="ln">var bil = function (a, b, c, d, fx, fy) {</span>
+<span class="ln">  return (1-fx)*(1-fy)*a + fx*(1-fy)*b + (1-fx)*fy*c + fx*fy*d;</span>
+<span class="ln">};</span>
+<span class="ln">console.log("bilineal en (0,25; 0,75) entre [[0, 255], [255, 0]]: " + bil(0, 255, 255, 0, 0.25, 0.75));</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 32 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>cd mip</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node mip.js</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>cd mip</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>node mip.js</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>ajedrez(256, 2)</code> por <code>ajedrez(256, 64)</code> (casillas de 4 texeles) y vuelve a ejecutar. Mira desde qué nivel el mínimo y el máximo se igualan.</span></li></ol><p><b>Qué observar:</b> son 9 niveles, de 256 a 1, con 87.381 texeles en total, un 33,3 % más que la textura sola. El promedio es 0,4250 en todos los niveles (reducir conserva el promedio), pero el contraste desaparece: con 2 casillas por lado, el mínimo (0,0500) y el máximo (0,8000) se mantienen hasta el nivel 7, donde cada texel es una casilla entera, y en el nivel 8 los dos valen 0,4250, un gris uniforme; con 64 casillas pasa desde el nivel 3. Por eso un píxel lejano puede leer un solo texel del nivel adecuado en vez de cientos del nivel 0 y obtener el mismo promedio. La última línea imprime 159,375, que el capítulo redondea a 159,38.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Compara los filtros de textura en dos ejemplos públicos de three.js</h3></div><p>Las páginas son ejemplos públicos de la biblioteca three.js, gratuitos y sin registro. Solo mira: no cambian nada de tu equipo. 1. Abre <a href="https://threejs.org/examples/webgl_materials_texture_filters.html" target="_blank" rel="noopener">threejs.org/examples/webgl_materials_texture_filters.html</a>. La pantalla se parte en dos: un piso de ajedrez que se aleja y, encima, una pintura. A la izquierda, el piso usa filtrado lineal con <i>mipmaps</i> (<code>LinearMipmapLinear</code>); a la derecha, vecino más cercano (<code>Nearest</code>). Mueve el ratón para mover la cámara. 2. Compara el fondo del piso (lejos) con el primer plano (cerca) en cada mitad, y mira la pintura: a la izquierda suave, a la derecha en bloques. 3. Abre <a href="https://threejs.org/examples/webgl_materials_texture_anisotropy.html" target="_blank" rel="noopener">threejs.org/examples/webgl_materials_texture_anisotropy.html</a>: un piso con una textura repetida, a la izquierda con la anisotropía máxima de tu GPU y a la derecha con anisotropía 1. Compara el fondo de las dos mitades.</p><p><b>Qué observar:</b> con vecino más cercano, el fondo del piso se rompe en franjas y parpadea cuando la cámara se mueve; con <i>mipmaps</i>, el fondo es más estable pero se vuelve un gris borroso. En el segundo ejemplo, con anisotropía 1 el fondo del piso se difumina, y con la máxima las casillas lejanas se ven más largas y definidas. Es lo mismo que el laboratorio, con las perillas de una API real: <code>NearestFilter</code>, <code>LinearMipmapLinearFilter</code> y <code>anisotropy</code>.</p></div></section>
+<section><h2>Texturas que no son color: normales, rugosidad y desplazamiento</h2><div class="analogia"><b>Imagínalo así</b><p>Un sello de relieve en papel mojado: de lejos parece una hoja plana, pero la luz rasante deja ver el relieve porque cada punto reacciona a la luz como si estuviera inclinado. No hay montañas en el papel: solo se <b>engaña a la luz</b> diciéndole cómo está inclinado cada punto.</p></div><div class="prose"><p>Una textura guarda números en una cuadrícula; no tienen por qué ser colores. Cualquier propiedad que cambie de un punto a otro de la superficie se puede almacenar y muestrear igual. Las más comunes:</p><ul><li><b>Mapa de normales</b> (<i>normal map</i>): cada texel guarda una normal. El sombreado del capítulo 6 usa la normal de la superficie en cada fragmento, y si esa normal viene de una textura, la superficie plana se comporta ante la luz como si tuviera relieve, sin un solo triángulo más. Es la técnica que deriva del <i>bump mapping</i> («mapeo de relieve») de Jim Blinn (1978).</li><li><b>Mapa de rugosidad</b> (<i>roughness map</i>) o de brillo especular: el exponente de Blinn-Phong o la rugosidad de los materiales físicos (capítulo 11) cambian punto a punto: el cuero brilla distinto al borde que al centro.</li><li><b>Mapa de oclusión ambiental</b> (<i>ambient occlusion map</i>): cuánta luz ambiente llega a cada punto, que oscurece los rincones.</li><li><b>Mapa de desplazamiento</b> (<i>displacement map</i>): una altura que sí <b>mueve</b> los vértices (con teselado), de modo que cambia la silueta, cosa que el mapa de normales no logra.</li></ul><p>Un detalle de formato que cuesta una tarde de depuración: estos mapas son <b>datos</b>, no imágenes que se ven. No se les aplica la conversión de sRGB a lineal (los mapas de color sí la llevan); se guardan y se leen tal cual.</p><p><b>Cómo se codifica una normal.</b> Sus componentes están en <span class="math">[-1, 1]</span>, y un texel de 8 bits guarda <span class="math">[0, 255]</span>. La codificación es <span class="math">\mathrm{rgb} = (\mathbf{n} + 1)/2</span> y se deshace con <span class="math">\mathbf{n} = 2\,\mathrm{rgb} - 1</span>. Una normal que apunta derecho hacia afuera, <span class="math">(0, 0, 1)</span>, es <span class="math">(0{,}5; 0{,}5; 1)</span>, el celeste violáceo que domina cualquier mapa de normales.</p><p>La normal del mapa no está en coordenadas del mundo, sino en el <b>espacio tangente</b> (<i>tangent space</i>): una base local de la superficie con la <b>tangente</b> <span class="math">T</span> (la dirección de <span class="math">u</span>), la <b>bitangente</b> <span class="math">B</span> (la de <span class="math">v</span>) y la normal geométrica <span class="math">N</span>. Así el mismo mapa sirve para un muro y para una esfera: «un poco hacia <span class="math">u</span>» significa lo mismo en los dos. La normal del fragmento es</p><div class="math-display">\mathbf{n} = n_x\,T + n_y\,B + n_z\,N</div><p>y entra al Blinn-Phong del capítulo 6 en lugar de la normal interpolada. Tiene un costo: cada vértice necesita su tangente (se calcula de los UV de cada triángulo), y los tres vectores se interpolan y se renormalizan en el fragmento.</p><p>¿De dónde sale un mapa de normales? De una imagen de alturas <span class="math">h(u, v)</span> (la altura de los ladrillos, los bultos de un cuero) con diferencias finitas: la pendiente en cada eje da la inclinación, y la normal es <span class="math">(-\partial h/\partial u, -\partial h/\partial v, 1)</span> normalizada. En producción, los artistas las <b>hornean</b> (<i>bake</i>) desde una versión de altísima resolución del modelo y las aplican sobre una versión simplificada.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Mapa de normales a partir de una imagen de alturas h (ancho x alto, valores 0..1).</span>
+<span class="ln">// Devuelve RGB codificado (n + 1) / 2.</span>
+<span class="ln">// fuerza multiplica la pendiente: 0 da una pared lisa y valores mayores exageran el relieve.</span>
+<span class="ln">function normalesDeAltura(h, ancho, alto, fuerza) {</span>
+<span class="ln">  var datos = new Float32Array(ancho * alto * 3);</span>
+<span class="ln">  var alt = function (i, j) { return h[((j + alto) % alto) * ancho + ((i + ancho) % ancho)]; };</span>
+<span class="ln">  for (var j = 0; j &lt; alto; j++) for (var i = 0; i &lt; ancho; i++) {</span>
+<span class="ln">    var dx = (alt(i + 1, j) - alt(i - 1, j)) * 0.5 * ancho * fuerza / 16;   // pendiente en u</span>
+<span class="ln">    var dy = (alt(i, j + 1) - alt(i, j - 1)) * 0.5 * alto * fuerza / 16;    // pendiente en v</span>
+<span class="ln">    var n = normalizar([-dx, -dy, 1]);</span>
+<span class="ln">    datos.set([n[0] * 0.5 + 0.5, n[1] * 0.5 + 0.5, n[2] * 0.5 + 0.5], (j * ancho + i) * 3);</span>
+<span class="ln">  }</span>
+<span class="ln">  return datos;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// La normal del fragmento: se lee el mapa, se decodifica y se lleva del espacio tangente al del mundo.</span>
+<span class="ln">function normalDelMapa(textura, u, v, T, B, N) {</span>
+<span class="ln">  var c = muestrear(textura, u, v, "bilineal");</span>
+<span class="ln">  var nx = 2 * c[0] - 1, ny = 2 * c[1] - 1, nz = 2 * c[2] - 1;</span>
+<span class="ln">  return normalizar([T[0] * nx + B[0] * ny + N[0] * nz,</span>
+<span class="ln">                     T[1] * nx + B[1] * ny + N[1] * nz,</span>
+<span class="ln">                     T[2] * nx + B[2] * ny + N[2] * nz]);</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 23 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(<code>normalizar</code> es la de <code>mat.js</code>.) Un mapa de normales tiene límites que conviene conocer: la silueta sigue siendo la de la malla, el relieve no proyecta sombras sobre sí mismo y, visto de muy lado, la ilusión se rompe. Y filtrar normales con los <i>mipmaps</i> las aplana (el promedio de normales inclinadas hacia lados distintos es más corto que 1), lo que acaba por suavizar el relieve a lo lejos, que es lo que se quiere.</p></div><figure class="fig fig-esquema" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Esquema de un mapa de normales. A la izquierda, el perfil de una pared con ladrillos, con la altura h dibujada como una línea con salientes y hendiduras, y debajo la geometría real, plana, con la misma normal N en todas partes. En el centro, la codificación de una normal en un texel, rgb igual a n más 1 sobre 2, con el ejemplo de la normal 0, 0, 1 que se guarda como 0,5, 0,5, 1. A la derecha, el efecto con la luz: las caras inclinadas hacia la luz reciben un producto N·L alto y se ven claras, y las inclinadas al lado contrario se ven oscuras, sobre una pared plana."><defs><marker id="a07d5-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a07d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a07d5-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a07d5-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">UN MAPA DE NORMALES</text>
+<text x="20" y="52" class="t t-b" text-anchor="start">Altura h(u) guardada en la imagen</text>
+<path d="M20.0 150.0L50.0 150.0L50.0 120.0L90.0 120.0L90.0 150.0L130.0 150.0L130.0 120.0L170.0 120.0L170.0 150.0L200.0 150.0" class="ln s-red" style="stroke-width:2.2"/>
+<path d="M70 120L70 100" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<path d="M50 135L36 115" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<path d="M90 135L104 115" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<path d="M110 150L110 130" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<path d="M130 135L116 115" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<path d="M170 135L184 115" class="ln s-fis" style="stroke-width:1.6" marker-end="url(#a07d5-fis)"/>
+<text x="20" y="176" class="t t-s t-m" text-anchor="start">las normales del mapa se inclinan</text>
+<text x="20" y="190" class="t t-s t-m" text-anchor="start">en los bordes de los ladrillos</text>
+<text x="20" y="218" class="t t-b" text-anchor="start">Geometría real: un solo plano</text>
+<path d="M20 290L200 290" class="ln" style="stroke-width:2.2"/>
+<path d="M40 290L40 262" class="ln" style="stroke-width:1.4" marker-end="url(#a07d5-ink)"/>
+<path d="M80 290L80 262" class="ln" style="stroke-width:1.4" marker-end="url(#a07d5-ink)"/>
+<path d="M120 290L120 262" class="ln" style="stroke-width:1.4" marker-end="url(#a07d5-ink)"/>
+<path d="M160 290L160 262" class="ln" style="stroke-width:1.4" marker-end="url(#a07d5-ink)"/>
+<text x="20" y="314" class="t t-s t-m" text-anchor="start">la normal geométrica N es la misma</text>
+<text x="20" y="328" class="t t-s t-m" text-anchor="start">en todas partes</text>
+<rect x="270" y="40" width="270" height="330" rx="8" class="caja"/>
+<text x="405" y="64" class="t t-b" text-anchor="middle">Cómo se guarda una normal</text>
+<text x="405" y="92" class="t t-mono t-b" text-anchor="middle">rgb = (n + 1) / 2</text>
+<text x="405" y="112" class="t t-mono" text-anchor="middle">n = 2 · rgb − 1</text>
+<text x="286" y="152" class="t t-s t-mono" text-anchor="start">normal (0; 0; 1)</text>
+<text x="286" y="168" class="t t-s t-mono" text-anchor="start">→ texel (0,5; 0,5; 1)</text>
+<text x="286" y="184" class="t t-s t-m" text-anchor="start">de frente: el color típico</text>
+<text x="286" y="214" class="t t-s t-mono" text-anchor="start">normal (1; 0; 0)</text>
+<text x="286" y="230" class="t t-s t-mono" text-anchor="start">→ texel (1; 0,5; 0,5)</text>
+<text x="286" y="246" class="t t-s t-m" text-anchor="start">inclinada hacia +u</text>
+<text x="286" y="276" class="t t-s t-mono" text-anchor="start">normal (−1; 0; 0)</text>
+<text x="286" y="292" class="t t-s t-mono" text-anchor="start">→ texel (0; 0,5; 0,5)</text>
+<text x="286" y="308" class="t t-s t-m" text-anchor="start">inclinada hacia −u</text>
+<text x="405" y="348" class="t t-s t-m" text-anchor="middle">los datos no pasan por sRGB: son números</text>
+<text x="570" y="52" class="t t-b" text-anchor="start">El efecto con la luz</text>
+<path d="M590 78L626 100" class="ln s-fis" style="stroke-width:1.8" marker-end="url(#a07d5-fis)"/>
+<path d="M660 78L696 100" class="ln s-fis" style="stroke-width:1.8" marker-end="url(#a07d5-fis)"/>
+<path d="M730 78L766 100" class="ln s-fis" style="stroke-width:1.8" marker-end="url(#a07d5-fis)"/>
+<text x="580" y="72" class="t t-s k-fis t-b" text-anchor="start">luz L</text>
+<path d="M580.0 250.0L640.0 230.0L700.0 250.0L760.0 230.0L820.0 250.0" class="ln s-muted" style="stroke-width:2.4"/>
+<path d="M610.0 240.0L599.2 207.7" class="ln s-fis" style="stroke-width:1.8" marker-end="url(#a07d5-fis)"/>
+<text x="610.0" y="276" class="t t-s t-b k-fis" text-anchor="middle">claro</text>
+<path d="M670.0 240.0L680.8 207.7" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a07d5-tra)"/>
+<text x="670.0" y="276" class="t t-s t-b k-tra" text-anchor="middle">oscuro</text>
+<path d="M730.0 240.0L719.2 207.7" class="ln s-fis" style="stroke-width:1.8" marker-end="url(#a07d5-fis)"/>
+<text x="730.0" y="276" class="t t-s t-b k-fis" text-anchor="middle">claro</text>
+<path d="M790.0 240.0L800.8 207.7" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a07d5-tra)"/>
+<text x="790.0" y="276" class="t t-s t-b k-tra" text-anchor="middle">oscuro</text>
+<text x="700" y="316" class="t t-s t-m" text-anchor="middle">la pared es plana; solo cambia la normal</text>
+<text x="700" y="334" class="t t-s t-m" text-anchor="middle">que entra al cálculo de N · L</text>
+<text x="700" y="358" class="t t-s" text-anchor="middle">claro: N · L alto · oscuro: N · L bajo</text>
+</svg></div><figcaption><b>Un mapa de normales.</b> A la izquierda, un corte de una pared con ladrillos: la altura <span class="math">h</span> dibujada como una línea con salientes y hendiduras. Debajo, el mismo corte sin relieve: la geometría real es plana y su normal <span class="math">N</span> es la misma en todas partes. En el centro, la regla de codificación: <span class="math">\mathrm{rgb} = (\mathbf{n} + 1)/2</span>, con <span class="math">(0, 0, 1) \to (0{,}5; 0{,}5; 1)</span>, una inclinación hacia <span class="math">+u</span> y una hacia <span class="math">-u</span>. A la derecha, el efecto: con la luz del mismo lado, los bordes que miran a la luz se aclaran y los que miran al lado contrario se oscurecen, con la pared plana.</figcaption></figure><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Activa el mapa de normales en una pared plana y mueve la luz: el relieve aparece sin agregar triángulos</h3></div><p class="hint">Una pared plana, de solo dos triángulos, vista con la cámara del curso y la luz de la escena en <span class="math">(5; 8; 6)</span>, con el material de la tetera y Blinn-Phong con <span class="math">n = 128</span>. Con el mapa de normales apagado, la pared es lisa. Enciéndelo: aparecen los ladrillos, sin un triángulo más. Mueve la luz con los tres controles (o arrástrala sobre la imagen) y mira cómo el relieve cambia con ella: los bordes que miran a la luz se aclaran y los opuestos se oscurecen. Sube la intensidad del relieve y cambia el patrón. La miniatura del mapa de normales (RGB codificado) muestra lo que está guardado, y la lectura da, para el píxel central, la normal sin mapa, la del mapa y el producto <span class="math">N \cdot L</span> de cada una.</p><style>
+[id="07-lab-2"] .c7b-par{display:grid;grid-template-columns:1fr 130px;gap:10px;align-items:start}
+[id="07-lab-2"] .c7b-par figure{margin:0;display:grid;gap:3px}
+[id="07-lab-2"] .c7b-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-2"] .c7b-par canvas{width:100%;height:auto;display:block;border-radius:6px;border:1px solid var(--line);background:var(--paper);image-rendering:pixelated;touch-action:none}
+[id="07-lab-2"] .c7b-par canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[id="07-lab-2"] .c7b-mapa{display:grid;gap:8px}
+[id="07-lab-2"] .c7b-mapa canvas{touch-action:auto}
+@media (max-width:600px){[id="07-lab-2"] .c7b-par{grid-template-columns:1fr}[id="07-lab-2"] .c7b-mapa{grid-template-columns:130px 1fr;align-items:start}}
+</style>
+<div class="opciones">
+  <label><input type="checkbox" id="c7b-usar"> Usar el mapa de normales</label>
+  <label>Patrón del relieve<select id="c7b-pat">
+    <option value="ladrillos" selected>Ladrillos</option>
+    <option value="bultos">Bultos redondos</option>
+    <option value="olas">Olas</option>
+  </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Intensidad del relieve <output id="c7b-f-o">1,0</output><input id="c7b-f" type="range" min="0" max="3" step="0.1" value="1" aria-label="Intensidad del relieve, de 0 a 3"></label>
+  <label class="ctl">Luz x <output id="c7b-lx-o">5,0</output><input id="c7b-lx" type="range" min="-8" max="8" step="0.5" value="5" aria-label="Posición x de la luz"></label>
+  <label class="ctl">Luz y <output id="c7b-ly-o">8,0</output><input id="c7b-ly" type="range" min="-2" max="12" step="0.5" value="8" aria-label="Posición y de la luz"></label>
+  <label class="ctl">Luz z <output id="c7b-lz-o">6,0</output><input id="c7b-lz" type="range" min="1" max="10" step="0.5" value="6" aria-label="Posición z de la luz"></label>
+</div>
+<div class="c7b-par">
+  <figure><canvas id="c7b-c" width="320" height="240" tabindex="0" role="img" aria-label="Una pared plana iluminada con Blinn-Phong. Arrastra sobre la imagen para mover la luz; con el teclado, las flechas la mueven."></canvas><figcaption id="c7b-cap">La pared (arrastra para mover la luz)</figcaption></figure>
+  <div class="c7b-mapa">
+    <figure><canvas id="c7b-m" width="128" height="128" role="img" aria-label="El mapa de normales codificado como color: rgb igual a (n + 1) / 2"></canvas><figcaption>El mapa de normales (rgb = (n + 1) / 2)</figcaption></figure>
+  </div>
+</div>
+<div class="readout texto" id="c7b-out" aria-live="polite"></div></div></section>
+<section><h2>Mapas de entorno y reflejos baratos</h2><div class="analogia"><b>Imagínalo así</b><p>Un espejo de verdad obliga a mirar toda la sala, y es caro. Una forma más barata es fotografiar una vez la sala entera desde el centro y pegar la foto, como un papel tapiz, en el interior de una caja. Un objeto brillante dentro de la caja no refleja la sala de verdad, sino su foto: para saber qué refleja en cada punto, basta mirar en qué dirección sale el rayo y buscar ese lugar en la caja.</p></div><div class="prose"><p>Un <b>mapa de entorno</b> (<i>environment map</i>) es una textura que guarda lo que se ve <b>en cada dirección</b> desde un punto: el cielo, la sala, el horizonte. Con él se finge un reflejo sin trazar un solo rayo. Para un fragmento de una superficie brillante, con <span class="math">\mathbf{V}</span> de la superficie al ojo y normal <span class="math">\mathbf{n}</span>, se calcula el <b>vector de reflexión</b> <span class="math">\mathbf{R}</span> (el del capítulo 6, la reflexión del rayo que va del ojo al punto) y se usa <span class="math">\mathbf{R}</span> como la <b>dirección de búsqueda</b>: el texel que está en esa dirección es el color del reflejo. Blinn y Newell la presentaron en 1976 con una proyección esférica. La proyección que se usa hoy es el <b>mapa cúbico</b> (<i>cube map</i>): seis imágenes cuadradas, una por cara de un cubo centrado en el origen, que cubren todas las direcciones.</p><p>Dada una dirección <span class="math">\mathbf{d}</span>, la cara es la del eje con mayor valor absoluto, y las otras dos coordenadas, divididas entre ese mayor, dan el UV dentro de la cara:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Mapa cúbico: de una dirección d a (cara, u, v), con la convención de OpenGL.</span>
+<span class="ln">// Las caras son 0:+x 1:-x 2:+y 3:-y 4:+z 5:-z.</span>
+<span class="ln">function caraDelCubo(d) {</span>
+<span class="ln">  var ax = Math.abs(d[0]), ay = Math.abs(d[1]), az = Math.abs(d[2]), cara, sc, tc, ma;</span>
+<span class="ln">  if (ax &gt;= ay &amp;&amp; ax &gt;= az) {</span>
+<span class="ln">    ma = ax;</span>
+<span class="ln">    if (d[0] &gt; 0) { cara = 0; sc = -d[2]; tc = -d[1]; } else { cara = 1; sc = d[2]; tc = -d[1]; }</span>
+<span class="ln">  } else if (ay &gt;= az) {</span>
+<span class="ln">    ma = ay;</span>
+<span class="ln">    if (d[1] &gt; 0) { cara = 2; sc = d[0]; tc = d[2]; } else { cara = 3; sc = d[0]; tc = -d[2]; }</span>
+<span class="ln">  } else {</span>
+<span class="ln">    ma = az;</span>
+<span class="ln">    if (d[2] &gt; 0) { cara = 4; sc = d[0]; tc = -d[1]; } else { cara = 5; sc = -d[0]; tc = -d[1]; }</span>
+<span class="ln">  }</span>
+<span class="ln">  return { cara: cara, u: (sc / ma + 1) / 2, v: (tc / ma + 1) / 2 };</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para la dirección <span class="math">(0, 0, -1)</span>, por ejemplo, la cara es la 5 (<span class="math">-z</span>) y <span class="math">(u, v) = (0{,}5; 0{,}5)</span>: el centro de la cara del fondo. Dentro del sombreador, la GPU hace todo esto en una sola instrucción: <code>texture(uEntorno, R)</code> con un <code>samplerCube</code>.</p><p>El reflejo es un <b>truco</b>, con límites: el mapa se fotografió desde un punto, y vale para ese punto. Una tetera en medio del piso refleja el cielo del mapa, pero no el piso ni su propio pico (no hay autorreflejo), y los objetos cercanos reflejan mal porque el mapa supone que lo reflejado está infinitamente lejos. Para el cielo y para un objeto que se mueve lejos de todo, funciona de maravilla, y es la base de los reflejos de casi todos los videojuegos. Para reflejos exactos se traza el rayo de verdad, que es el <a href="10-trazado-de-rayos.html">capítulo 10</a>; el mismo mapa cúbico sirve ahí como el color del fondo cuando el rayo se escapa de la escena.</p></div><figure class="fig fig-esquema" id="07-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Esquema de un reflejo con mapa cúbico visto en corte. La tetera está en el centro de un cubo con seis caras; el ojo, arriba a la izquierda, mira un punto del tope de la tetera, y desde ahí salen la normal N y el vector reflejado R igual a I menos 2 por I punto N por N. R cruza la cara más x del cubo. A la derecha, la cuenta para la dirección d igual a 0,8, 0,4, menos 0,2: el eje mayor es x, la cara es más x, u vale 0,625 y v vale 0,25."><defs><marker id="a07d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a07d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a07d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">UN REFLEJO CON MAPA CÚBICO (CORTE)</text>
+<rect x="40" y="50" width="340" height="340" rx="0" class="c-red" style="fill-opacity:.12"/>
+<text x="210" y="44" class="t t-s t-b k-red" text-anchor="middle">+y (cielo)</text>
+<text x="210" y="408" class="t t-s t-b k-red" text-anchor="middle">−y (suelo)</text>
+<text x="388" y="224" class="t t-s t-b k-red" text-anchor="start">+x</text>
+<text x="32" y="224" class="t t-s t-b k-red" text-anchor="end">−x</text>
+<text x="210" y="424" class="t t-s t-m" text-anchor="middle">(las caras ±z quedan delante y detrás de la página)</text>
+<circle cx="210" cy="220" r="50" class="c-fis" style="stroke-width:1.6"/>
+<text x="210" y="224" class="t t-s t-b" text-anchor="middle">tetera</text>
+<circle cx="60" cy="110" r="5" class="c-tra" style="stroke-width:1.4"/>
+<text x="70" y="102" class="t t-s t-b" text-anchor="start">ojo</text>
+<path d="M60 110L208 169" class="ln s-tra" style="stroke-width:2" marker-end="url(#a07d6-tra)"/>
+<text x="120" y="134" class="t t-s t-b t-mono" text-anchor="start">I</text>
+<path d="M210 170L210 124" class="ln s-enl" style="stroke-width:2" marker-end="url(#a07d6-enl)"/>
+<text x="218" y="140" class="t t-s t-b t-mono" text-anchor="start">N</text>
+<path d="M210 170L378 102.0" class="ln s-red" style="stroke-width:2.4" marker-end="url(#a07d6-red)"/>
+<text x="300" y="120" class="t t-s t-b t-mono" text-anchor="start">R</text>
+<circle cx="380" cy="102.0" r="4.5" class="c-red" style="stroke-width:1.6"/>
+<text x="372" y="92" class="t t-s t-b" text-anchor="end">texel</text>
+<text x="440" y="64" class="t t-mono t-b" text-anchor="start">R = I − 2 (I · N) N</text>
+<text x="440" y="84" class="t t-s t-m" text-anchor="start">R es la dirección de búsqueda en el cubo.</text>
+<text x="440" y="124" class="t t-b" text-anchor="start">De la dirección a la cara y al UV</text>
+<text x="440" y="150" class="t t-mono" text-anchor="start">d = (0,8; 0,4; −0,2)</text>
+<text x="440" y="174" class="t t-s" text-anchor="start">1. El eje de mayor valor absoluto es x: cara +x.</text>
+<text x="440" y="194" class="t t-s" text-anchor="start">2. Se divide entre ese mayor, 0,8:</text>
+<text x="440" y="214" class="t t-s t-mono" text-anchor="start">   sc = −dz = 0,2 y tc = −dy = −0,4</text>
+<text x="440" y="238" class="t t-s t-mono" text-anchor="start">3. u = (sc / 0,8 + 1) / 2 = 0,625</text>
+<text x="440" y="258" class="t t-s t-mono" text-anchor="start">   v = (tc / 0,8 + 1) / 2 = 0,250</text>
+<text x="440" y="296" class="t t-s t-m" text-anchor="start">Caso límite: d = (0; 0; −1) → cara −z, (u; v) = (0,5; 0,5).</text>
+<text x="440" y="330" class="t t-s t-m" text-anchor="start">El reflejo vale para el punto donde se tomó el mapa:</text>
+<text x="440" y="346" class="t t-s t-m" text-anchor="start">no hay autorreflejo y lo cercano refleja mal.</text>
+</svg></div><figcaption><b>Un reflejo con mapa cúbico.</b> A la izquierda, la tetera en el centro de un cubo transparente con sus seis caras (cielo, suelo y cuatro lados); el ojo mira un punto brillante de la tetera por la dirección <span class="math">I</span>, y desde ahí salen la normal <span class="math">N</span> y el vector reflejado <span class="math">R = I - 2(I \cdot N)N</span>. <span class="math">R</span> cruza la cara <span class="math">+x</span> del cubo. A la derecha, la cuenta: para <span class="math">d = (0{,}8; 0{,}4; -0{,}2)</span> el eje mayor es <span class="math">x</span>, la cara es <span class="math">+x</span>, y <span class="math">u = (-d_z/d_x + 1)/2 = 0{,}625</span>, <span class="math">v = (-d_y/d_x + 1)/2 = 0{,}25</span>.</figcaption></figure><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Cada GPU tiene <b>unidades de textura</b> que hacen el bilineal, el trilineal y el anisotrópico en circuitos dedicados, y las APIs gráficas (WebGL, OpenGL, Vulkan, Direct3D, Metal) los exponen como parámetros del objeto textura: <code>TEXTURE_MIN_FILTER</code>, <code>TEXTURE_MAG_FILTER</code>, <code>generateMipmap</code> y la extensión de anisotropía. Los motores de juego (Unreal, Unity, Godot) generan los <i>mipmaps</i> al importar un asset. Las texturas de un juego se guardan <b>comprimidas</b> en formatos que la GPU descomprime por bloques al leer (BC7, <i>Block Compression 7</i>, en PC; ASTC, <i>Adaptive Scalable Texture Compression</i>, en móviles; ETC2, <i>Ericsson Texture Compression 2</i>, en muchos Android) para gastar menos memoria y menos ancho de banda. Y los materiales modernos son pilas de texturas: color base, normales, rugosidad, metalizado y oclusión, que el capítulo 11 usa con los materiales físicos.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una <b>textura</b> es una imagen de <b>texeles</b> que se lee con las coordenadas <b>UV</b> interpoladas por el rasterizador, y <b>muestrear</b> es contestar «¿qué color hay en este punto?» entre los centros de los texeles. El <b>vecino más cercano</b> da bloques y el <b>bilineal</b> mezcla cuatro texeles y suaviza la magnificación. Cuando un píxel cubre muchos texeles (<b>minificación</b>), cualquier lectura puntual es <i>aliasing</i>: parpadeo y muaré. Los <b><i>mipmaps</b></i> guardan la textura ya promediada a la mitad, a la cuarta parte, y así hasta 1 × 1 (9 niveles, 87.381 texeles, un 33,3 % más), y el <b>LOD</b> <span class="math">\lambda = \log_2 \max(\ell_x, \ell_y)</span> elige el nivel; el <b>trilineal</b> mezcla dos niveles para borrar la frontera, y el <b>anisotrópico</b> muestrea a lo largo de la huella alargada del piso rasante para no borronearlo. Con la misma maquinaria, una textura puede guardar <b>normales</b> (relieve sin triángulos) o servir de <b>mapa de entorno</b> (reflejos baratos). Muestrear bien es filtrar antes.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuántos niveles de <i>mipmap</i> tiene una textura de 256 × 256 y cuántos texeles suman, frente a los de la textura sola?</summary><p>9 niveles, de 256 a 1; suman 87.381 texeles, 21.845 más que los 65.536 del nivel 0, un 33,3 % más.</p></details><details><summary>Los cuatro texeles son <span class="math">a = 0</span>, <span class="math">b = 255</span>, <span class="math">c = 255</span>, <span class="math">d = 0</span> y el punto está en <span class="math">f_x = 0{,}25</span>, <span class="math">f_y = 0{,}75</span>. ¿Cuánto da el bilineal?</summary><p><span class="math">0{,}25 \cdot 0{,}25 \cdot 255 + 0{,}75 \cdot 0{,}75 \cdot 255 = 159{,}375</span>, que se redondea a 159,38.</p></details><details><summary>Un píxel de un piso cubre 8 texeles en <span class="math">x</span> y 2 en <span class="math">y</span>. ¿Qué LOD calcula el filtro isotrópico y cuál el anisotrópico con tope 16?</summary><p>El isotrópico usa el máximo: <span class="math">\log_2 8 = 3</span>. El anisotrópico toma <span class="math">n = \lceil 8/2 \rceil = 4</span> muestras a lo largo del eje de 8 texeles, cada una con <span class="math">\lambda = \log_2(8/4) = 1</span>: nivel 1, que desborda mucho menos.</p></details><details><summary>¿Por qué se hace el promedio de los <i>mipmaps</i> en espacio lineal y no sobre los valores sRGB?</summary><p>Porque la luz se suma en lineal (capítulo 5): el promedio de casillas sRGB 230 y 60 es 145 en los números, pero el de la luz que de verdad llega al ojo es lineal y se codifica como 173; sobre los números el piso lejano se vería demasiado oscuro.</p></details><details><summary>¿Qué dirección <span class="math">\mathbf{d} = (0; 0; 1)</span> da en un mapa cúbico?</summary><p>El eje mayor es <span class="math">+z</span>: cara 4 (<span class="math">+z</span>), con <span class="math">(sc, tc) = (0, 0)</span> y por tanto <span class="math">(u, v) = (0{,}5; 0{,}5)</span>, el centro de esa cara.</p></details><details><summary>¿Por qué un mapa de normales no cambia la silueta de un objeto?</summary><p>Porque no mueve ningún vértice: solo cambia la normal que se usa en el cálculo de la luz; el borde sigue siendo el de la malla. Para cambiar la silueta se necesita desplazamiento real.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo guarda BC7 un bloque de 4 × 4 texeles en solo 16 bytes, y qué se pierde en el camino?<small>Pista: busca «BC7 block compression endpoints indices».</small></li><li>¿Qué son las texturas virtuales o <i>sparse textures</i> y qué problema resuelven para mundos con terrenos gigantes?<small>Pista: busca «sparse virtual texturing megatexture».</small></li><li>¿Qué es el mapeo de paralaje (<i>parallax mapping</i>) y en qué se diferencia del mapa de normales y del de desplazamiento?</li><li>¿Qué es el <b>filtrado EWA</b> (<i>elliptical weighted average</i>) y cómo se compara con el filtrado anisotrópico de la GPU?</li><li>¿Cómo se calcula la tangente de cada vértice a partir de los UV de la malla, y qué es el estándar MikkTSpace?<small>Pista: busca «MikkTSpace tangent space».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://en.wikipedia.org/wiki/Mipmap" target="_blank" rel="noopener">Mipmap, en Wikipedia <small>el origen de los <i>mipmaps</i> (Lance Williams, 1983) y sus variantes, en inglés</small></a><a class="vid" href="https://webgl2fundamentals.org/webgl/lessons/webgl-3d-textures.html" target="_blank" rel="noopener">WebGL2 Fundamentals: texturas <small>cómo se suben y se filtran las texturas en WebGL, con ejemplos, en inglés</small></a><a class="vid" href="https://registry.khronos.org/OpenGL/extensions/EXT/EXT_texture_filter_anisotropic.txt" target="_blank" rel="noopener">Extensión EXT_texture_filter_anisotropic <small>la especificación de Khronos del filtrado anisotrópico, en inglés</small></a><a class="vid" href="https://www.pbr-book.org/" target="_blank" rel="noopener">Physically Based Rendering <small>el libro de Pharr, Jakob y Humphreys, con un capítulo de texturas y de filtrado, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="07-lab-1"]');
+  function $(id){return raiz.querySelector('#c7a-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',');}
+  var W=320,H=240,TAM=256,CAS=2;
+
+  /* ---- De mat.js: color (capítulo 5) ---- */
+  function srgbALineal(c){return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
+  function linealASrgb(c){c=Math.min(Math.max(c,0),1);return c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;}
+  var LUT=new Uint8Array(4097);
+  for(var q=0;q<=4096;q++)LUT[q]=Math.round(linealASrgb(q/4096)*255);
+  function aByte(g){return LUT[Math.min(4096,Math.max(0,Math.round(g*4096)))];}
+
+  /* ---- La textura del capítulo 7: ajedrez de 256 x 256 con 2 x 2 casillas y su pirámide de mipmaps ----
+     El ajedrez es gris (R = G = B), así que el laboratorio guarda y lee un solo canal por texel; con tres canales
+     el código es el del capítulo y el resultado es el mismo. Los lados son potencias de 2: el módulo es una máscara. */
+  var CLARO=srgbALineal(230/255),OSCURO=srgbALineal(60/255);
+  var niv=[];
+  (function(){
+    var d=new Float32Array(TAM*TAM),lado=TAM/CAS;
+    for(var j=0;j<TAM;j++)for(var i=0;i<TAM;i++)d[j*TAM+i]=((Math.floor(i/lado)+Math.floor(j/lado))%2)?OSCURO:CLARO;
+    var n={ancho:TAM,alto:TAM,d:d};niv.push(n);
+    while(n.ancho>1){
+      var a=n.ancho>>1,e=new Float32Array(a*a);
+      for(var y=0;y<a;y++)for(var x=0;x<a;x++)e[y*a+x]=0.25*(n.d[2*y*n.ancho+2*x]+n.d[2*y*n.ancho+2*x+1]+n.d[(2*y+1)*n.ancho+2*x]+n.d[(2*y+1)*n.ancho+2*x+1]);
+      n={ancho:a,alto:a,d:e};niv.push(n);
+    }
+  })();
+  var NIV=niv.length; /* 9 */
+
+  function vecinoNivel(k,u,v){var N=niv[k],m=N.ancho-1;return N.d[((Math.floor(v*N.ancho))&m)*N.ancho+((Math.floor(u*N.ancho))&m)];}
+  function bilinealNivel(k,u,v){
+    var N=niv[k],w=N.ancho,m=w-1,x=u*w-0.5,y=v*w-0.5,i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,d=N.d;
+    var i0=i&m,i1=(i+1)&m,j0=(j&m)*w,j1=((j+1)&m)*w;
+    return (1-fx)*(1-fy)*d[j0+i0]+fx*(1-fy)*d[j0+i1]+(1-fx)*fy*d[j1+i0]+fx*fy*d[j1+i1];
+  }
+  function trilineal(u,v,lod){
+    lod=Math.min(Math.max(lod,0),NIV-1);
+    var l0=Math.floor(lod),l1=Math.min(l0+1,NIV-1),f=lod-l0,a=bilinealNivel(l0,u,v);
+    return l1===l0?a:a+f*(bilinealNivel(l1,u,v)-a);
+  }
+  var ult={lod:0,n:1,lx:0,ly:0};
+  function muestrear(modo,u,v,dux,dvx,duy,dvy,tope){
+    var lx=Math.hypot(dux*TAM,dvx*TAM),ly=Math.hypot(duy*TAM,dvy*TAM),mayor=Math.max(lx,ly),menor=Math.max(Math.min(lx,ly),1e-6);
+    ult.lx=lx;ult.ly=ly;ult.n=1;
+    if(modo==='vecino'){ult.lod=0;return vecinoNivel(0,u,v);}
+    if(modo==='bilineal'){ult.lod=0;return bilinealNivel(0,u,v);}
+    var lod=Math.min(Math.max(Math.log2(mayor),0),NIV-1);
+    if(modo==='mipmap'){var k=Math.round(lod);ult.lod=k;return bilinealNivel(k,u,v);}
+    if(modo==='trilineal'){ult.lod=lod;return trilineal(u,v,lod);}
+    var n=Math.max(1,Math.min(Math.ceil(mayor/menor),tope));
+    var ex=lx>=ly?dux:duy,ey=lx>=ly?dvx:dvy;
+    lod=Math.min(Math.max(Math.log2(mayor/n),0),NIV-1);ult.lod=lod;ult.n=n;
+    var s=0;
+    for(var k2=0;k2<n;k2++){var t=(k2+0.5)/n-0.5;s+=trilineal(u+ex*t,v+ey*t,lod);}
+    return s/n;
+  }
+
+  /* ---- La cámara del curso y el piso: del píxel al (u, v) ---- */
+  var cam={};
+  function camara(h){
+    var ex=0,ey=h,ez=9,ox=0,oy=1.5,oz=0;
+    var fx=ox-ex,fy=oy-ey,fz=oz-ez,lf=Math.hypot(fx,fy,fz);fx/=lf;fy/=lf;fz/=lf;            /* hacia adelante (-z de la vista) */
+    var rx=fy*0-fz*1,ry=fz*0-fx*0,rz=fx*1-fy*0;var lr=Math.hypot(rx,ry,rz);rx/=lr;ry/=lr;rz/=lr; /* derecha = adelante x arriba */
+    var ux=ry*fz-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy-ry*fx;                                         /* arriba = derecha x adelante */
+    var t=Math.tan(45*Math.PI/360);
+    cam={ex:ex,ey:ey,ez:ez,fx:fx,fy:fy,fz:fz,rx:rx,ry:ry,rz:rz,ux:ux,uy:uy,uz:uz,t:t,ah:t*W/H};
+  }
+  var gU=0,gV=0,gT=0;
+  function hitUV(cx,cy){ /* cx, cy: coordenadas de pantalla en píxeles (el centro del píxel (i, j) es (i + 0,5; j + 0,5)) */
+    var sx=(cx/W*2-1)*cam.ah,sy=(1-cy/H*2)*cam.t;
+    var dx=cam.fx+sx*cam.rx+sy*cam.ux,dy=cam.fy+sx*cam.ry+sy*cam.uy,dz=cam.fz+sx*cam.rz+sy*cam.uz;
+    if(dy>=-1e-9)return false;
+    var t=-cam.ey/dy,x=cam.ex+t*dx,z=cam.ez+t*dz;
+    if(x<-10||x>10||z<-10||z>10)return false;
+    gU=(x+10)/2;gV=(z+10)/2;gT=t*Math.hypot(dx,dy,dz);
+    return true;
+  }
+  /* u, v y sus derivadas por píxel (lo que la GPU saca de los cuadritos de 2 x 2): diferencia con el vecino de la derecha y el de abajo */
+  var D={u:0,v:0,dux:0,dvx:0,duy:0,dvy:0,dist:0};
+  function derivadas(i,j){
+    if(!hitUV(i+0.5,j+0.5))return false;
+    var u=gU,v=gV,dist=gT;
+    if(hitUV(i+1.5,j+0.5)){D.dux=gU-u;D.dvx=gV-v;}else if(hitUV(i-0.5,j+0.5)){D.dux=u-gU;D.dvx=v-gV;}else{D.dux=0;D.dvx=0;}
+    if(hitUV(i+0.5,j+1.5)){D.duy=gU-u;D.dvy=gV-v;}else if(hitUV(i+0.5,j-0.5)){D.duy=u-gU;D.dvy=v-gV;}else{D.duy=0;D.dvy=0;}
+    D.u=u;D.v=v;D.dist=dist;
+    return true;
+  }
+
+  /* ---- La referencia: supermuestreo de 6 x 6 del ajedrez ideal (sin textura, por paridad) ---- */
+  var ref=new Uint8Array(W*H),refH=-1,SS=6;
+  function calcularRef(){
+    for(var j=0;j<H;j++)for(var i=0;i<W;i++){
+      var s=0,n=0;
+      for(var b=0;b<SS;b++)for(var a=0;a<SS;a++){
+        if(hitUV(i+(a+0.5)/SS,j+(b+0.5)/SS)){n++;s+=((Math.floor(gU*CAS)+Math.floor(gV*CAS))&1)?OSCURO:CLARO;}
+      }
+      /* la fracción del píxel que no es piso (el borde del piso) se mezcla con el cielo; aquí solo cuentan los píxeles enteros de piso */
+      ref[j*W+i]=n===SS*SS?aByte(s/n):0;
+    }
+  }
+
+  var SKY=[170,200,235];
+  var paleta=[];
+  (function(){for(var k=0;k<NIV;k++){var h=240-k*30,c=0.9,x=c*(1-Math.abs(((h/60)%2)-1)),r,g,b;
+    var hh=h/60;if(hh<1){r=c;g=x;b=0;}else if(hh<2){r=x;g=c;b=0;}else if(hh<3){r=0;g=c;b=x;}else if(hh<4){r=0;g=x;b=c;}else{r=x;g=0;b=c;}
+    paleta.push([Math.round((r+0.1)*255),Math.round((g+0.1)*255),Math.round((b+0.1)*255)]);}})();
+
+  var c0=$('c0'),c1=$('c1'),x0=c0.getContext('2d'),x1=c1.getContext('2d');
+  var base=null,sonda=[160,160];
+
+  function pintarRef(){
+    var im=x1.createImageData(W,H),d=im.data;
+    for(var p=0;p<W*H;p++){var o=p*4;if(ref[p]){d[o]=d[o+1]=d[o+2]=ref[p];}else{d[o]=SKY[0];d[o+1]=SKY[1];d[o+2]=SKY[2];}d[o+3]=255;}
+    x1.putImageData(im,0,0);
+  }
+  var NOMBRES={vecino:'vecino más cercano',bilineal:'bilineal',mipmap:'mipmap (nivel más cercano)',trilineal:'trilineal',aniso:'anisotrópico'};
+  var LECTURAS={vecino:1,bilineal:4,mipmap:4,trilineal:8};
+
+  function renderizar(){
+    try{
+      var h=+$('h').value,modo=$('modo').value,tope=+$('aniso').value,col=$('col').checked;
+      $('h-o').textContent=nf(h,1);
+      $('aniso').disabled=modo!=='aniso';
+      camara(h);
+      if(refH!==h){calcularRef();refH=h;pintarRef();}
+      var t0=performance.now();
+      var im=x0.createImageData(W,H),d=im.data,err=0,nPiso=0,lodSum=0,lecturas=0;
+      for(var j=0;j<H;j++)for(var i=0;i<W;i++){
+        var o=(j*W+i)*4;
+        if(!derivadas(i,j)){d[o]=SKY[0];d[o+1]=SKY[1];d[o+2]=SKY[2];d[o+3]=255;continue;} /* cielo */
+        var g=muestrear(modo,D.u,D.v,D.dux,D.dvx,D.duy,D.dvy,tope),b=aByte(g);
+        if(!ref[j*W+i]){d[o]=d[o+1]=d[o+2]=b;d[o+3]=255;continue;} /* borde del piso: se dibuja, pero no cuenta en el error */
+        if(col){var pc=paleta[Math.min(NIV-1,Math.round(ult.lod))];var m=0.55+0.45*(b/255);d[o]=pc[0]*m;d[o+1]=pc[1]*m;d[o+2]=pc[2]*m;}
+        else{d[o]=d[o+1]=d[o+2]=b;}
+        d[o+3]=255;
+        err+=Math.abs(b-ref[j*W+i]);nPiso++;lodSum+=ult.lod;
+        lecturas+=modo==='aniso'?ult.n*8:LECTURAS[modo];
+      }
+      x0.putImageData(im,0,0);
+      base=im;
+      var ms=performance.now()-t0;
+      $('ley').hidden=!col;
+      if(col){var s='';for(var k=0;k<NIV;k++)s+='<span><i style="background:rgb('+paleta[k].join(',')+')"></i>nivel '+k+'</span>';$('ley').innerHTML=s;}
+      tabla(modo,tope);
+      var e=nPiso?err/nPiso:0;
+      informar(modo,tope,e,nPiso,lecturas/Math.max(nPiso,1),lodSum/Math.max(nPiso,1),ms);
+      marcar();
+    }catch(ex){
+      $('out').innerHTML='<span>Algo falló al dibujar ('+String(ex&&ex.message||ex).slice(0,120)+'). Cambia un control para reintentar.</span>';
+    }
+  }
+  function tabla(modo,tope){
+    var filas=[239,160,102],s='<tr><th>Píxel de la columna central</th><th>Distancia al ojo</th><th>Huella (texeles)</th><th>LOD λ</th><th>Anisotropía</th></tr>';
+    filas.forEach(function(j){
+      if(derivadas(160,j)){
+        var lx=Math.hypot(D.dux*TAM,D.dvx*TAM),ly=Math.hypot(D.duy*TAM,D.dvy*TAM),my=Math.max(lx,ly),me=Math.max(Math.min(lx,ly),1e-6);
+        s+='<tr><td>(160, '+j+')</td><td>'+nf(D.dist,1)+'</td><td>'+nf(lx,1)+' × '+nf(ly,1)+'</td><td>'+nf(Math.max(Math.log2(my),0),1)+'</td><td>'+nf(my/me,1)+' : 1</td></tr>';
+      }else s+='<tr><td>(160, '+j+')</td><td colspan="4">no cae sobre el piso con esta altura de cámara</td></tr>';
+    });
+    $('t').innerHTML=s;
+  }
+  function informar(modo,tope,e,nPiso,lec,lodMedio,ms){
+    ultimoError=e;ultimoPiso=nPiso;ultimoLec=lec;ultimoLod=lodMedio;ultimoMs=ms;
+    var px=sonda[0],py=sonda[1],txt='';
+    if(derivadas(px,py)){
+      var g=muestrear(modo,D.u,D.v,D.dux,D.dvx,D.duy,D.dvy,tope),lx=ult.lx,ly=ult.ly,l=ult.lod,n=ult.n;
+      txt=' El píxel ('+px+', '+py+') está a '+nf(D.dist,1)+' unidades del ojo: su huella en la textura mide '+nf(lx,1)+' × '+nf(ly,1)+' texeles ('+nf(lx*ly,0)+' texeles en total), el LOD es '+nf(Math.max(Math.log2(Math.max(lx,ly)),0),1)+
+        (modo==='vecino'||modo==='bilineal'?' y este filtro siempre lee el nivel 0, así que de esos texeles lee '+(modo==='vecino'?'uno solo':'cuatro')+'.':
+         modo==='mipmap'?' y toca el nivel '+l+'.':modo==='trilineal'?' y mezcla los niveles '+Math.floor(l)+' y '+Math.min(NIV-1,Math.floor(l)+1)+'.':
+         ' y toma '+n+' muestra'+(n===1?'':'s')+' a lo largo de la huella, cada una con el nivel '+nf(l,1)+'.')+' Valor: sRGB '+aByte(g)+' (referencia '+(ref[py*W+px]||'—')+').';
+    }else txt=' El píxel ('+px+', '+py+') no cae sobre el piso: pulsa otro.';
+    $('out').innerHTML='<span><b>Filtrado '+NOMBRES[modo]+(modo==='aniso'?' con tope '+tope+'×':'')+'.</b> Error medio frente a la referencia: '+nf(e,1)+' de 255 sobre '+nf(nPiso,0)+' píxeles del piso; lecturas de texel por píxel: '+nf(lec,1)+' en promedio; LOD medio '+nf(lodMedio,1)+'. Dibujado en '+nf(ms,0)+' ms.'+txt+'</span>';
+  }
+  function marcar(){
+    if(!base)return;
+    x0.putImageData(base,0,0);
+    var px=sonda[0],py=sonda[1];
+    x0.save();x0.lineWidth=1;x0.strokeStyle='#ff2d55';x0.beginPath();
+    x0.moveTo(px-6+0.5,py+0.5);x0.lineTo(px-2+0.5,py+0.5);x0.moveTo(px+3+0.5,py+0.5);x0.lineTo(px+7+0.5,py+0.5);
+    x0.moveTo(px+0.5,py-6+0.5);x0.lineTo(px+0.5,py-2+0.5);x0.moveTo(px+0.5,py+3+0.5);x0.lineTo(px+0.5,py+7+0.5);
+    x0.stroke();x0.restore();
+  }
+  function actualizarSonda(){
+    var modo=$('modo').value,tope=+$('aniso').value;
+    informar(modo,tope,ultimoError,ultimoPiso,ultimoLec,ultimoLod,ultimoMs);marcar();
+  }
+  var ultimoError=0,ultimoPiso=0,ultimoLec=0,ultimoLod=0,ultimoMs=0;
+
+  function sondaDesdeEvento(ev){
+    var r=c0.getBoundingClientRect();
+    sonda=[Math.min(W-1,Math.max(0,Math.floor((ev.clientX-r.left)/r.width*W))),Math.min(H-1,Math.max(0,Math.floor((ev.clientY-r.top)/r.height*H)))];
+    actualizarSonda();
+  }
+  c0.addEventListener('click',sondaDesdeEvento);
+  c0.addEventListener('keydown',function(ev){
+    var dx=0,dy=0;
+    if(ev.key==='ArrowLeft')dx=-1;else if(ev.key==='ArrowRight')dx=1;else if(ev.key==='ArrowUp')dy=-1;else if(ev.key==='ArrowDown')dy=1;else return;
+    ev.preventDefault();
+    var paso=ev.shiftKey?10:1;
+    sonda=[Math.min(W-1,Math.max(0,sonda[0]+dx*paso)),Math.min(H-1,Math.max(0,sonda[1]+dy*paso))];
+    actualizarSonda();
+  });
+  ['modo','aniso','col'].forEach(function(id){$(id).addEventListener('change',renderizar);});
+  $('h').addEventListener('input',renderizar);
+  renderizar();
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="07-lab-2"]');
+  function $(id){return raiz.querySelector('#c7b-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',');}
+  var W=320,H=240,TM=128;
+
+  /* ---- De mat.js ---- */
+  function srgbALineal(c){return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
+  function linealASrgb(c){c=Math.min(Math.max(c,0),1);return c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;}
+  function normalizar(a){var l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+  function punto(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+
+  /* ---- Material de la tetera (capítulo 6): difuso #D9773B, ka = 0,1, ks = 0,5, Blinn-Phong n = 128; la luz de la escena ---- */
+  var KD=[srgbALineal(217/255),srgbALineal(119/255),srgbALineal(59/255)],KA=0.1,KS=0.5,NB=128;
+  var OJO=[0,4,9],OBJ=[0,1.5,0];
+  var cam=(function(){
+    var f=normalizar([OBJ[0]-OJO[0],OBJ[1]-OJO[1],OBJ[2]-OJO[2]]);
+    var r=normalizar([f[1]*0-f[2]*1,f[2]*0-f[0]*0,f[0]*1-f[1]*0]);
+    var u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+    var t=Math.tan(45*Math.PI/360);
+    return {f:f,r:r,u:u,t:t,ah:t*W/H};
+  })();
+  function rayo(cx,cy){ /* cx, cy en píxeles (el centro del píxel (i, j) es (i + 0,5; j + 0,5)) */
+    var sx=(cx/W*2-1)*cam.ah,sy=(1-cy/H*2)*cam.t;
+    return [cam.f[0]+sx*cam.r[0]+sy*cam.u[0],cam.f[1]+sx*cam.r[1]+sy*cam.u[1],cam.f[2]+sx*cam.r[2]+sy*cam.u[2]];
+  }
+
+  /* ---- El mapa de normales: de una imagen de alturas (capítulo 7, normalesDeAltura) ---- */
+  function alturas(patron){
+    var h=new Float32Array(TM*TM);
+    function suave(a,b,x){var t=Math.min(Math.max((x-a)/(b-a),0),1);return t*t*(3-2*t);}
+    for(var j=0;j<TM;j++)for(var i=0;i<TM;i++){
+      var v=0;
+      if(patron==='ladrillos'){
+        var fila=Math.floor(j/32),x=(i+(fila%2)*32)%64,y=j%32;      /* ladrillos de 64 x 32 texeles, hiladas desfasadas */
+        var d=Math.min(x,63-x,y,31-y);                               /* distancia al borde del ladrillo */
+        v=suave(1.5,4.5,d)*(0.95+0.05*Math.sin(i*0.17+j*0.23));
+      }else if(patron==='bultos'){
+        var cx=(i%32)-15.5,cy=(j%32)-15.5,r=Math.hypot(cx,cy);
+        v=r<13?Math.sqrt(1-(r/13)*(r/13)):0;
+      }else{
+        v=0.5+0.5*Math.sin(i/TM*Math.PI*2*3)*Math.sin(j/TM*Math.PI*2*3);
+      }
+      h[j*TM+i]=v;
+    }
+    return h;
+  }
+  function normalesDeAltura(h,ancho,alto,fuerza){
+    var datos=new Float32Array(ancho*alto*3);
+    var alt=function(i,j){return h[((j+alto)%alto)*ancho+((i+ancho)%ancho)];};
+    for(var j=0;j<alto;j++)for(var i=0;i<ancho;i++){
+      var dx=(alt(i+1,j)-alt(i-1,j))*0.5*ancho*fuerza/16;
+      var dy=(alt(i,j+1)-alt(i,j-1))*0.5*alto*fuerza/16;
+      var n=normalizar([-dx,-dy,1]);
+      var k=(j*ancho+i)*3;datos[k]=n[0]*0.5+0.5;datos[k+1]=n[1]*0.5+0.5;datos[k+2]=n[2]*0.5+0.5;
+    }
+    return datos;
+  }
+  var mapa=null,mapaClave='';
+  function prepararMapa(){
+    var clave=$('pat').value+'|'+$('f').value;
+    if(clave===mapaClave)return;
+    mapaClave=clave;
+    mapa=normalesDeAltura(alturas($('pat').value),TM,TM,+$('f').value);
+    var cx=$('m').getContext('2d'),im=cx.createImageData(TM,TM);
+    for(var p=0;p<TM*TM;p++){im.data[p*4]=mapa[p*3]*255;im.data[p*4+1]=mapa[p*3+1]*255;im.data[p*4+2]=mapa[p*3+2]*255;im.data[p*4+3]=255;}
+    cx.putImageData(im,0,0);
+  }
+  var nM=[0,0,1];
+  function normalDelMapa(u,v){ /* bilineal con repetición; devuelve la normal en el espacio tangente (decodificada) */
+    var x=u*TM-0.5,y=v*TM-0.5,i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,m=TM-1;
+    var i0=i&m,i1=(i+1)&m,j0=(j&m)*TM,j1=((j+1)&m)*TM,k;
+    var w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+    for(k=0;k<3;k++)nM[k]=2*(w00*mapa[(j0+i0)*3+k]+w10*mapa[(j0+i1)*3+k]+w01*mapa[(j1+i0)*3+k]+w11*mapa[(j1+i1)*3+k])-1;
+    return normalizar(nM);
+  }
+
+  /* ---- La pared: el plano z = 0, normal (0, 0, 1); u crece con x y v crece hacia abajo (hacia -y) ---- */
+  var T=[1,0,0],B=[0,-1,0],N=[0,0,1],ESC=4; /* una repetición del mapa cubre 4 unidades */
+  var out=[0,0,0];
+  function sombrear(P,n,luz){
+    var L=normalizar([luz[0]-P[0],luz[1]-P[1],luz[2]-P[2]]),V=normalizar([OJO[0]-P[0],OJO[1]-P[1],OJO[2]-P[2]]);
+    var H2=normalizar([L[0]+V[0],L[1]+V[1],L[2]+V[2]]);
+    var nl=Math.max(punto(n,L),0),nh=nl>0?Math.pow(Math.max(punto(n,H2),0),NB):0;
+    for(var c=0;c<3;c++)out[c]=KA*KD[c]+KD[c]*nl+KS*nh;
+    return nl;
+  }
+  var cv=$('c'),cx=cv.getContext('2d');
+  var luz=[5,8,6];
+  function aByte(c){return Math.round(linealASrgb(c)*255);}
+  function renderizar(){
+    try{
+      luz=[+$('lx').value,+$('ly').value,+$('lz').value];
+      $('lx-o').textContent=nf(luz[0],1);$('ly-o').textContent=nf(luz[1],1);$('lz-o').textContent=nf(luz[2],1);
+      $('f-o').textContent=nf(+$('f').value,1);
+      prepararMapa();
+      var usar=$('usar').checked,im=cx.createImageData(W,H),d=im.data;
+      for(var j=0;j<H;j++)for(var i=0;i<W;i++){
+        var dr=rayo(i+0.5,j+0.5),t=-OJO[2]/dr[2],P=[OJO[0]+t*dr[0],OJO[1]+t*dr[1],0],n=N;
+        if(usar){
+          var nt=normalDelMapa(P[0]/ESC,-P[1]/ESC);
+          n=normalizar([T[0]*nt[0]+B[0]*nt[1]+N[0]*nt[2],T[1]*nt[0]+B[1]*nt[1]+N[1]*nt[2],T[2]*nt[0]+B[2]*nt[1]+N[2]*nt[2]]);
+        }
+        sombrear(P,n,luz);
+        var o=(j*W+i)*4;d[o]=aByte(out[0]);d[o+1]=aByte(out[1]);d[o+2]=aByte(out[2]);d[o+3]=255;
+      }
+      cx.putImageData(im,0,0);
+      marcarLuz();
+      informar();
+    }catch(ex){
+      $('out').innerHTML='<span>Algo falló al dibujar ('+String(ex&&ex.message||ex).slice(0,120)+'). Cambia un control para reintentar.</span>';
+    }
+  }
+  function proyectar(p){ /* de un punto del mundo a píxeles; null si queda detrás de la cámara */
+    var q=[p[0]-OJO[0],p[1]-OJO[1],p[2]-OJO[2]],z=punto(q,cam.f);
+    if(z<=0.01)return null;
+    var x=punto(q,cam.r)/(z*cam.ah),y=punto(q,cam.u)/(z*cam.t);
+    return [(x+1)/2*W,(1-y)/2*H];
+  }
+  var visible=true;
+  function marcarLuz(){
+    var s=proyectar(luz);visible=!!s&&s[0]>=0&&s[0]<W&&s[1]>=0&&s[1]<H;
+    if(!visible)return;
+    cx.save();cx.lineWidth=2;cx.strokeStyle='#ffffff';cx.fillStyle='#ffd23f';
+    cx.beginPath();cx.arc(s[0],s[1],6,0,Math.PI*2);cx.fill();cx.stroke();
+    cx.lineWidth=1;cx.strokeStyle='#000000';cx.beginPath();cx.arc(s[0],s[1],7.5,0,Math.PI*2);cx.stroke();cx.restore();
+  }
+  function informar(){
+    /* el píxel central: la normal sin mapa y con mapa, y el producto N · L de cada una */
+    var dr=rayo(160,120),t=-OJO[2]/dr[2],P=[OJO[0]+t*dr[0],OJO[1]+t*dr[1],0];
+    var L=normalizar([luz[0]-P[0],luz[1]-P[1],luz[2]-P[2]]);
+    var nt=normalDelMapa(P[0]/ESC,-P[1]/ESC),n2=normalizar([T[0]*nt[0]+B[0]*nt[1]+N[0]*nt[2],T[1]*nt[0]+B[1]*nt[1]+N[1]*nt[2],T[2]*nt[0]+B[2]*nt[1]+N[2]*nt[2]]);
+    var nl0=punto(N,L),nl1=punto(n2,L),usar=$('usar').checked;
+    var f=function(v){return '('+nf(v[0],2)+'; '+nf(v[1],2)+'; '+nf(v[2],2)+')';};
+    $('out').innerHTML='<span><b>'+(usar?'Con el mapa de normales: el relieve aparece sin agregar triángulos.':'Sin el mapa: la pared es lisa, dos triángulos y una sola normal.')+'</b> La luz está en ('+nf(luz[0],1)+'; '+nf(luz[1],1)+'; '+nf(luz[2],1)+')'+(visible?'':' (fuera del encuadre)')+'. En el píxel central, el punto de la pared es ('+nf(P[0],2)+'; '+nf(P[1],2)+'; 0): la normal de la malla es (0; 0; 1) y N · L = '+nf(nl0,3)+'; la que da el mapa es '+f(n2)+' y N · L = '+nf(nl1,3)+(nl1>nl0?', más alto: ese punto mira un poco más hacia la luz.':nl1<nl0?', más bajo: ese punto mira un poco al lado contrario de la luz.':'.')+(usar?'':' Enciende el mapa para ver la diferencia.')+'</span>';
+  }
+  /* arrastrar la luz sobre la imagen: se mueve en el plano z de la luz */
+  function arrastrar(ev){
+    var r=cv.getBoundingClientRect(),px=(ev.clientX-r.left)/r.width*W,py=(ev.clientY-r.top)/r.height*H;
+    var dr=rayo(px,py),lz=+$('lz').value,t=(lz-OJO[2])/dr[2];
+    if(!(t>0))return;
+    var x=OJO[0]+t*dr[0],y=OJO[1]+t*dr[1];
+    $('lx').value=Math.round(Math.min(8,Math.max(-8,x))*2)/2;$('ly').value=Math.round(Math.min(12,Math.max(-2,y))*2)/2;
+    renderizar();
+  }
+  var activo=false;
+  cv.addEventListener('pointerdown',function(ev){activo=true;try{cv.setPointerCapture(ev.pointerId);}catch(e){}arrastrar(ev);});
+  cv.addEventListener('pointermove',function(ev){if(activo)arrastrar(ev);});
+  cv.addEventListener('pointerup',function(){activo=false;});
+  cv.addEventListener('pointercancel',function(){activo=false;});
+  cv.addEventListener('keydown',function(ev){
+    var dx=0,dy=0;
+    if(ev.key==='ArrowLeft')dx=-0.5;else if(ev.key==='ArrowRight')dx=0.5;else if(ev.key==='ArrowUp')dy=0.5;else if(ev.key==='ArrowDown')dy=-0.5;else return;
+    ev.preventDefault();
+    $('lx').value=Math.min(8,Math.max(-8,+$('lx').value+dx));$('ly').value=Math.min(12,Math.max(-2,+$('ly').value+dy));
+    renderizar();
+  });
+  ['usar','pat'].forEach(function(id){$(id).addEventListener('change',renderizar);});
+  ['f','lx','ly','lz'].forEach(function(id){$(id).addEventListener('input',renderizar);});
+  renderizar();
+})();
+</script>
+</body>
+</html>

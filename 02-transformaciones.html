@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Transformaciones · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="transformaciones">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 13</span><h1>Transformaciones y coordenadas homogéneas</h1><p class="lede">Para colocar la tetera en la escena hay que moverla, girarla y a veces agrandarla, y hacerlo millones de veces por segundo con una sola operación. Este capítulo muestra cómo: escala, rotación y cizalla son matrices; la traslación, que no lo es, se vuelve una matriz con un truco de una coordenada más; y una cadena de movimientos es un producto de matrices, cuyo orden decide el resultado. Después vienen tres consecuencias: las normales que necesitan otra matriz, los brazos articulados que heredan los movimientos del hombro, y las rotaciones en 3D con sus ángulos de Euler, su bloqueo del cardán y los cuaterniones que lo evitan.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Transformaciones lineales en 2D y 3D: escala, rotación y cizalla</h2><div class="analogia"><b>Imagínalo así</b><p>Imagina un dibujo hecho con tinta sobre una lámina de goma transparente. Si estiras la lámina a lo ancho, el dibujo se ensancha; si la giras sobre un clavo, el dibujo gira; si empujas el borde superior hacia un lado, se inclina. Todas estas deformaciones tienen algo en común: el clavo, el origen, no se mueve, y las líneas rectas siguen siendo rectas.</p></div><div class="prose"><p>Una <b>transformación lineal</b> (<i>linear transformation</i>) es una función <span class="math">T</span> que lleva puntos a puntos y respeta la suma y la multiplicación por un número: <span class="math">T(a\,u + b\,v) = a\,T(u) + b\,T(v)</span>. En la práctica significa dos cosas: el <b>origen no se mueve</b>, <span class="math">T(0) = 0</span>, y las rectas paralelas siguen paralelas. Toda transformación lineal de <span class="math">n</span> dimensiones se escribe como una <b>matriz</b> <span class="math">n \times n</span>: el punto <span class="math">p</span> es un <b>vector columna</b> (<i>column vector</i>) y su imagen es el producto <span class="math">p' = M\,p</span>. (El repaso de vectores y matrices está en <a href="https://aaramirez.github.io/mate/05-matrices.html" target="_blank" rel="noopener">Mate para ML</a>, y la teoría completa en <a href="https://aaramirez.github.io/mate-algebra-lineal/temario.html" target="_blank" rel="noopener">Álgebra lineal</a>.) Las tres básicas, en 2D, son:</p><ul><li><b>Escala</b> (<i>scaling</i>): multiplica cada coordenada por un factor. Con factores <span class="math">(s_x, s_y)</span> la matriz es diagonal. Si <span class="math">s_x = s_y</span> es una escala <b>uniforme</b>; si no, estira el objeto.</li><li><b>Rotación</b> (<i>rotation</i>): gira alrededor del origen un ángulo <span class="math">\theta</span>, en sentido antihorario cuando <span class="math">y</span> apunta hacia arriba.</li><li><b>Cizalla</b> (<i>shear</i>): desplaza cada punto en proporción a su otra coordenada: <span class="math">x' = x + k\,y</span>. Inclina un rectángulo hasta volverlo paralelogramo, como una pila de cartas empujada por arriba.</li></ul><div class="math-display">S = \begin{pmatrix} s_x &amp; 0 \\ 0 &amp; s_y \end{pmatrix}, \qquad R(\theta) = \begin{pmatrix} \cos\theta &amp; -\sin\theta \\ \sin\theta &amp; \cos\theta \end{pmatrix}, \qquad H = \begin{pmatrix} 1 &amp; k \\ 0 &amp; 1 \end{pmatrix}.</div></div><figure class="fig fig-esquema" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 880 380" style="min-width:800px" role="img" aria-label="Tres transformaciones lineales del plano aplicadas a una letra F, con el original en gris. Escala (1,5; 0,5): la F se estira a lo ancho y se achata a lo alto, con la matriz de filas (1,5; 0) y (0; 0,5). Rotación de 30 grados: la F gira alrededor del origen, con la matriz de filas (0,866; −0,5) y (0,5; 0,866). Cizalla en x con factor 0,6: la F se inclina a la derecha, con la matriz de filas (1; 0,6) y (0; 1). En todas el origen queda en su lugar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d1-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRANSFORMACIONES LINEALES EN 2D: UNA MATRIZ DE 2 × 2 MUEVE CADA PUNTO</text>
+<rect x="10" y="40" width="205" height="300" rx="8" class="caja"/>
+<text x="20" y="62" class="t t-b" text-anchor="start">Original</text>
+<text x="20" y="78" class="t t-xs t-m" text-anchor="start">la letra F</text>
+<path d="M20 255L200 255" class="ln" style="opacity:.5"/>
+<path d="M25 260L25 95" class="ln" style="opacity:.5"/>
+<path d="M25 255L45.8 255L45.8 213.4L77 213.4L77 192.6L45.8 192.6L45.8 171.8L87.4 171.8L87.4 151L25 151z" class="c-tra"/>
+<circle cx="25" cy="255" r="3" class="caja" style="fill:var(--ink)"/>
+<text x="20" y="286" class="t t-s t-mono" text-anchor="start">| 1  0 |</text>
+<text x="20" y="302" class="t t-s t-mono" text-anchor="start">| 0  1 |  (identidad)</text>
+<rect x="220" y="40" width="205" height="300" rx="8" class="caja"/>
+<text x="230" y="62" class="t t-b" text-anchor="start">Escala (1,5; 0,5)</text>
+<text x="230" y="78" class="t t-xs t-m" text-anchor="start">estira en x, achata en y</text>
+<path d="M230 255L410 255" class="ln" style="opacity:.5"/>
+<path d="M235 260L235 95" class="ln" style="opacity:.5"/>
+<path d="M235 255L255.8 255L255.8 213.4L287 213.4L287 192.6L255.8 192.6L255.8 171.8L297.4 171.8L297.4 151L235 151z" class="caja" style="fill:var(--grid);stroke:var(--muted);stroke-dasharray:3 3"/>
+<path d="M235 255L266.2 255L266.2 234.2L313 234.2L313 223.8L266.2 223.8L266.2 213.4L328.6 213.4L328.6 203L235 203z" class="c-red"/>
+<circle cx="235" cy="255" r="3" class="caja" style="fill:var(--ink)"/>
+<text x="230" y="286" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  1,50   0,00 |</text>
+<text x="230" y="302" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  0,00   0,50 |</text>
+<rect x="480" y="40" width="205" height="300" rx="8" class="caja"/>
+<text x="490" y="62" class="t t-b" text-anchor="start">Rotación de 30°</text>
+<text x="490" y="78" class="t t-xs t-m" text-anchor="start">gira alrededor del origen</text>
+<path d="M490 255L670 255" class="ln" style="opacity:.5"/>
+<path d="M495 260L495 95" class="ln" style="opacity:.5"/>
+<path d="M495 255L515.8 255L515.8 213.4L547 213.4L547 192.6L515.8 192.6L515.8 171.8L557.4 171.8L557.4 151L495 151z" class="caja" style="fill:var(--grid);stroke:var(--muted);stroke-dasharray:3 3"/>
+<path d="M495 255L513.01 244.6L492.21 208.57L519.23 192.97L508.83 174.96L481.81 190.56L471.41 172.55L507.44 151.75L497.04 133.73L443 164.93z" class="c-enl"/>
+<circle cx="495" cy="255" r="3" class="caja" style="fill:var(--ink)"/>
+<text x="490" y="286" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  0,87  −0,50 |</text>
+<text x="490" y="302" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  0,50   0,87 |</text>
+<rect x="640" y="40" width="205" height="300" rx="8" class="caja"/>
+<text x="650" y="62" class="t t-b" text-anchor="start">Cizalla en x (0,6)</text>
+<text x="650" y="78" class="t t-xs t-m" text-anchor="start">x' = x + 0,6 · y</text>
+<path d="M650 255L830 255" class="ln" style="opacity:.5"/>
+<path d="M655 260L655 95" class="ln" style="opacity:.5"/>
+<path d="M655 255L675.8 255L675.8 213.4L707 213.4L707 192.6L675.8 192.6L675.8 171.8L717.4 171.8L717.4 151L655 151z" class="caja" style="fill:var(--grid);stroke:var(--muted);stroke-dasharray:3 3"/>
+<path d="M655 255L675.8 255L700.76 213.4L731.96 213.4L744.44 192.6L713.24 192.6L725.72 171.8L767.32 171.8L779.8 151L717.4 151z" class="c-fis"/>
+<circle cx="655" cy="255" r="3" class="caja" style="fill:var(--ink)"/>
+<text x="650" y="286" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  1,00   0,60 |</text>
+<text x="650" y="302" class="t t-s t-mono" text-anchor="start" xml:space="preserve">|  0,00   1,00 |</text>
+<text x="20" y="362" class="t t-s t-m" text-anchor="start">Todas dejan el origen donde está: por eso la traslación no se puede escribir así (siguiente sección).</text>
+</svg></div><figcaption><b>Transformaciones lineales en 2D.</b> Cuatro recuadros con una letra F: la original, y la misma F después de una escala de (1,5; 0,5), de una rotación de 30° y de una cizalla en x con factor 0,6. La F original aparece en gris detrás de las demás. Debajo de cada una, su matriz de 2 × 2. En todas, el origen queda en su lugar.</figcaption></figure><div class="prose"><p>En <b>3D</b> la idea es igual con matrices de <span class="math">3 \times 3</span>. La escala suma un factor para <span class="math">z</span>. La rotación se hace <b>alrededor de un eje</b>: la rotación de <span class="math">\theta</span> alrededor del eje <span class="math">y</span> deja <span class="math">y</span> quieta y gira <span class="math">x</span> y <span class="math">z</span> entre sí:</p><div class="math-display">R_y(\theta) = \begin{pmatrix} \cos\theta &amp; 0 &amp; \sin\theta \\ 0 &amp; 1 &amp; 0 \\ -\sin\theta &amp; 0 &amp; \cos\theta \end{pmatrix}.</div><p>Esta es la que posa a la tetera del curso: su <b>matriz de modelo</b> (<i>model matrix</i>) es <span class="math">R_y(30^\circ)</span>, un giro de 30° sobre el eje vertical. Si <span class="math">\theta = 30^\circ</span>, <span class="math">\cos\theta = 0{,}866</span> y <span class="math">\sin\theta = 0{,}5</span>. Aplicada a la punta del pico, de coordenadas <span class="math">(3{,}525;\ 2{,}494;\ 0{,}250)</span>, da <span class="math">x' = 0{,}866 \cdot 3{,}525 + 0{,}5 \cdot 0{,}250 = 3{,}178</span>, la <span class="math">y</span> queda en <span class="math">2{,}494</span> y <span class="math">z' = -0{,}5 \cdot 3{,}525 + 0{,}866 \cdot 0{,}250 = -1{,}546</span>: el punto (3,178; 2,494; −1,546) del viaje del capítulo anterior. Las convenciones del curso son las de WebGL: sistema de <b>mano derecha</b> (con el pulgar en <span class="math">+x</span> y el índice en <span class="math">+y</span>, el dedo medio apunta hacia <span class="math">+z</span>), <span class="math">y</span> hacia arriba, y rotaciones positivas <b>antihorarias</b> vistas desde el extremo positivo del eje.</p></div></section>
+<section><h2>La traslación no es lineal: coordenadas homogéneas y matrices de 4×4</h2><div class="analogia"><b>Imagínalo así</b><p>Una lámina clavada por un punto, el origen, solo puede estirarse, girar o inclinarse alrededor del clavo; correrla de lugar exige sacar el clavo. Hay un truco: poner la lámina en un piso de arriba, a una altura fija, y inclinar ese piso. Visto desde arriba, el dibujo se desliza, y es una inclinación (una operación lineal) de un espacio con una dimensión más. Eso es la cuarta coordenada.</p></div><div class="prose"><p>Hay un problema: <b>trasladar no es una transformación lineal</b>. Sumar un desplazamiento <span class="math">t</span> a todos los puntos manda el origen a <span class="math">t</span>, y ya no cumple <span class="math">T(0) = 0</span>; por eso ninguna matriz de <span class="math">3 \times 3</span> puede trasladar. Sería incómodo: escalar y rotar serían multiplicaciones, pero trasladar sería una suma, y componer varias cosas mezclaría las dos operaciones.</p><p>La salida estándar es agregar una <b>cuarta coordenada</b>, <span class="math">w</span>. Un punto <span class="math">(x, y, z)</span> se escribe como <span class="math">(x, y, z, 1)</span> y se llama su representación en <b>coordenadas homogéneas</b> (<i>homogeneous coordinates</i>). Con ellas, la traslación sí es una multiplicación, ahora con matrices de <span class="math">4 \times 4</span>:</p><div class="math-display">\begin{pmatrix} 1 &amp; 0 &amp; 0 &amp; t_x \\ 0 &amp; 1 &amp; 0 &amp; t_y \\ 0 &amp; 0 &amp; 1 &amp; t_z \\ 0 &amp; 0 &amp; 0 &amp; 1 \end{pmatrix} \begin{pmatrix} x \\ y \\ z \\ 1 \end{pmatrix} = \begin{pmatrix} x + t_x \\ y + t_y \\ z + t_z \\ 1 \end{pmatrix}.</div><p>La última columna, multiplicada por el <span class="math">1</span> de <span class="math">w</span>, suma el desplazamiento. Y las rotaciones y escalas caben en el mismo molde: su matriz de <span class="math">3 \times 3</span> va en la esquina superior izquierda, la última columna queda en ceros, y la última fila es <span class="math">(0, 0, 0, 1)</span>. Así <b>todas</b> las transformaciones afines (<i>affine transformations</i>; las que conservan rectas y paralelismo) son matrices de <span class="math">4 \times 4</span> de la misma forma.</p></div><figure class="fig fig-esquema" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 880 400" style="min-width:780px" role="img" aria-label="Anatomía de una matriz de 4 por 4 en coordenadas homogéneas. El bloque de 3 por 3 de arriba a la izquierda guarda la escala, la rotación y la cizalla; la última columna, en sus tres primeras filas, guarda la traslación; la última fila es siempre 0, 0, 0, 1. A la derecha, la traslación de (3; 0; 0): un punto (1; 0; 0; 1) se mueve a (4; 0; 0; 1), pero un vector (1; 0; 0; 0), con w igual a 0, no cambia." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d2-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">COORDENADAS HOMOGÉNEAS: LA TRASLACIÓN TAMBIÉN ES UNA MULTIPLICACIÓN</text>
+<rect x="40" y="70" width="60" height="60" rx="6" class="c-red"/>
+<text x="70" y="108" class="t t-b" text-anchor="middle">a</text>
+<rect x="104" y="70" width="60" height="60" rx="6" class="c-red"/>
+<text x="134" y="108" class="t t-b" text-anchor="middle">b</text>
+<rect x="168" y="70" width="60" height="60" rx="6" class="c-red"/>
+<text x="198" y="108" class="t t-b" text-anchor="middle">c</text>
+<rect x="232" y="70" width="60" height="60" rx="6" class="c-enl"/>
+<text x="262" y="108" class="t t-b" text-anchor="middle">tx</text>
+<rect x="40" y="134" width="60" height="60" rx="6" class="c-red"/>
+<text x="70" y="172" class="t t-b" text-anchor="middle">d</text>
+<rect x="104" y="134" width="60" height="60" rx="6" class="c-red"/>
+<text x="134" y="172" class="t t-b" text-anchor="middle">e</text>
+<rect x="168" y="134" width="60" height="60" rx="6" class="c-red"/>
+<text x="198" y="172" class="t t-b" text-anchor="middle">f</text>
+<rect x="232" y="134" width="60" height="60" rx="6" class="c-enl"/>
+<text x="262" y="172" class="t t-b" text-anchor="middle">ty</text>
+<rect x="40" y="198" width="60" height="60" rx="6" class="c-red"/>
+<text x="70" y="236" class="t t-b" text-anchor="middle">g</text>
+<rect x="104" y="198" width="60" height="60" rx="6" class="c-red"/>
+<text x="134" y="236" class="t t-b" text-anchor="middle">h</text>
+<rect x="168" y="198" width="60" height="60" rx="6" class="c-red"/>
+<text x="198" y="236" class="t t-b" text-anchor="middle">i</text>
+<rect x="232" y="198" width="60" height="60" rx="6" class="c-enl"/>
+<text x="262" y="236" class="t t-b" text-anchor="middle">tz</text>
+<rect x="40" y="262" width="60" height="60" rx="6" class="c-fis"/>
+<text x="70" y="300" class="t t-b" text-anchor="middle">0</text>
+<rect x="104" y="262" width="60" height="60" rx="6" class="c-fis"/>
+<text x="134" y="300" class="t t-b" text-anchor="middle">0</text>
+<rect x="168" y="262" width="60" height="60" rx="6" class="c-fis"/>
+<text x="198" y="300" class="t t-b" text-anchor="middle">0</text>
+<rect x="232" y="262" width="60" height="60" rx="6" class="c-fis"/>
+<text x="262" y="300" class="t t-b" text-anchor="middle">1</text>
+<text x="40" y="342" class="t t-s" text-anchor="start">Bloque 3 × 3 (rojo): escala, rotación y cizalla.</text>
+<text x="40" y="358" class="t t-s" text-anchor="start">Última columna (verde): la traslación (tx, ty, tz).</text>
+<text x="40" y="374" class="t t-s" text-anchor="start">Última fila (naranja): 0 0 0 1, para que w no cambie.</text>
+<text x="400" y="60" class="t t-b" text-anchor="start">Ejemplo: T = traslación (3; 0; 0)</text>
+<text x="400" y="92" class="t t-mono" text-anchor="start">| 1  0  0  3 |</text>
+<text x="400" y="112" class="t t-mono" text-anchor="start">| 0  1  0  0 |</text>
+<text x="400" y="132" class="t t-mono" text-anchor="start">| 0  0  1  0 |</text>
+<text x="400" y="152" class="t t-mono" text-anchor="start">| 0  0  0  1 |</text>
+<text x="400" y="190" class="t t-b" text-anchor="start">Un punto (w = 1):</text>
+<text x="400" y="210" class="t t-s t-mono" text-anchor="start">T · (1; 0; 0; 1) = (1 + 3; 0; 0; 1)</text>
+<text x="400" y="226" class="t t-s t-mono" text-anchor="start" xml:space="preserve">                = (4; 0; 0; 1)   se movió</text>
+<text x="400" y="262" class="t t-b" text-anchor="start">Un vector (w = 0):</text>
+<text x="400" y="282" class="t t-s t-mono" text-anchor="start">T · (1; 0; 0; 0) = (1 + 0; 0; 0; 0)</text>
+<text x="400" y="298" class="t t-s t-mono" text-anchor="start" xml:space="preserve">                = (1; 0; 0; 0)   no cambió</text>
+<rect x="400" y="318" width="440" height="52" rx="6" class="caja"/>
+<text x="412" y="338" class="t t-s" text-anchor="start">Una dirección no tiene posición: trasladarla no la cambia.</text>
+<text x="412" y="356" class="t t-s" text-anchor="start">Con w = 0 la última columna se multiplica por cero.</text>
+</svg></div><figcaption><b>Anatomía de una matriz de 4 × 4.</b> A la izquierda, la matriz con sus tres zonas: el bloque de 3 × 3 de arriba a la izquierda (escala, rotación y cizalla), la última columna con la traslación (tx, ty, tz) y la última fila 0, 0, 0, 1. A la derecha, el ejemplo de la traslación (3; 0; 0): un punto (1; 0; 0; 1) pasa a (4; 0; 0; 1), pero un vector (1; 0; 0; 0), con w = 0, no cambia.</figcaption></figure><div class="prose"><p>La cuarta coordenada tiene otro uso. Con <span class="math">w = 1</span> el objeto es un <b>punto</b>: tiene posición, y la traslación lo mueve. Con <span class="math">w = 0</span> es un <b>vector</b> o una dirección: una flecha sin posición, a la que trasladar no le hace nada, porque la última columna se multiplica por cero. Es la distinción correcta: la diferencia de dos puntos es un vector (<span class="math">1 - 1 = 0</span>) y un punto más un vector es un punto (<span class="math">1 + 0 = 1</span>). En el capítulo 3 aparece un tercer valor: la proyección en perspectiva produce <span class="math">w \neq 1</span> y hay que <b>dividir entre <span class="math">w</span></b> para volver a tres coordenadas; esa división es la que hace que lo lejano se vea más chico.</p><h3>Las matrices en código</h3><p>El renderizador del curso guarda cada matriz <span class="math">4 \times 4</span> como un <code>Float32Array</code> de 16 números <b>por columnas</b>, como pide WebGL: el elemento de la fila <code>f</code> y la columna <code>c</code> es <code>m[c * 4 + f]</code>. Por eso la traslación está en las posiciones 12, 13 y 14, la cuarta columna. Estas son las funciones de <code>mat.js</code>, el archivo de matrices que usa todo el curso:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }</span>
+<span class="ln">function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }</span>
+<span class="ln">function escala(sx, sy, sz) { var m = identidad(); m[0] = sx; m[5] = sy; m[10] = sz; return m; }</span>
+<span class="ln">function rotacionY(a) { // a en radianes</span>
+<span class="ln">  var m = identidad(), c = Math.cos(a), s = Math.sin(a);</span>
+<span class="ln">  m[0] = c; m[2] = -s; m[8] = s; m[10] = c;</span>
+<span class="ln">  return m;</span>
+<span class="ln">}</span>
+<span class="ln">function mul(a, b) { // a · b</span>
+<span class="ln">  var r = new Float32Array(16);</span>
+<span class="ln">  for (var c = 0; c &lt; 4; c++) for (var f = 0; f &lt; 4; f++) {</span>
+<span class="ln">    var s = 0;</span>
+<span class="ln">    for (var k = 0; k &lt; 4; k++) s += a[k * 4 + f] * b[c * 4 + k];</span>
+<span class="ln">    r[c * 4 + f] = s;</span>
+<span class="ln">  }</span>
+<span class="ln">  return r;</span>
+<span class="ln">}</span>
+<span class="ln">function aplicar(m, p) { // m · (x, y, z, w); p de 4 componentes</span>
+<span class="ln">  var r = [0, 0, 0, 0];</span>
+<span class="ln">  for (var f = 0; f &lt; 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3];</span>
+<span class="ln">  return r;</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 22 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(<code>mat.js</code> incluye también <code>rotacionX</code>, <code>rotacionZ</code>, la transpuesta y la inversa.) Con ellas se escribe la primera pieza del <i>pipeline</i> del capítulo 1, la función que aplica una matriz a un vértice. Se queda con cuatro componentes porque, a partir del capítulo 3, la cuarta ya no será siempre 1:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function transformarVertice(m, p) { // p = [x, y, z] es un punto, así que w = 1</span>
+<span class="ln">  return aplicar(m, [p[0], p[1], p[2], 1]); // devuelve [x', y', z', w']</span>
+<span class="ln">}</span>
+<span class="ln">var modelo = rotacionY(30 * Math.PI / 180);                 // la pose de la tetera</span>
+<span class="ln">transformarVertice(modelo, [3.525, 2.49375, 0.25]);         // ≈ [3,178; 2,494; −1,546; 1]</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div></section>
+<section><h2>Componer transformaciones: el orden importa</h2><div class="analogia"><b>Imagínalo así</b><p>Para ir de casa a una tienda a dos cuadras al norte, «caminar dos cuadras al norte y girar a la derecha» y «girar a la derecha y caminar dos cuadras al norte» te dejan en lugares distintos. Cada instrucción actúa sobre el resultado de la anterior, y por eso el orden es parte de lo que se dice.</p></div><div class="prose"><p>La gran ventaja de que todas sean matrices es que <b>una cadena de transformaciones es una sola matriz</b>: el producto. Si primero se aplica <span class="math">S</span> y luego <span class="math">R</span> y luego <span class="math">T</span> a un punto, el resultado es <span class="math">T\,(R\,(S\,p)) = (T\,R\,S)\,p</span>. Así, el producto <span class="math">M = T\,R\,S</span> se calcula <b>una vez</b> y se aplica a los 1.568 vértices de la tetera, en lugar de tres transformaciones por vértice.</p><p>Hay que fijarse en cómo se lee: <b>de derecha a izquierda</b>. En <span class="math">T\,R\,S\,p</span>, lo más cercano al punto es la escala, que se aplica primero; la traslación, la más lejana, se aplica al final. El producto de matrices <b>no es conmutativo</b>: <span class="math">T\,R\,S \neq S\,R\,T</span>, y es la fuente más frecuente de errores en gráficos («mi objeto sale volando»).</p><p>Un ejemplo con números. Sea <span class="math">p = (1; 0; 0)</span>, <span class="math">T</span> la traslación de <span class="math">(3; 0; 0)</span>, <span class="math">R</span> la rotación de 90° alrededor de <span class="math">z</span> y <span class="math">S</span> la escala 2:</p><ul><li><span class="math">T\,R\,S\,p</span>: la escala lleva <span class="math">p</span> a <span class="math">(2; 0; 0)</span>, la rotación a <span class="math">(0; 2; 0)</span> y la traslación a <b><span class="math">(3; 2; 0)</span></b>.</li><li><span class="math">S\,R\,T\,p</span>: la traslación lleva <span class="math">p</span> a <span class="math">(4; 0; 0)</span>, la rotación a <span class="math">(0; 4; 0)</span> y la escala a <b><span class="math">(0; 8; 0)</span></b>.</li></ul></div><figure class="fig fig-comparacion" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 880 440" style="min-width:780px" role="img" aria-label="El orden de las transformaciones importa. Con el punto p = (1; 0; 0), una traslación de (3; 0; 0), una rotación de 90 grados en z y una escala de 2. T por R por S por p: primero se escala a (2; 0; 0), luego se rota a (0; 2; 0) y al final se traslada a (3; 2; 0). S por R por T por p: primero se traslada a (4; 0; 0), luego se rota a (0; 4; 0) y al final se escala a (0; 8; 0)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d3-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL ORDEN IMPORTA: LA CADENA SE LEE DE DERECHA A IZQUIERDA</text>
+<rect x="20" y="40" width="410" height="390" rx="8" class="caja"/>
+<text x="32" y="64" class="t t-b" text-anchor="start">T · R · S · p  (primero escala, luego rota, al final traslada)</text>
+<path d="M48 384L390 384" class="ln" style="opacity:.5"/>
+<path d="M60 392L60 94" class="ln" style="opacity:.5"/>
+<path d="M60 381L60 387" class="ln"/>
+<text x="60" y="400" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M88 381L88 387" class="ln"/>
+<path d="M116 381L116 387" class="ln"/>
+<text x="116" y="400" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M144 381L144 387" class="ln"/>
+<path d="M172 381L172 387" class="ln"/>
+<text x="172" y="400" class="t t-xs t-m" text-anchor="middle">4</text>
+<path d="M200 381L200 387" class="ln"/>
+<path d="M228 381L228 387" class="ln"/>
+<text x="228" y="400" class="t t-xs t-m" text-anchor="middle">6</text>
+<path d="M256 381L256 387" class="ln"/>
+<path d="M284 381L284 387" class="ln"/>
+<text x="284" y="400" class="t t-xs t-m" text-anchor="middle">8</text>
+<path d="M312 381L312 387" class="ln"/>
+<path d="M340 381L340 387" class="ln"/>
+<text x="340" y="400" class="t t-xs t-m" text-anchor="middle">10</text>
+<path d="M368 381L368 387" class="ln"/>
+<path d="M57 384L63 384" class="ln"/>
+<path d="M57 356L63 356" class="ln"/>
+<path d="M57 328L63 328" class="ln"/>
+<text x="52" y="331" class="t t-xs t-m" text-anchor="end">2</text>
+<path d="M57 300L63 300" class="ln"/>
+<path d="M57 272L63 272" class="ln"/>
+<text x="52" y="275" class="t t-xs t-m" text-anchor="end">4</text>
+<path d="M57 244L63 244" class="ln"/>
+<path d="M57 216L63 216" class="ln"/>
+<text x="52" y="219" class="t t-xs t-m" text-anchor="end">6</text>
+<path d="M57 188L63 188" class="ln"/>
+<path d="M57 160L63 160" class="ln"/>
+<text x="52" y="163" class="t t-xs t-m" text-anchor="end">8</text>
+<path d="M57 132L63 132" class="ln"/>
+<path d="M88 384L116 384" class="ln s-red" style="stroke-width:2" marker-end="url(#a02d3-red)"/>
+<path d="M116 384L60 328" class="ln s-red" style="stroke-width:2" marker-end="url(#a02d3-red)"/>
+<path d="M60 328L144 328" class="ln s-red" style="stroke-width:2" marker-end="url(#a02d3-red)"/>
+<circle cx="88" cy="384" r="5" class="c-red"/>
+<text x="80" y="372" class="t t-s t-b" text-anchor="end">p (1; 0)</text>
+<circle cx="116" cy="384" r="5" class="c-red"/>
+<text x="124" y="372" class="t t-s t-b" text-anchor="start">S: (2; 0)</text>
+<circle cx="60" cy="328" r="5" class="c-red"/>
+<text x="70" y="320" class="t t-s t-b" text-anchor="start">R: (0; 2)</text>
+<circle cx="144" cy="328" r="5" class="c-red"/>
+<text x="154" y="320" class="t t-s t-b" text-anchor="start">T: (3; 2)</text>
+<rect x="430" y="40" width="410" height="390" rx="8" class="caja"/>
+<text x="442" y="64" class="t t-b" text-anchor="start">S · R · T · p  (primero traslada, luego rota, al final escala)</text>
+<path d="M458 384L800 384" class="ln" style="opacity:.5"/>
+<path d="M470 392L470 94" class="ln" style="opacity:.5"/>
+<path d="M470 381L470 387" class="ln"/>
+<text x="470" y="400" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M498 381L498 387" class="ln"/>
+<path d="M526 381L526 387" class="ln"/>
+<text x="526" y="400" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M554 381L554 387" class="ln"/>
+<path d="M582 381L582 387" class="ln"/>
+<text x="582" y="400" class="t t-xs t-m" text-anchor="middle">4</text>
+<path d="M610 381L610 387" class="ln"/>
+<path d="M638 381L638 387" class="ln"/>
+<text x="638" y="400" class="t t-xs t-m" text-anchor="middle">6</text>
+<path d="M666 381L666 387" class="ln"/>
+<path d="M694 381L694 387" class="ln"/>
+<text x="694" y="400" class="t t-xs t-m" text-anchor="middle">8</text>
+<path d="M722 381L722 387" class="ln"/>
+<path d="M750 381L750 387" class="ln"/>
+<text x="750" y="400" class="t t-xs t-m" text-anchor="middle">10</text>
+<path d="M778 381L778 387" class="ln"/>
+<path d="M467 384L473 384" class="ln"/>
+<path d="M467 356L473 356" class="ln"/>
+<path d="M467 328L473 328" class="ln"/>
+<text x="462" y="331" class="t t-xs t-m" text-anchor="end">2</text>
+<path d="M467 300L473 300" class="ln"/>
+<path d="M467 272L473 272" class="ln"/>
+<text x="462" y="275" class="t t-xs t-m" text-anchor="end">4</text>
+<path d="M467 244L473 244" class="ln"/>
+<path d="M467 216L473 216" class="ln"/>
+<text x="462" y="219" class="t t-xs t-m" text-anchor="end">6</text>
+<path d="M467 188L473 188" class="ln"/>
+<path d="M467 160L473 160" class="ln"/>
+<text x="462" y="163" class="t t-xs t-m" text-anchor="end">8</text>
+<path d="M467 132L473 132" class="ln"/>
+<path d="M498 384L582 384" class="ln s-fis" style="stroke-width:2" marker-end="url(#a02d3-fis)"/>
+<path d="M582 384L470 272" class="ln s-fis" style="stroke-width:2" marker-end="url(#a02d3-fis)"/>
+<path d="M470 272L470 160" class="ln s-fis" style="stroke-width:2" marker-end="url(#a02d3-fis)"/>
+<circle cx="498" cy="384" r="5" class="c-fis"/>
+<text x="490" y="372" class="t t-s t-b" text-anchor="end">p (1; 0)</text>
+<circle cx="582" cy="384" r="5" class="c-fis"/>
+<text x="590" y="372" class="t t-s t-b" text-anchor="start">T: (4; 0)</text>
+<circle cx="470" cy="272" r="5" class="c-fis"/>
+<text x="480" y="264" class="t t-s t-b" text-anchor="start">R: (0; 4)</text>
+<circle cx="470" cy="160" r="5" class="c-fis"/>
+<text x="480" y="152" class="t t-s t-b" text-anchor="start">S: (0; 8)</text>
+</svg></div><figcaption><b>El orden importa.</b> Dos planos con los mismos tres pasos aplicados en orden distinto al punto p = (1; 0). A la izquierda, T·R·S·p: de (1; 0) a (2; 0) por la escala, a (0; 2) por la rotación y a (3; 2) por la traslación. A la derecha, S·R·T·p: de (1; 0) a (4; 0) por la traslación, a (0; 4) por la rotación y a (0; 8) por la escala. Con los mismos tres ingredientes, el punto termina en lugares muy distintos.</figcaption></figure><div class="prose"><p>En código, con las funciones de arriba, queda así (los resultados salen con un pequeño error de redondeo de 32 bits):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var T = traslacion(3, 0, 0), R = rotacionZ(Math.PI / 2), S = escala(2, 2, 2);</span>
+<span class="ln">var TRS = mul(T, mul(R, S));               // se aplica primero S</span>
+<span class="ln">var SRT = mul(S, mul(R, T));               // se aplica primero T</span>
+<span class="ln">transformarVertice(TRS, [1, 0, 0]);       // [3, 2, 0, 1]</span>
+<span class="ln">transformarVertice(SRT, [1, 0, 0]);       // [0, 8, 0, 1]</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La regla práctica de casi todo programa gráfico es la que usa la tetera del curso: el orden «<b>escalar, rotar, trasladar</b>», <span class="math">M = T\,R\,S</span>. Primero se da forma al objeto alrededor de su propio origen, luego se orienta, y al final se coloca en el mundo. Si se traslada antes de rotar, la rotación gira el objeto alrededor del origen del mundo y lo lleva por un arco, no sobre sí mismo.</p></div><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Compón traslación, rotación y escala en distinto orden y mira el resultado y la matriz producto</h3></div><p class="hint">Elige uno de los seis órdenes y mueve los controles. La F gris es la original; en azul está el resultado del orden elegido, con las posiciones intermedias punteadas; en naranja, el del orden inverso. Con los valores iniciales, T · R · S · p = (3; 2; 0) y S · R · T · p = (0; 8; 0). Mira cómo cambia la matriz producto, y qué columnas toca cada transformación. Pon la traslación en 0: rotar y escalar de forma uniforme sí conmutan, y el orden deja de importar. O pon la rotación en 0° y la escala en 1 a la vez, con lo que solo queda la traslación.</p><style>
+[id="02-lab-1"] .c2a-cv{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+[id="02-lab-1"] table.c2a-t{border-collapse:collapse;font:500 .85rem var(--f-mono);margin:0 auto}
+[id="02-lab-1"] table.c2a-t td{border:1px solid var(--line);padding:3px 9px;text-align:right}
+[id="02-lab-1"] .c2a-fila{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:760px){[id="02-lab-1"] .c2a-fila{grid-template-columns:minmax(0,1fr)}}
+[id="02-lab-1"] .c2a-mat h4{margin:0 0 6px;font:700 .78rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Orden de la cadena (se lee de derecha a izquierda)<select id="c2a-ord">
+    <option value="TRS" selected>T · R · S (escala primero)</option>
+    <option value="TSR">T · S · R</option>
+    <option value="RTS">R · T · S</option>
+    <option value="RST">R · S · T</option>
+    <option value="STR">S · T · R</option>
+    <option value="SRT">S · R · T (traslada primero)</option>
+  </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Traslación en x <output id="c2a-tx-o">3</output><input id="c2a-tx" type="range" min="-5" max="5" step="0.5" value="3"></label>
+  <label class="ctl">Rotación en z (grados) <output id="c2a-an-o">90</output><input id="c2a-an" type="range" min="-180" max="180" step="5" value="90"></label>
+  <label class="ctl">Escala uniforme <output id="c2a-es-o">2</output><input id="c2a-es" type="range" min="0.25" max="3" step="0.25" value="2"></label>
+</div>
+<div class="c2a-fila">
+  <canvas class="c2a-cv" id="c2a-cv" role="img" aria-label="Plano con una letra F y el punto p en (1; 0) transformados paso a paso por la cadena elegida"></canvas>
+  <div class="c2a-mat">
+    <h4 id="c2a-mt">Matriz producto M = T · R · S</h4>
+    <table class="c2a-t" id="c2a-m" aria-label="Matriz de 4 por 4 producto de la cadena"></table>
+  </div>
+</div>
+<div class="legend">
+  <span><i style="background:var(--muted)"></i>la F original</span>
+  <span><i style="background:var(--c-red)"></i>resultado del orden elegido</span>
+  <span><i style="background:var(--c-fis)"></i>resultado del orden inverso</span>
+</div>
+<div class="readout texto" id="c2a-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mira en el navegador las mismas matrices de la sección con CSS</h3></div><p>Los navegadores usan matrices de 4 × 4 por columnas, igual que el renderizador del curso: la propiedad <code>transform</code> de CSS (<i>Cascading Style Sheets</i>, hojas de estilo en cascada) es una cadena de transformaciones. No instala nada.</p><ol class="steps"><li><span>Abre una pestaña en blanco (<code>about:blank</code>) y la consola de las herramientas de desarrollo (F12 o Ctrl+Mayús+J; en macOS, Cmd+Opción+J).</span></li><li><span>Pega este código y pulsa Intro. Crea un elemento, le pone la cadena de CSS en el orden de la sección (CSS lee de derecha a izquierda, como las matrices) y pide la matriz resultante:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const e = document.createElement("div");</span>
+<span class="ln">document.body.append(e);</span>
+<span class="ln">e.style.transform = "translate(3px, 0) rotate(90deg) scale(2)";</span>
+<span class="ln">console.log("T·R·S:", getComputedStyle(e).transform);</span>
+<span class="ln">e.style.transform = "scale(2) rotate(90deg) translate(3px, 0)";</span>
+<span class="ln">console.log("S·R·T:", getComputedStyle(e).transform);</span>
+<span class="ln">e.style.transform = "rotateY(30deg)";</span>
+<span class="ln">console.log("Ry 30°:", getComputedStyle(e).transform);</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Compara con las matrices del capítulo.</span></li></ol><p><b>Qué observar:</b> <code>T·R·S</code> da <code>matrix(0, 2, -2, 0, 3, 0)</code>: son las columnas de la matriz del capítulo, la primera <code>(0; 2)</code>, la segunda <code>(-2; 0)</code> y la traslación <code>(3; 0)</code> al final; y <code>S·R·T</code> da <code>matrix(0, 2, -2, 0, 0, 6)</code>, con la traslación en otro lugar, aunque la parte de rotación y escala es la misma (en CSS el eje y apunta hacia abajo y las unidades son píxeles, así que la figura se ve girada, pero la aritmética es la del capítulo). Para <code>rotateY(30deg)</code> el navegador escribe <code>matrix3d(0.866025, 0, -0.5, 0, 0, 1, 0, 0, 0.5, 0, 0.866025, 0, 0, 0, 0, 1)</code>: los 16 números en el <b>mismo orden por columnas</b> de <code>mat.js</code>, y reconoces el coseno y el seno de 30° en las posiciones 0, 2, 8 y 10.</p></div></section>
+<section><h2>Puntos, vectores y normales: por qué las normales se transforman con la inversa transpuesta</h2><div class="analogia"><b>Imagínalo así</b><p>Un globo con un dibujo de flechas perpendiculares a la superficie, las «agujas» de un erizo, se aplasta: la superficie se achata, y si las agujas se achataran con ella, quedarían inclinadas y dejarían de ser perpendiculares. Para que sigan perpendiculares tienen que hacer lo contrario de lo que hace la superficie: estirarse donde ella se achata.</p></div><div class="prose"><p>Los vértices se transforman con <span class="math">M</span>. Pero cada vértice de la tetera guarda también una <b>normal</b> (<i>normal</i>), la flecha de largo 1 que sale perpendicular a la superficie, y de ella dependerá toda la luz del capítulo 6. Una normal es una <b>dirección</b>, así que su <span class="math">w</span> es 0, y se ignora la traslación. La pregunta es qué matriz le toca.</p><p>La respuesta intuitiva, usar la misma <span class="math">M</span>, es <b>incorrecta</b> cuando la matriz incluye una escala que no es uniforme (o una cizalla). Un caso con números: una superficie con tangente <span class="math">t = (1; -1; 0)</span> y normal <span class="math">n = (1; 1; 0)</span>, que cumplen <span class="math">t \cdot n = 0</span>. Se aplica una escala <span class="math">(2; 1; 1)</span>. La tangente, un vector sobre la superficie, se transforma bien con <span class="math">M</span>: da <span class="math">(2; -1; 0)</span>. Pero la normal con <span class="math">M</span> da <span class="math">(2; 1; 0)</span>, y su producto punto (<i>dot product</i>) con la tangente es <span class="math">2 \cdot 2 + 1 \cdot (-1) = 3</span>: <b>ya no son perpendiculares</b>.</p></div><figure class="fig fig-esquema" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 880 400" style="min-width:780px" role="img" aria-label="Por qué las normales no se transforman con la misma matriz que los puntos. A la izquierda, una superficie con tangente (1; −1) y normal (1; 1), perpendiculares. A la derecha, después de una escala (2; 1; 1): la tangente pasa a (2; −1); la normal transformada con la misma matriz M da (2; 1), que ya no es perpendicular a la tangente (producto punto 3); con la inversa transpuesta da (0,5; 1), que sí lo es (producto punto 0)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d4-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">NORMALES: CON UNA ESCALA NO UNIFORME, LA MATRIZ DEL OBJETO LAS DEFORMA</text>
+<rect x="15" y="40" width="410" height="300" rx="8" class="caja"/>
+<text x="30" y="62" class="t t-b" text-anchor="start">Antes (sin transformar)</text>
+<rect x="435" y="40" width="430" height="300" rx="8" class="caja"/>
+<text x="450" y="62" class="t t-b" text-anchor="start">Después de la escala (2; 1; 1)</text>
+<path d="M144 149L276 281" class="ln s-tra" style="stroke-width:5"/>
+<path d="M210 215L270 155" class="ln s-enl" style="stroke-width:3" marker-end="url(#a02d4-enl)"/>
+<text x="278" y="153" class="t t-b" text-anchor="start">n = (1; 1)</text>
+<path d="M210 215L270 275" class="ln s-tra" style="stroke-width:3" marker-end="url(#a02d4-tra)"/>
+<text x="276" y="295" class="t t-b" text-anchor="start">t = (1; −1)</text>
+<text x="20" y="322" class="t t-s" text-anchor="start">t · n = 1 · 1 + (−1) · 1 = 0: perpendiculares</text>
+<path d="M546 163L754 267" class="ln s-tra" style="stroke-width:5"/>
+<path d="M650 215L754 267" class="ln s-tra" style="stroke-width:3" marker-end="url(#a02d4-tra)"/>
+<text x="760" y="283" class="t t-b" text-anchor="start">M·t = (2; −1)</text>
+<path d="M650 215L754 163" class="ln" style="stroke-width:3;stroke:var(--warm)" marker-end="url(#a02d4-w)"/>
+<text x="762" y="167" class="t t-b" text-anchor="start">M·n = (2; 1)</text>
+<path d="M650 215L676 163" class="ln s-enl" style="stroke-width:3" marker-end="url(#a02d4-enl)"/>
+<text x="670" y="151" class="t t-b" text-anchor="end">(M⁻¹)ᵀ·n = (0,5; 1)</text>
+<text x="440" y="322" class="t t-s" text-anchor="start">M·n · M·t = 4 − 1 = 3  (ya no es perpendicular)</text>
+<text x="440" y="336" class="t t-s" text-anchor="start"></text>
+<text x="20" y="364" class="t t-s" text-anchor="start">En naranja, la normal tratada como un punto: se inclina junto con la superficie. En verde, la correcta: sigue perpendicular a la tangente (0,5 · 2 + 1 · (−1) = 0).</text>
+<text x="20" y="382" class="t t-s t-m" text-anchor="start">La inversa transpuesta (matrizNormal) compensa la escala: lo que se estira en la superficie se achata en la normal.</text>
+</svg></div><figcaption><b>Normales y escala no uniforme.</b> A la izquierda, una superficie con su tangente t = (1; −1) y su normal n = (1; 1), perpendiculares. A la derecha, después de una escala (2; 1; 1): la tangente pasa a M·t = (2; −1); la normal transformada con la misma matriz da M·n = (2; 1), en naranja, que ya no es perpendicular a la tangente (producto punto 3); y con la inversa transpuesta da (0,5; 1), en verde, que sí lo es (producto punto 0).</figcaption></figure><div class="prose"><p>Se busca una matriz <span class="math">N</span> tal que la normal transformada <span class="math">N\,n</span> siga perpendicular a la tangente transformada <span class="math">M\,t</span>. La condición de perpendicularidad es que el producto punto sea cero, y se escribe <span class="math">n^{\top} t = 0</span>. Entonces:</p><div class="math-display">(N\,n)^{\top}(M\,t) = n^{\top} N^{\top} M\,t = 0 \quad\text{si}\quad N^{\top} M = I \;\Longrightarrow\; N = (M^{-1})^{\top}.</div><p>La matriz correcta para las normales es la <b>inversa transpuesta</b> (<i>inverse transpose</i>) de <span class="math">M</span>, y en <code>mat.js</code> se llama <code>matrizNormal</code>. Con la escala <span class="math">(2; 1; 1)</span>, la inversa es la escala <span class="math">(0{,}5; 1; 1)</span>, que es su propia transpuesta, y la normal <span class="math">(1; 1; 0)</span> pasa a <span class="math">(0{,}5; 1; 0)</span>: producto punto con la tangente <span class="math">0{,}5 \cdot 2 + 1 \cdot (-1) = 0</span>. La intuición es la del globo: donde la superficie se estira, la normal se achata. Si la matriz es solo rotación y traslación, o una escala uniforme, el bloque de 3 × 3 de la inversa transpuesta es el propio bloque de 3 × 3 de <span class="math">M</span> (salvo un factor; la traslación no cuenta, porque la normal lleva <span class="math">w = 0</span>), y el error no aparece; en cualquier otro caso, sí.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function transpuesta(m) { var r = new Float32Array(16); for (var c = 0; c &lt; 4; c++) for (var f = 0; f &lt; 4; f++) r[f * 4 + c] = m[c * 4 + f]; return r; }</span>
+<span class="ln">function matrizNormal(m) { return transpuesta(inversa(m)); }   // inversa: Gauss-Jordan en mat.js</span>
+<span class="ln"></span>
+<span class="ln">var Mesc = escala(2, 1, 1);</span>
+<span class="ln">aplicar(Mesc, [1, 1, 0, 0]);                 // [2, 1, 0, 0]: la normal con M, mal</span>
+<span class="ln">aplicar(matrizNormal(Mesc), [1, 1, 0, 0]);   // [0,5; 1; 0; 0]: con la inversa transpuesta, bien</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Dos detalles prácticos. Primero, después de transformar la normal hay que <b>volver a normalizarla</b>, porque la inversa transpuesta no conserva el largo. Segundo, la <code>matrizNormal</code> se calcula <b>una vez por objeto</b>, en la CPU (<i>Central Processing Unit</i>, procesador central), y no por vértice; en los sombreadores (<i>shaders</i>) de los capítulos 8 y 9 se pasa como una matriz aparte (<code>normalMatrix</code>, o <code>mat3(transpose(inverse(model)))</code> en GLSL, <i>OpenGL Shading Language</i>, el lenguaje de los <i>shaders</i> de WebGL).</p></div></section>
+<section><h2>Jerarquías y grafos de escena: el brazo que mueve la mano</h2><div class="analogia"><b>Imagínalo así</b><p>Cuando levantas el hombro, el codo, la muñeca y la mano suben contigo, sin que tengas que decírselo a cada uno. Cada parte del brazo se define respecto de la anterior: el antebrazo, «a tanta distancia del codo y girado tanto». El movimiento del hombro lo heredan todos los demás.</p></div><div class="prose"><p>Una escena rara vez es una colección de objetos sueltos. Las ruedas de un auto giran con la rueda, pero también viajan con el auto; la taza va sobre la mesa; la mano está al final de un brazo. Se modela con una <b>jerarquía</b> (<i>hierarchy</i>): un árbol llamado <b>grafo de escena</b> (<i>scene graph</i>), donde cada nodo guarda una <b>matriz local</b>, su posición y orientación respecto de su padre. La matriz <b>global</b> de un nodo es el producto de las matrices locales de todos sus antepasados:</p><div class="math-display">M_{\text{nodo}} = M_{\text{raíz}} \cdot M_{\text{hijo}_1} \cdots M_{\text{padre}} \cdot M_{\text{local}}.</div><p>El ejemplo de siempre es el <b>brazo articulado</b> (<i>articulated arm</i>): tres segmentos en un plano, de largos 2; 1,5 y 1, con ángulos de 30°, 45° y −60°, cada uno <b>relativo al anterior</b>. Cada segmento es «gira el ángulo <span class="math">a_i</span> y luego avanza su largo <span class="math">L_i</span> a lo largo de su propio eje x», o sea <span class="math">R_z(a_i)\,T(L_i; 0; 0)</span>. Esa lectura de izquierda a derecha es la del sistema local del segmento; aplicada a un punto del segmento, la matriz actúa de derecha a izquierda: primero <span class="math">T</span> lo lleva al extremo y después <span class="math">R_z</span> lo gira. La matriz acumulada es el producto de esas piezas:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var L = [2, 1.5, 1], A = [30, 45, -60];       // largos y ángulos relativos, en grados</span>
+<span class="ln">var acum = identidad(), juntas = [];</span>
+<span class="ln">for (var i = 0; i &lt; 3; i++) {</span>
+<span class="ln">  acum = mul(acum, mul(rotacionZ(A[i] * Math.PI / 180), traslacion(L[i], 0, 0)));</span>
+<span class="ln">  juntas.push(aplicar(acum, [0, 0, 0, 1]));   // el origen del sistema acumulado es la articulación</span>
+<span class="ln">}</span>
+<span class="ln">// codo (1,732; 1), muñeca (2,120; 2,449), punta de la mano (3,086; 2,708)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El codo queda en <span class="math">(2\cos 30^\circ;\ 2\sin 30^\circ) = (1{,}732; 1)</span>. El segundo segmento apunta a <span class="math">30^\circ + 45^\circ = 75^\circ</span> y lo lleva a la muñeca, en <span class="math">(2{,}120; 2{,}449)</span>. El tercero apunta a <span class="math">75^\circ - 60^\circ = 15^\circ</span> y termina en la punta de la mano, <span class="math">(3{,}086; 2{,}708)</span>. Si giras solo el hombro, <span class="math">M_1</span> cambia, y como <span class="math">M_2</span> y <span class="math">M_3</span> la contienen, la muñeca y la mano <b>se mueven con él</b>: ese es el objetivo de la jerarquía. En robótica se llama <b>cinemática directa</b> (<i>forward kinematics</i>): dados los ángulos, dónde queda la mano. El problema inverso, dada la posición de la mano, qué ángulos poner, es la <b>cinemática inversa</b> (<i>inverse kinematics</i>), que se estudia en <a href="https://aaramirez.github.io/robotica/temario.html" target="_blank" rel="noopener">Robótica</a>.</p></div><figure class="fig fig-esquema" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 880 440" style="min-width:780px" role="img" aria-label="Un brazo de tres segmentos en el plano, con largos 2; 1,5 y 1 y ángulos relativos 30, 45 y −60 grados. Cada ángulo es relativo al segmento anterior; los absolutos son 30, 75 y 15 grados. La base está en (0; 0), el codo en (1,732; 1), la muñeca en (2,120; 2,449) y la punta de la mano en (3,086; 2,708). A la derecha, la cadena de matrices: M1 = Rz(30°)·T(2), M2 = M1·Rz(45°)·T(1,5), M3 = M2·Rz(−60°)·T(1), y cada articulación es el origen del sistema acumulado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d5-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d5-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d5-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">UNA JERARQUÍA: CADA ARTICULACIÓN HEREDA LO QUE HACE LA ANTERIOR</text>
+<path d="M40 370L360 370" class="ln" style="opacity:.5"/>
+<path d="M70 380L70 80" class="ln" style="opacity:.5"/>
+<text x="70" y="392" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M70 367L70 373" class="ln"/>
+<text x="148" y="392" class="t t-xs t-m" text-anchor="middle">1</text>
+<path d="M148 367L148 373" class="ln"/>
+<text x="226" y="392" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M226 367L226 373" class="ln"/>
+<text x="304" y="392" class="t t-xs t-m" text-anchor="middle">3</text>
+<path d="M304 367L304 373" class="ln"/>
+<text x="60" y="295" class="t t-xs t-m" text-anchor="end">1</text>
+<text x="60" y="217" class="t t-xs t-m" text-anchor="end">2</text>
+<text x="60" y="139" class="t t-xs t-m" text-anchor="end">3</text>
+<path d="M70 370L205.1 292" class="ln s-tra" style="stroke-width:7;stroke-linecap:round"/>
+<path d="M205.1 292L235.38 178.99" class="ln s-red" style="stroke-width:7;stroke-linecap:round"/>
+<path d="M235.38 178.99L310.72 158.8" class="ln s-enl" style="stroke-width:7;stroke-linecap:round"/>
+<circle cx="70" cy="370" r="7" class="c-apl"/>
+<circle cx="205.1" cy="292" r="7" class="c-apl"/>
+<circle cx="235.38" cy="178.99" r="7" class="c-apl"/>
+<circle cx="310.72" cy="158.8" r="7" class="c-apl"/>
+<text x="80" y="410" class="t t-s t-b" text-anchor="start">base (0,000; 0,000)</text>
+<text x="217.1" y="310" class="t t-s t-b" text-anchor="start">codo (1,732; 1,000)</text>
+<text x="223.38" y="182.99" class="t t-s t-b" text-anchor="end">muñeca (2,120; 2,449)</text>
+<text x="322.72" y="162.8" class="t t-s t-b" text-anchor="start">mano (3,086; 2,708)</text>
+<text x="70" y="370" class="t" text-anchor="start"></text>
+<text x="205.1" y="292" class="t" text-anchor="start"></text>
+<text x="235.38" y="178.99" class="t" text-anchor="start"></text>
+<text x="460" y="62" class="t t-xs t-b t-m" text-anchor="start">Segmento</text>
+<text x="620" y="62" class="t t-xs t-b t-m" text-anchor="start">largo</text>
+<text x="670" y="62" class="t t-xs t-b t-m" text-anchor="start">ángulo relativo</text>
+<text x="780" y="62" class="t t-xs t-b t-m" text-anchor="start">absoluto</text>
+<rect x="450" y="67" width="420" height="24" rx="4" class="c-tra"/>
+<text x="460" y="84" class="t t-s t-b" text-anchor="start">1 (base → codo)</text>
+<text x="620" y="84" class="t t-s" text-anchor="start">2,0</text>
+<text x="670" y="84" class="t t-s" text-anchor="start">30°</text>
+<text x="780" y="84" class="t t-s" text-anchor="start">30°</text>
+<rect x="450" y="95" width="420" height="24" rx="4" class="c-red"/>
+<text x="460" y="112" class="t t-s t-b" text-anchor="start">2 (codo → muñeca)</text>
+<text x="620" y="112" class="t t-s" text-anchor="start">1,5</text>
+<text x="670" y="112" class="t t-s" text-anchor="start">45°</text>
+<text x="780" y="112" class="t t-s" text-anchor="start">75°</text>
+<rect x="450" y="123" width="420" height="24" rx="4" class="c-enl"/>
+<text x="460" y="140" class="t t-s t-b" text-anchor="start">3 (muñeca → mano)</text>
+<text x="620" y="140" class="t t-s" text-anchor="start">1,0</text>
+<text x="670" y="140" class="t t-s" text-anchor="start">−60°</text>
+<text x="780" y="140" class="t t-s" text-anchor="start">15°</text>
+<text x="460" y="200" class="t t-b" text-anchor="start">La cadena de matrices (de derecha a izquierda se aplica):</text>
+<text x="460" y="224" class="t t-s t-mono" text-anchor="start">M₁ = Rz(30°) · T(2; 0; 0)</text>
+<text x="460" y="244" class="t t-s t-mono" text-anchor="start">M₂ = M₁ · Rz(45°) · T(1,5; 0; 0)</text>
+<text x="460" y="264" class="t t-s t-mono" text-anchor="start">M₃ = M₂ · Rz(−60°) · T(1; 0; 0)</text>
+<text x="460" y="292" class="t t-s" text-anchor="start">La articulación k está en Mₖ · (0; 0; 0; 1).</text>
+<text x="460" y="312" class="t t-s" text-anchor="start">Si giras la base, M₁ cambia y arrastra a M₂ y M₃:</text>
+<text x="460" y="328" class="t t-s" text-anchor="start">mover un hombro mueve toda la mano.</text>
+<text x="460" y="362" class="t t-s t-m" text-anchor="start">En el sistema local de cada segmento se lee de izquierda a</text>
+<text x="460" y="378" class="t t-s t-m" text-anchor="start">derecha: gira (Rz) y luego avanza (T). Con un punto</text>
+<text x="460" y="394" class="t t-s t-m" text-anchor="start">del segmento actúa al revés: T primero, luego Rz.</text>
+</svg></div><figcaption><b>Un brazo de tres segmentos.</b> El brazo en el plano, con la base en (0; 0), el codo en (1,732; 1), la muñeca en (2,120; 2,449) y la mano en (3,086; 2,708). A la derecha, una tabla con los largos (2; 1,5; 1), los ángulos relativos (30°, 45° y −60°) y los absolutos (30°, 75° y 15°), y la cadena de matrices: M₁ = Rz(30°)·T(2), M₂ = M₁·Rz(45°)·T(1,5) y M₃ = M₂·Rz(−60°)·T(1).</figcaption></figure><div class="prose"><p>Para recorrer un grafo de escena hace falta una cuenta: al visitar un nodo, se multiplica la matriz del padre por la local; al volver, se recupera la matriz del padre para el siguiente hermano. En código, la recursión lo hace sola; en el hardware antiguo y en OpenGL de antes, se hacía con una <b>pila de matrices</b> (<i>matrix stack</i>; <code>glPushMatrix</code> y <code>glPopMatrix</code>).</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function dibujarNodo(nodo, matrizPadre) {</span>
+<span class="ln">  var m = mul(matrizPadre, nodo.local);              // matriz acumulada = padre · local</span>
+<span class="ln">  if (nodo.malla) dibujar(nodo.malla, m);            // aquí se usaría la matriz de modelo del nodo</span>
+<span class="ln">  for (var i = 0; i &lt; nodo.hijos.length; i++) dibujarNodo(nodo.hijos[i], m);</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-flujo" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 880 400" style="min-width:800px" role="img" aria-label="Recorrido de un grafo de escena con una pila de matrices. A la izquierda, el árbol: Base, Brazo, Antebrazo y Mano, y de la Mano cuelgan Dedo 1 y Dedo 2. A la derecha, siete pasos del recorrido en profundidad y la pila de matrices en cada uno: al entrar a un nodo se multiplica la matriz de arriba por la local y se apila (push); los dedos se dibujan con la pila de cinco matrices y se desapila (pop) al salir de cada uno; al terminar la Mano se desapilan las demás." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d6-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL GRAFO DE ESCENA: UNA PILA DE MATRICES RECORRE EL ÁRBOL</text>
+<path d="M110 98L110 122" class="ln" style="stroke-width:1.5" marker-end="url(#a02d6-m)"/>
+<path d="M110 158L110 182" class="ln" style="stroke-width:1.5" marker-end="url(#a02d6-m)"/>
+<path d="M110 218L110 242" class="ln" style="stroke-width:1.5" marker-end="url(#a02d6-m)"/>
+<path d="M110 278L50 312" class="ln" style="stroke-width:1.5" marker-end="url(#a02d6-m)"/>
+<path d="M110 278L180 312" class="ln" style="stroke-width:1.5" marker-end="url(#a02d6-m)"/>
+<rect x="62" y="62" width="96" height="36" rx="8" class="c-red"/>
+<text x="110" y="85" class="t t-b" text-anchor="middle">Base</text>
+<rect x="62" y="122" width="96" height="36" rx="8" class="c-red"/>
+<text x="110" y="145" class="t t-b" text-anchor="middle">Brazo</text>
+<rect x="62" y="182" width="96" height="36" rx="8" class="c-red"/>
+<text x="110" y="205" class="t t-b" text-anchor="middle">Antebrazo</text>
+<rect x="62" y="242" width="96" height="36" rx="8" class="c-red"/>
+<text x="110" y="265" class="t t-b" text-anchor="middle">Mano</text>
+<rect x="2" y="312" width="96" height="36" rx="8" class="c-enl"/>
+<text x="50" y="335" class="t t-b" text-anchor="middle">Dedo 1</text>
+<rect x="132" y="312" width="96" height="36" rx="8" class="c-enl"/>
+<text x="180" y="335" class="t t-b" text-anchor="middle">Dedo 2</text>
+<text x="214" y="150" class="t t-s t-m" text-anchor="start">cada nodo guarda</text>
+<text x="214" y="166" class="t t-s t-m" text-anchor="start">su matriz local</text>
+<text x="330" y="62" class="t t-s t-b" text-anchor="start">Pila de matrices en cada paso (arriba = la que se usa)</text>
+<text x="361" y="86" class="t t-xs t-b" text-anchor="middle">1 · Base</text>
+<rect x="330" y="270" width="62" height="26" rx="4" class="c-red"/>
+<text x="361" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="330" y="240" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="330" y="210" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="330" y="180" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="330" y="150" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<text x="361" y="316" class="t t-xs" text-anchor="middle">apilar</text>
+<text x="437" y="86" class="t t-xs t-b" text-anchor="middle">2 · Brazo</text>
+<rect x="406" y="270" width="62" height="26" rx="4" class="c-tra"/>
+<text x="437" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="406" y="240" width="62" height="26" rx="4" class="c-red"/>
+<text x="437" y="258" class="t t-s t-b" text-anchor="middle">·A</text>
+<rect x="406" y="210" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="406" y="180" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="406" y="150" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<text x="437" y="316" class="t t-xs" text-anchor="middle">apilar</text>
+<text x="513" y="86" class="t t-xs t-b" text-anchor="middle">3 · Antebrazo</text>
+<rect x="482" y="270" width="62" height="26" rx="4" class="c-tra"/>
+<text x="513" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="482" y="240" width="62" height="26" rx="4" class="c-tra"/>
+<text x="513" y="258" class="t t-s t-b" text-anchor="middle">·A</text>
+<rect x="482" y="210" width="62" height="26" rx="4" class="c-red"/>
+<text x="513" y="228" class="t t-s t-b" text-anchor="middle">·Q</text>
+<rect x="482" y="180" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="482" y="150" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<text x="513" y="316" class="t t-xs" text-anchor="middle">apilar</text>
+<text x="589" y="86" class="t t-xs t-b" text-anchor="middle">4 · Mano</text>
+<rect x="558" y="270" width="62" height="26" rx="4" class="c-tra"/>
+<text x="589" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="558" y="240" width="62" height="26" rx="4" class="c-tra"/>
+<text x="589" y="258" class="t t-s t-b" text-anchor="middle">·A</text>
+<rect x="558" y="210" width="62" height="26" rx="4" class="c-tra"/>
+<text x="589" y="228" class="t t-s t-b" text-anchor="middle">·Q</text>
+<rect x="558" y="180" width="62" height="26" rx="4" class="c-red"/>
+<text x="589" y="198" class="t t-s t-b" text-anchor="middle">·H</text>
+<rect x="558" y="150" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<text x="589" y="316" class="t t-xs" text-anchor="middle">apilar</text>
+<text x="665" y="86" class="t t-xs t-b" text-anchor="middle">5 · Dedo 1</text>
+<rect x="634" y="270" width="62" height="26" rx="4" class="c-tra"/>
+<text x="665" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="634" y="240" width="62" height="26" rx="4" class="c-tra"/>
+<text x="665" y="258" class="t t-s t-b" text-anchor="middle">·A</text>
+<rect x="634" y="210" width="62" height="26" rx="4" class="c-tra"/>
+<text x="665" y="228" class="t t-s t-b" text-anchor="middle">·Q</text>
+<rect x="634" y="180" width="62" height="26" rx="4" class="c-tra"/>
+<text x="665" y="198" class="t t-s t-b" text-anchor="middle">·H</text>
+<rect x="634" y="150" width="62" height="26" rx="4" class="c-enl"/>
+<text x="665" y="168" class="t t-s t-b" text-anchor="middle">·D₁</text>
+<text x="665" y="316" class="t t-xs" text-anchor="middle">dibujar</text>
+<text x="665" y="328" class="t t-xs" text-anchor="middle">y desapilar</text>
+<text x="741" y="86" class="t t-xs t-b" text-anchor="middle">6 · Dedo 2</text>
+<rect x="710" y="270" width="62" height="26" rx="4" class="c-tra"/>
+<text x="741" y="288" class="t t-s t-b" text-anchor="middle">B</text>
+<rect x="710" y="240" width="62" height="26" rx="4" class="c-tra"/>
+<text x="741" y="258" class="t t-s t-b" text-anchor="middle">·A</text>
+<rect x="710" y="210" width="62" height="26" rx="4" class="c-tra"/>
+<text x="741" y="228" class="t t-s t-b" text-anchor="middle">·Q</text>
+<rect x="710" y="180" width="62" height="26" rx="4" class="c-tra"/>
+<text x="741" y="198" class="t t-s t-b" text-anchor="middle">·H</text>
+<rect x="710" y="150" width="62" height="26" rx="4" class="c-enl"/>
+<text x="741" y="168" class="t t-s t-b" text-anchor="middle">·D₂</text>
+<text x="741" y="316" class="t t-xs" text-anchor="middle">dibujar</text>
+<text x="741" y="328" class="t t-xs" text-anchor="middle">y desapilar</text>
+<text x="817" y="86" class="t t-xs t-b" text-anchor="middle">7 · volver</text>
+<rect x="786" y="270" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="786" y="240" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="786" y="210" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="786" y="180" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<rect x="786" y="150" width="62" height="26" rx="4" class="caja" style="opacity:.35;stroke-dasharray:3 3"/>
+<text x="817" y="316" class="t t-xs" text-anchor="middle">desapilar</text>
+<text x="817" y="328" class="t t-xs" text-anchor="middle">4 veces</text>
+<text x="330" y="360" class="t t-s" text-anchor="start">La matriz de arriba es el producto de todas las de abajo: B · A · Q · H · D₁.</text>
+<text x="330" y="378" class="t t-s t-m" text-anchor="start">Al desapilar se recupera, sin recalcular, la matriz del padre para el hermano siguiente.</text>
+</svg></div><figcaption><b>Recorrido de un grafo de escena.</b> A la izquierda, el árbol Base, Brazo, Antebrazo y Mano, y de la Mano cuelgan Dedo 1 y Dedo 2. A la derecha, la pila de matrices en siete pasos. En los pasos 1 a 4 se entra a cada nodo y se apila el producto con su matriz local, hasta tener cuatro matrices. En los pasos 5 y 6, cada dedo se apila, se dibuja y se desapila, y el otro dedo reutiliza la matriz de la Mano sin recalcularla. En el paso 7 se desapila todo.</figcaption></figure><div class="prose"><p>Lo mismo ocurre en los motores de juegos y en las herramientas de animación: un personaje es un <b>esqueleto</b>, un árbol de huesos con matrices locales, y la animación mueve los ángulos de las articulaciones; el formato glTF (<i>GL Transmission Format</i>), de Khronos, que usan los modelos 3D de la web, lleva el grafo de escena y las animaciones así.</p></div><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un brazo robótico de tres articulaciones: mueve cada una y mira cómo se propaga por la jerarquía</h3></div><p class="hint">Mueve los tres controles y mira qué filas de la tabla se marcan: al girar el hombro se mueven el codo, la muñeca y la mano; al girar la muñeca, solo la mano. Con los valores iniciales la punta de la mano está en (3,086; 2,708) y su ángulo absoluto es 15°. Cambia al modo «sin jerarquía», donde cada ángulo es absoluto, y compara qué pasa al mover el hombro: el resto del brazo se traslada, pero no gira con él.</p><style>
+[id="02-lab-2"] .c2b-cv{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+[id="02-lab-2"] table.c2b-t{border-collapse:collapse;font:500 .82rem var(--f-mono);width:100%}
+[id="02-lab-2"] table.c2b-t td,[id="02-lab-2"] table.c2b-t th{border:1px solid var(--line);padding:3px 8px;text-align:left}
+[id="02-lab-2"] table.c2b-t th{font:700 .72rem var(--f-display);color:var(--muted)}
+[id="02-lab-2"] table.c2b-t tr.c2b-mov td{background:var(--c-fis-s)}
+[id="02-lab-2"] .c2b-fila{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:760px){[id="02-lab-2"] .c2b-fila{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="btns" role="group" aria-label="Modo">
+  <button type="button" id="c2b-m-rel" aria-pressed="true">Jerarquía: cada ángulo es relativo al segmento anterior</button>
+  <button type="button" id="c2b-m-abs" aria-pressed="false">Sin jerarquía: cada ángulo es absoluto</button>
+  <button type="button" id="c2b-rs">Reiniciar (30°, 45°, −60°)</button>
+</div>
+<div class="ctls">
+  <label class="ctl">Articulación 1 (hombro) <output id="c2b-a0-o">30°</output><input id="c2b-a0" type="range" min="-180" max="180" step="1" value="30"></label>
+  <label class="ctl">Articulación 2 (codo) <output id="c2b-a1-o">45°</output><input id="c2b-a1" type="range" min="-180" max="180" step="1" value="45"></label>
+  <label class="ctl">Articulación 3 (muñeca) <output id="c2b-a2-o">−60°</output><input id="c2b-a2" type="range" min="-180" max="180" step="1" value="-60"></label>
+</div>
+<div class="c2b-fila">
+  <canvas class="c2b-cv" id="c2b-cv" role="img" aria-label="Brazo de tres segmentos de largos 2, 1,5 y 1 con sus articulaciones"></canvas>
+  <div class="tbl"><table class="c2b-t" id="c2b-t"></table></div>
+</div>
+<div class="readout texto" id="c2b-out" aria-live="polite"></div></div></section>
+<section><h2>Rotaciones en 3D: ángulos de Euler, bloqueo del cardán y cuaterniones</h2><div class="analogia"><b>Imagínalo así</b><p>Los aviones giran de tres maneras, y un piloto las ve como tres palancas: la <b>guiñada</b> (<i>yaw</i>) gira la nariz a la izquierda o a la derecha, el <b>cabeceo</b> (<i>pitch</i>) la sube o la baja, y el <b>alabeo</b> (<i>roll</i>) inclina las alas. Tres números, tres perillas: parece que bastan. Pero si las tres están anidadas, como los aros de una brújula de barco, hay una postura en que dos de los aros quedan alineados y una de las perillas deja de hacer lo que debería.</p></div><div class="prose"><p>Una orientación en 3D tiene tres grados de libertad, y la forma más intuitiva de describirla es con <b>tres ángulos</b>, los <b>ángulos de Euler</b> (<i>Euler angles</i>): un giro alrededor de cada eje, uno detrás de otro. Hay un orden por convención; el del curso es <span class="math">R = R_y(\text{guiñada})\,R_x(\text{cabeceo})\,R_z(\text{alabeo})</span> (cuentan las 12 maneras de ordenar los ejes, y cada biblioteca elige la suya, por lo que conviene leer qué orden usa). Es compacto, fácil de editar a mano y es lo que muestran los editores como Blender o Unity en sus paneles. Pero tiene un defecto de fondo.</p><p>El defecto se llama <b>bloqueo del cardán</b> (<i>gimbal lock</i>), por los aros anidados (cardanes) que sostenían los giroscopios de los aviones y de las naves espaciales: cuando el aro del medio gira 90°, los otros dos quedan en el mismo eje. Con nuestro orden, ocurre cuando el cabeceo es <span class="math">\pm 90^\circ</span>. Entonces la guiñada y el alabeo giran alrededor de <b>la misma recta</b>, y solo importa su diferencia: con cabeceo de 90°, las orientaciones <span class="math">(30^\circ; 90^\circ; 0^\circ)</span> y <span class="math">(0^\circ; 90^\circ; -30^\circ)</span> dan <b>exactamente la misma matriz</b>, igual que <span class="math">(50^\circ; 90^\circ; 20^\circ)</span>. Se perdió un grado de libertad: no hay ningún par de ángulos que incline al avión «de lado» desde ahí sin mover algo más. Cerca del bloqueo, además, un movimiento pequeño pide cambios enormes de los ángulos, y por eso las animaciones se «sacuden».</p></div><figure class="fig fig-esquema" id="02-diagrama-7"><div class="lienzo"><svg viewBox="0 0 880 420" style="min-width:780px" role="img" aria-label="El bloqueo del cardán con el orden de rotación Ry (guiñada), Rx (cabeceo) y Rz (alabeo). A la izquierda, con cabeceo de 0 grados, los ejes de guiñada y de alabeo apuntan en direcciones distintas: el eje de guiñada es vertical y el de alabeo, horizontal; hay tres grados de libertad. A la derecha, con cabeceo de 90 grados, el eje de alabeo, que es el eje z después de aplicar Rx de 90 grados, apunta hacia abajo, en la misma línea que el de guiñada: dos de los tres ejes coinciden y solo importa la diferencia entre guiñada y alabeo. Por eso (30; 90; 0) y (0; 90; −30) dan la misma matriz." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d7-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a02d7-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a02d7-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a02d7-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a02d7-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a02d7-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a02d7-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">BLOQUEO DEL CARDÁN: CON CABECEO 90°, DOS EJES SE VUELVEN UNO</text>
+<rect x="20" y="40" width="410" height="280" rx="8" class="caja"/>
+<text x="35" y="62" class="t t-b" text-anchor="start">Cabeceo 0°: tres ejes distintos</text>
+<path d="M215 200L215 120" class="ln s-tra" style="stroke-width:3" marker-end="url(#a02d7-tra)"/>
+<text x="207" y="114" class="t t-s t-b" text-anchor="end">guiñada (y)</text>
+<path d="M215 200L295 200" class="ln s-enl" style="stroke-width:3" marker-end="url(#a02d7-enl)"/>
+<text x="303" y="204" class="t t-s t-b" text-anchor="start">cabeceo (x)</text>
+<path d="M215 200L175 228" class="ln" style="stroke-width:3;stroke:var(--warm)" marker-end="url(#a02d7-w)"/>
+<text x="167" y="244" class="t t-s t-b" text-anchor="end">alabeo (z)</text>
+<circle cx="215" cy="200" r="4" class="caja" style="fill:var(--ink)"/>
+<text x="35" y="300" class="t t-s" text-anchor="start">Alabeo (0; 0; 1) y guiñada (0; 1; 0) son perpendiculares.</text>
+<rect x="460" y="40" width="410" height="280" rx="8" class="caja"/>
+<text x="475" y="62" class="t t-b" text-anchor="start">Cabeceo 90°: guiñada y alabeo coinciden</text>
+<path d="M655 200L655 120" class="ln s-tra" style="stroke-width:3" marker-end="url(#a02d7-tra)"/>
+<text x="647" y="114" class="t t-s t-b" text-anchor="end">guiñada (y)</text>
+<path d="M655 200L735 200" class="ln s-enl" style="stroke-width:3" marker-end="url(#a02d7-enl)"/>
+<text x="743" y="204" class="t t-s t-b" text-anchor="start">cabeceo (x)</text>
+<path d="M669 200L669 280" class="ln" style="stroke-width:3;stroke:var(--warm)" marker-end="url(#a02d7-w)"/>
+<text x="691" y="240" class="t t-s t-b" text-anchor="start">alabeo: (0; −1; 0)</text>
+<circle cx="655" cy="200" r="4" class="caja" style="fill:var(--ink)"/>
+<text x="475" y="300" class="t t-s" text-anchor="start">El eje de alabeo, (0; −1; 0), es paralelo al de guiñada, (0; 1; 0).</text>
+<text x="20" y="346" class="t t-s" text-anchor="start">Con cabeceo 90°, (guiñada; cabeceo; alabeo) = (30; 90; 0) y (0; 90; −30) dan la misma matriz: solo importa guiñada − alabeo = 30°.</text>
+<text x="20" y="364" class="t t-s t-m" text-anchor="start">El avión perdió un grado de libertad: no hay forma de girar «de lado» sin cambiar de ángulos a la vez. Un cuaternión no tiene este problema (sección siguiente).</text>
+</svg></div><figcaption><b>Bloqueo del cardán.</b> Dos recuadros con los ejes de rotación. A la izquierda, con cabeceo de 0°, los tres ejes (guiñada hacia arriba, cabeceo hacia la derecha, alabeo hacia adelante) apuntan a direcciones distintas. A la derecha, con cabeceo de 90°, el eje de alabeo, que era el eje z y después de girar 90° con el cabeceo es (0; −1; 0), queda sobre el eje de guiñada, (0; 1; 0): dos de los tres ejes coinciden, y solo importa la diferencia entre guiñada y alabeo.</figcaption></figure><div class="prose"><p>La solución de la industria es dejar de usar tres ángulos para <b>componer</b> rotaciones, y usar los <b>cuaterniones</b> (<i>quaternions</i>), números de cuatro componentes que inventó William Rowan Hamilton en 1843. Una rotación de un ángulo <span class="math">\theta</span> alrededor de un eje unitario <span class="math">u</span> se guarda como</p><div class="math-display">q = \bigl(\cos\tfrac{\theta}{2};\ \sin\tfrac{\theta}{2}\,u\bigr) = (w;\ x, y, z),</div><p>y un giro de 90° alrededor de <span class="math">y</span> es <span class="math">q = (0{,}7071;\ 0;\ 0{,}7071;\ 0)</span>. Para componer dos rotaciones se multiplican sus cuaterniones (con una fórmula fija de 16 productos, la multiplicación de Hamilton), y para llevarlos a la matriz del <i>pipeline</i> se usa una fórmula de nueve términos con <span class="math">w, x, y, z</span>. Los cuaterniones tienen varias ventajas:</p><ul><li><b>No tienen bloqueo.</b> Cualquier rotación es un punto de una esfera de cuatro dimensiones, sin direcciones prohibidas.</li><li><b>Se interpolan bien.</b> Si quieres pasar de una orientación a otra, interpolar tres ángulos produce un camino con tirones y rodeos; la <b>interpolación esférica</b> (<i>slerp</i>, <i>spherical linear interpolation</i>) da el camino más corto a velocidad constante. Con <span class="math">\cos\Omega = q_0 \cdot q_1</span>:</li></ul><div class="math-display">\operatorname{slerp}(q_0, q_1, t) = \frac{\sin((1-t)\,\Omega)}{\sin\Omega}\,q_0 + \frac{\sin(t\,\Omega)}{\sin\Omega}\,q_1.</div><p>Entre la rotación nula y un giro de 90° alrededor de <span class="math">y</span>, a mitad de camino (<span class="math">t = 0{,}5</span>), el resultado es el giro de 45°, <span class="math">q = (0{,}9239;\ 0;\ 0{,}3827;\ 0)</span>. Si se interpolara cada componente sin más (<i>lerp</i>, interpolación lineal), el resultado tendría largo 0,9239 y no sería una rotación válida, y habría que normalizarlo. - <b>Son compactos y estables.</b> Cuatro números en vez de nueve; y acumular errores de redondeo se arregla renormalizando un vector, en vez de reortogonalizar una matriz.</p><p>Por eso las bibliotecas y los formatos guardan las rotaciones como cuaterniones, de glTF a Unity, Unreal o three.js (<code>Quaternion</code>), y dejan los ángulos de Euler para los controles que ve una persona. La regla práctica: <b>edita con ángulos, almacena y compón con cuaterniones</b>.</p></div><div class="lab" id="02-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Ángulos de Euler frente a cuaterniones: provoca el bloqueo del cardán y mira cómo lo evita el cuaternión</h3></div><p class="hint">Mueve la guiñada, el cabeceo y el alabeo, o usa los botones. Lleva el cabeceo a 90° y mira cómo (30°; 90°; 0°) y (0°; 90°; −30°) dan la misma matriz, y cómo subir guiñada y alabeo a la vez no cambia nada. Con el control t, mira los dos caminos desde la orientación neutra: en el centro, interpolando los tres ángulos; a la derecha, con slerp. Prueba (90°; 90°; 90°): el camino de Euler da un rodeo mayor que el del cuaternión.</p><style>
+[id="02-lab-3"] .c2c-pan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+[id="02-lab-3"] .c2c-p{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px;min-width:0}
+[id="02-lab-3"] .c2c-p h4{margin:0 0 4px;font:700 .74rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="02-lab-3"] .c2c-p canvas{width:100%;height:auto;display:block;background:var(--paper);border-radius:6px}
+[id="02-lab-3"] table.c2c-t{border-collapse:collapse;font:500 .82rem var(--f-mono);margin:0 auto}
+[id="02-lab-3"] table.c2c-t td{border:1px solid var(--line);padding:2px 8px;text-align:right}
+[id="02-lab-3"] .c2c-mats{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:flex-start;justify-content:center;margin-top:8px}
+[id="02-lab-3"] .c2c-mats h4{margin:0 0 4px;font:700 .74rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center}
+</style>
+<div class="ctls">
+  <label class="ctl">Guiñada, yaw (alrededor de y) <output id="c2c-y-o">30°</output><input id="c2c-y" type="range" min="-180" max="180" step="1" value="30"></label>
+  <label class="ctl">Cabeceo, pitch (alrededor de x) <output id="c2c-p-o">90°</output><input id="c2c-p" type="range" min="-90" max="90" step="1" value="90"></label>
+  <label class="ctl">Alabeo, roll (alrededor de z) <output id="c2c-r-o">0°</output><input id="c2c-r" type="range" min="-180" max="180" step="1" value="0"></label>
+</div>
+<div class="btns">
+  <button type="button" id="c2c-b1">Poner (30°; 90°; 0°)</button>
+  <button type="button" id="c2c-b2">Poner (0°; 90°; −30°)</button>
+  <button type="button" id="c2c-b3">Cabeceo a 90°</button>
+  <button type="button" id="c2c-b4">Un rodeo: (90°; 90°; 90°)</button>
+  <button type="button" id="c2c-b0">Reiniciar</button>
+</div>
+<div class="ctls">
+  <label class="ctl">Interpolar desde la orientación neutra hasta la elegida: t <output id="c2c-t-o">0,50</output><input id="c2c-t" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+</div>
+<div class="c2c-pan">
+  <div class="c2c-p"><h4>Euler: la orientación elegida</h4><canvas id="c2c-ca" width="300" height="240" role="img" aria-label="Avión con la orientación dada por los tres ángulos de Euler"></canvas></div>
+  <div class="c2c-p"><h4>Euler: interpolo los 3 ángulos</h4><canvas id="c2c-cb" width="300" height="240" role="img" aria-label="Avión con los tres ángulos multiplicados por t"></canvas></div>
+  <div class="c2c-p"><h4>Cuaternión: slerp</h4><canvas id="c2c-cc" width="300" height="240" role="img" aria-label="Avión con la orientación interpolada por slerp"></canvas></div>
+</div>
+<div class="c2c-mats">
+  <div><h4>Matriz de rotación 3 × 3 (Ry · Rx · Rz)</h4><table class="c2c-t" id="c2c-m" aria-label="Matriz de rotación de la orientación elegida"></table></div>
+  <div><h4>Cuaternión (w; x; y; z)</h4><table class="c2c-t" id="c2c-q" aria-label="Cuaternión de la orientación elegida"></table></div>
+</div>
+<div class="readout texto" id="c2c-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Comprueba con un programa las cifras del capítulo: orden, normales y bloqueo</h3></div><p>Necesitas Node.js (<code>node --version</code> debe responder; la descarga está en <a href="https://nodejs.org/en/download" target="_blank" rel="noopener">nodejs.org</a>). El programa trae solo las funciones de matrices que usa y escribe en pantalla las cifras de las secciones anteriores. Trabaja en una carpeta nueva.</p><ol class="steps"><li><span>Guarda este archivo como <code>transformaciones.js</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function identidad() { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }</span>
+<span class="ln">function mul(a, b) { const r = new Float64Array(16); for (let c = 0; c &lt; 4; c++) for (let f = 0; f &lt; 4; f++) { let s = 0; for (let k = 0; k &lt; 4; k++) s += a[k * 4 + f] * b[c * 4 + k]; r[c * 4 + f] = s; } return r; }</span>
+<span class="ln">function aplicar(m, p) { const r = [0, 0, 0, 0]; for (let f = 0; f &lt; 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3]; return r; }</span>
+<span class="ln">function traslacion(x, y, z) { const m = identidad(); m[12] = x; m[13] = y; m[14] = z; return m; }</span>
+<span class="ln">function escala(x, y, z) { const m = identidad(); m[0] = x; m[5] = y; m[10] = z; return m; }</span>
+<span class="ln">function rotX(a) { const m = identidad(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }</span>
+<span class="ln">function rotY(a) { const m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }</span>
+<span class="ln">function rotZ(a) { const m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }</span>
+<span class="ln">const rad = (g) =&gt; g * Math.PI / 180;</span>
+<span class="ln">const r2 = (v) =&gt; v.map((x) =&gt; Math.round(x * 1000) / 1000);</span>
+<span class="ln"></span>
+<span class="ln">// 1. El orden importa</span>
+<span class="ln">const T = traslacion(3, 0, 0), R = rotZ(rad(90)), S = escala(2, 2, 2);</span>
+<span class="ln">console.log("T·R·S·p =", r2(aplicar(mul(T, mul(R, S)), [1, 0, 0, 1])));</span>
+<span class="ln">console.log("S·R·T·p =", r2(aplicar(mul(S, mul(R, T)), [1, 0, 0, 1])));</span>
+<span class="ln"></span>
+<span class="ln">// 2. Las normales con una escala (2; 1; 1): con M y con la inversa transpuesta (aquí, la escala 0,5; 1; 1)</span>
+<span class="ln">console.log("normal con M:", r2(aplicar(escala(2, 1, 1), [1, 1, 0, 0])));</span>
+<span class="ln">console.log("normal con (M^-1)^T:", r2(aplicar(escala(0.5, 1, 1), [1, 1, 0, 0])));</span>
+<span class="ln"></span>
+<span class="ln">// 3. El brazo de tres segmentos</span>
+<span class="ln">let acum = identidad();</span>
+<span class="ln">[[2, 30], [1.5, 45], [1, -60]].forEach(([largo, ang]) =&gt; {</span>
+<span class="ln">  acum = mul(acum, mul(rotZ(rad(ang)), traslacion(largo, 0, 0)));</span>
+<span class="ln">  console.log("articulación:", r2(aplicar(acum, [0, 0, 0, 1])).slice(0, 2));</span>
+<span class="ln">});</span>
+<span class="ln"></span>
+<span class="ln">// 4. Bloqueo del cardán con el orden Ry · Rx · Rz</span>
+<span class="ln">const euler = (y, x, z) =&gt; mul(rotY(rad(y)), mul(rotX(rad(x)), rotZ(rad(z))));</span>
+<span class="ln">const dif = (a, b) =&gt; Math.max(...a.map((v, i) =&gt; Math.abs(v - b[i])));</span>
+<span class="ln">console.log("(30;90;0) frente a (0;90;-30):", dif(euler(30, 90, 0), euler(0, 90, -30)).toExponential(1));</span>
+<span class="ln">const cab = 80; // prueba también 89 y 70</span>
+<span class="ln">console.log(`(30;${cab};0) frente a (0;${cab};-30):`, dif(euler(30, cab, 0), euler(0, cab, -30)).toFixed(3));</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 33 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>node transformaciones.js</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>cab</code> de 80 a 89 y a 70 y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> las dos primeras líneas dan <code>[3, 2, 0, 1]</code> y <code>[0, 8, 0, 1]</code>; las normales dan <code>[2, 1, 0, 0]</code> con <span class="math">M</span> y <code>[0.5, 1, 0, 0]</code> con la inversa transpuesta; el brazo imprime <code>[1.732, 1]</code>, <code>[2.12, 2.449]</code> y <code>[3.086, 2.708]</code>. En el bloqueo, con cabeceo de 90° la diferencia es de un orden de 1e-17, o sea cero salvo el redondeo: las dos orientaciones son la misma matriz. Con 80° la diferencia es de 0,087; con 70°, de 0,171, y con 89°, de 0,009: la diferencia se va a cero a medida que el cabeceo se acerca a 90°. El bloqueo no aparece de golpe, sino que los dos ejes se acercan hasta confundirse.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Cada objeto de cada cuadro de un juego o de un programa 3D lleva una matriz de modelo de 4 × 4, y la GPU (<i>Graphics Processing Unit</i>, procesador gráfico) recibe el producto de las matrices ya hecho, como veremos en los capítulos 8 y 9. Las bibliotecas (three.js, Babylon.js, <code>glm</code> en C++, <code>gl-matrix</code> en JavaScript) traen exactamente las funciones de este capítulo, con el mismo orden por columnas. Los editores de modelos 3D y los motores de juego guardan los árboles de objetos como grafos de escena, y los personajes como esqueletos de huesos con cuaterniones. En robótica y en realidad aumentada, la misma cadena de matrices dice dónde está la pinza de un brazo o la cámara de un teléfono. Y CSS 3D, el <code>transform</code> de las páginas web, es el mismo álgebra aplicada a elementos de una página.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Con <b>coordenadas homogéneas</b> toda transformación afín (escala, rotación, cizalla y traslación) es una <b>matriz de 4 × 4</b>, y una cadena de transformaciones es su <b>producto</b>, que se lee <b>de derecha a izquierda</b> y no conmuta: <span class="math">T\,R\,S\,p = (3; 2; 0)</span>, pero <span class="math">S\,R\,T\,p = (0; 8; 0)</span>. Los puntos llevan <span class="math">w = 1</span> y las direcciones, <span class="math">w = 0</span>. Las normales se transforman con la <b>inversa transpuesta</b>, porque con una escala no uniforme la misma matriz las deja de volver perpendiculares. Una jerarquía acumula matrices de padre a hijo, y una rotación se compone y se interpola mejor con un <b>cuaternión</b> que con tres ángulos de Euler, que sufren el bloqueo del cardán.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué la traslación no se puede escribir como una matriz de 3 × 3, y qué se hace para que sea una multiplicación?</summary><p>Una matriz de 3 × 3 es lineal y deja el origen fijo, y trasladar lo mueve. Se agrega una cuarta coordenada, <span class="math">w = 1</span>, y la traslación pasa a la última columna de una matriz de 4 × 4.</p></details><details><summary>Con <span class="math">p = (1; 0; 0)</span>, la traslación de <span class="math">(3; 0; 0)</span>, la rotación de 90° en <span class="math">z</span> y la escala 2, ¿cuánto valen <span class="math">T\,R\,S\,p</span> y <span class="math">S\,R\,T\,p</span>, y por qué difieren?</summary><p><span class="math">T\,R\,S\,p = (3; 2; 0)</span> (primero escala, luego rota, al final traslada) y <span class="math">S\,R\,T\,p = (0; 8; 0)</span> (la escala final también agranda la traslación). La multiplicación de matrices no conmuta.</p></details><details><summary>¿Qué valor de <span class="math">w</span> tiene un punto y cuál una dirección, y qué le hace a cada una la traslación?</summary><p>Un punto lleva <span class="math">w = 1</span> y la traslación lo mueve; una dirección lleva <span class="math">w = 0</span> y la traslación no la cambia, porque la última columna se multiplica por 0.</p></details><details><summary>Una superficie se escala <span class="math">(2; 1; 1)</span>. ¿En qué se convierte la normal <span class="math">(1; 1; 0)</span> con la matriz del objeto y con la inversa transpuesta, y cuál sigue perpendicular a la tangente <span class="math">(2; -1; 0)</span>?</summary><p>Con <span class="math">M</span> da <span class="math">(2; 1; 0)</span>, con producto punto 3 con la tangente; con la inversa transpuesta da <span class="math">(0{,}5; 1; 0)</span>, con producto punto 0. Solo la segunda sigue perpendicular.</p></details><details><summary>En el brazo de largos 2; 1,5 y 1 y ángulos relativos 30°, 45° y −60°, ¿cuál es el ángulo absoluto de la mano y dónde queda el codo?</summary><p>El ángulo absoluto es <span class="math">30° + 45° - 60° = 15°</span>. El codo queda en <span class="math">(2\cos 30°;\ 2\sin 30°) = (1{,}732; 1)</span>.</p></details><details><summary>¿Qué ocurre con los ángulos de Euler cuando el cabeceo es 90°, y cómo se llama?</summary><p>Se produce el bloqueo del cardán: la guiñada y el alabeo giran alrededor del mismo eje y solo importa su diferencia, por lo que se pierde un grado de libertad. Por ejemplo, <span class="math">(30°; 90°; 0°)</span> y <span class="math">(0°; 90°; -30°)</span> dan la misma matriz.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se extraen la traslación, la rotación y la escala de una matriz de 4 × 4 ya compuesta (descomposición de una matriz)?<small>Pista: busca «decompose transformation matrix translation rotation scale».</small></li><li>¿Cómo se resuelve la cinemática inversa para un brazo de tres segmentos, por ejemplo con el algoritmo FABRIK?<small>Pista: busca «inverse kinematics FABRIK».</small></li><li>¿Por qué <span class="math">q</span> y <span class="math">-q</span> representan la misma rotación, y cómo afecta a la interpolación con slerp?<small>Pista: busca «quaternion double cover slerp shortest path».</small></li><li>¿Qué diferencia hay entre los ángulos de Euler «propios» y los de Tait-Bryan?<small>Pista: busca «Tait-Bryan angles Euler angles conventions».</small></li><li>¿Qué son los cuaterniones duales y para qué se usan en la animación de personajes (<i>skinning</i>)?<small>Pista: busca «dual quaternion skinning».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.3blue1brown.com/lessons/quaternions-and-3d-rotation" target="_blank" rel="noopener">Quaternions and 3D rotation, explained interactively <small>la lección interactiva de 3Blue1Brown y Ben Eater sobre cuaterniones, en inglés</small></a><a class="vid" href="https://eater.net/quaternions" target="_blank" rel="noopener">Visualizing quaternions <small>la herramienta interactiva de Ben Eater para jugar con cuaterniones, en inglés</small></a><a class="vid" href="https://www.songho.ca/opengl/gl_transform.html" target="_blank" rel="noopener">OpenGL Transformation <small>explicación de las matrices de modelo, vista y proyección y de sus convenciones, en inglés</small></a><a class="vid" href="https://www.songho.ca/opengl/gl_quaternion.html" target="_blank" rel="noopener">OpenGL Quaternions <small>cuaterniones y su relación con las matrices de rotación, en inglés</small></a><a class="vid" href="https://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/geometry/transforming-normals.html" target="_blank" rel="noopener">Transforming Normals <small>por qué las normales usan la inversa transpuesta, con ejemplos, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Gimbal_lock" target="_blank" rel="noopener">Gimbal lock <small>el artículo de Wikipedia, con la historia y las animaciones, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz = document.querySelector('[id="02-lab-1"]');
+  var $ = function (id) { return raiz.querySelector('#c2a-' + id); };
+  var es = function (n, d) {
+    d = d == null ? 2 : d;
+    var s = (Math.abs(n) < 5 * Math.pow(10, -d - 1) ? 0 : n).toFixed(d);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return s.replace('.', ',');
+  };
+  var tok = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; };
+
+  // --- Copiado de mat.js (renderizador del curso): mat4 por columnas, vectores columna ---
+  function rad(g) { return g * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k]; r[c * 4 + f] = s; }
+    return r;
+  }
+  function aplicar(m, p) { var r = [0, 0, 0, 0]; for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3]; return r; }
+  function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }
+  function escala(sx, sy, sz) { var m = identidad(); m[0] = sx; m[5] = sy; m[10] = sz; return m; }
+  function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+
+  var F = [[0, 0], [0.4, 0], [0.4, 0.8], [1.0, 0.8], [1.0, 1.2], [0.4, 1.2], [0.4, 1.6], [1.2, 1.6], [1.2, 2], [0, 2]];
+  var cv = $('cv'), ctx = cv.getContext('2d'), est = null;
+
+  function cadena(orden, T, R, S) { // devuelve la matriz y las matrices en el orden en que se APLICAN (de derecha a izquierda)
+    var mp = { T: T, R: R, S: S }, M = identidad(), aplicadas = [];
+    for (var i = 0; i < 3; i++) M = mul(M, mp[orden[i]]);
+    for (var j = 2; j >= 0; j--) aplicadas.push(orden[j]);
+    return { M: M, aplicadas: aplicadas, mp: mp };
+  }
+  function calcular() {
+    var tx = parseFloat($('tx').value), an = parseFloat($('an').value), sc = parseFloat($('es').value), ord = $('ord').value;
+    var T = traslacion(tx, 0, 0), R = rotacionZ(rad(an)), S = escala(sc, sc, sc);
+    var inv = ord.split('').reverse().join('');
+    return { tx: tx, an: an, sc: sc, ord: ord, inv: inv, a: cadena(ord, T, R, S), b: cadena(inv, T, R, S) };
+  }
+  function pasos(c) { // puntos F y p después de cada paso
+    var out = [], M = identidad();
+    out.push({ M: M, et: 'original' });
+    c.aplicadas.forEach(function (l) { M = mul(c.mp[l], M); out.push({ M: M, et: l }); });
+    return out;
+  }
+  function transformarF(M) { return F.map(function (q) { var r = aplicar(M, [q[0], q[1], 0, 1]); return [r[0], r[1]]; }); }
+  function dibujar() {
+    var w = cv.clientWidth; if (!w) return;
+    var h = Math.round(w * 0.78), d = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d); cv.style.height = h + 'px'; ctx.setTransform(d, 0, 0, d, 0, 0);
+    var c = est, pa = pasos(c.a), pb = pasos(c.b);
+    var pts = [[0, 0]];
+    [pa, pb].forEach(function (ps) { ps.forEach(function (s) { transformarF(s.M).forEach(function (q) { pts.push(q); }); var r = aplicar(s.M, [1, 0, 0, 1]); pts.push([r[0], r[1]]); }); });
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    pts.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+    x0 = Math.min(x0, -1); y0 = Math.min(y0, -1); x1 = Math.max(x1, 3); y1 = Math.max(y1, 3);
+    var mx = 0.8, mw = (x1 - x0) + 2 * mx, mh = (y1 - y0) + 2 * mx;
+    var K = Math.min(w / mw, h / mh), ox = (w - K * (x1 - x0)) / 2 - K * x0, oy = (h + K * (y1 - y0)) / 2 + K * y0;
+    var X = function (x) { return ox + K * x; }, Y = function (y) { return oy - K * y; };
+    ctx.clearRect(0, 0, w, h);
+    // cuadrícula
+    ctx.lineWidth = 1; ctx.strokeStyle = tok('--grid');
+    var paso = Math.max(1, Math.round(Math.max(mw, mh) / 10));
+    for (var gx = Math.ceil(x0 - mx); gx <= x1 + mx; gx += 1) if (gx % paso === 0) { ctx.beginPath(); ctx.moveTo(X(gx), 0); ctx.lineTo(X(gx), h); ctx.stroke(); }
+    for (var gy = Math.ceil(y0 - mx); gy <= y1 + mx; gy += 1) if (gy % paso === 0) { ctx.beginPath(); ctx.moveTo(0, Y(gy)); ctx.lineTo(w, Y(gy)); ctx.stroke(); }
+    ctx.strokeStyle = tok('--muted'); ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(w, Y(0)); ctx.moveTo(X(0), 0); ctx.lineTo(X(0), h); ctx.stroke();
+    ctx.font = '11px ' + tok('--f-mono'); ctx.fillStyle = tok('--muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (var tx = Math.ceil(x0 - mx); tx <= x1 + mx; tx += 1) if (tx % paso === 0 && tx !== 0) ctx.fillText(String(tx), X(tx), Y(0) + 3);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (var ty = Math.ceil(y0 - mx); ty <= y1 + mx; ty += 1) if (ty % paso === 0 && ty !== 0) ctx.fillText(String(ty), X(0) - 4, Y(ty));
+    function poli(q, relleno, borde, dash, lw) {
+      ctx.beginPath(); q.forEach(function (p, i) { i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])); }); ctx.closePath();
+      if (relleno) { ctx.fillStyle = relleno; ctx.fill(); }
+      ctx.setLineDash(dash || []); ctx.strokeStyle = borde; ctx.lineWidth = lw || 2; ctx.stroke(); ctx.setLineDash([]);
+    }
+    function recorrido(ps, color, ghost) {
+      var prev = null;
+      ps.forEach(function (s, i) {
+        var r = aplicar(s.M, [1, 0, 0, 1]);
+        if (i > 0 && i < ps.length - 1) poli(transformarF(s.M), null, color, [3, 3], 1.2);
+        if (prev) {
+          ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(X(prev[0]), Y(prev[1])); ctx.lineTo(X(r[0]), Y(r[1])); ctx.stroke();
+          var a = Math.atan2(Y(r[1]) - Y(prev[1]), X(r[0]) - X(prev[0]));
+          if (Math.hypot(X(r[0]) - X(prev[0]), Y(r[1]) - Y(prev[1])) > 14) {
+            ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(X(r[0]), Y(r[1])); ctx.lineTo(X(r[0]) - 9 * Math.cos(a - .4), Y(r[1]) - 9 * Math.sin(a - .4)); ctx.lineTo(X(r[0]) - 9 * Math.cos(a + .4), Y(r[1]) - 9 * Math.sin(a + .4)); ctx.fill();
+          }
+        }
+        ctx.beginPath(); ctx.arc(X(r[0]), Y(r[1]), 4.5, 0, 6.2832); ctx.fillStyle = i === 0 ? tok('--ink') : color; ctx.fill();
+        prev = r;
+      });
+    }
+    poli(F, tok('--grid'), tok('--muted'), [4, 3], 1.6);
+    var pf = pa[pa.length - 1], qf = pb[pb.length - 1];
+    poli(transformarF(qf.M), 'rgba(184,106,0,.12)', tok('--c-fis'), [], 1.8);
+    poli(transformarF(pf.M), 'rgba(42,79,214,.16)', tok('--c-red'), [], 2.2);
+    recorrido(pb, tok('--c-fis'));
+    recorrido(pa, tok('--c-red'));
+    // etiquetas de los resultados
+    var rp = aplicar(pf.M, [1, 0, 0, 1]), rq = aplicar(qf.M, [1, 0, 0, 1]);
+    ctx.font = '700 12px ' + tok('--f-display'); ctx.textBaseline = 'bottom';
+    ctx.fillStyle = tok('--c-red'); ctx.textAlign = 'left'; ctx.fillText(c.ord + ' · p = (' + es(rp[0]) + '; ' + es(rp[1]) + ')', Math.min(X(rp[0]) + 8, w - 150), Y(rp[1]) - 8);
+    ctx.fillStyle = tok('--c-fis'); ctx.fillText(c.inv + ' · p = (' + es(rq[0]) + '; ' + es(rq[1]) + ')', Math.min(X(rq[0]) + 8, w - 150), Y(rq[1]) - 8);
+    ctx.fillStyle = tok('--ink'); ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillText('p', X(1) + 6, Y(0) + 6);
+  }
+  function actualizar() {
+    est = calcular();
+    var c = est, M = c.a.M, r = aplicar(M, [1, 0, 0, 1]), q = aplicar(c.b.M, [1, 0, 0, 1]);
+    $('tx-o').textContent = es(c.tx, 1); $('an-o').textContent = c.an; $('es-o').textContent = es(c.sc, 2);
+    $('mt').textContent = 'Matriz producto M = ' + c.ord.split('').join(' · ');
+    var h = '';
+    for (var f = 0; f < 4; f++) { h += '<tr>'; for (var col = 0; col < 4; col++) h += '<td>' + es(M[col * 4 + f], 3) + '</td>'; h += '</tr>'; }
+    $('m').innerHTML = h;
+    var nom = { T: 'traslada', R: 'rota', S: 'escala' };
+    var secuencia = c.a.aplicadas.map(function (l, i) { return (i === 0 ? 'primero ' : i === 1 ? 'luego ' : 'al final ') + nom[l]; }).join(', ');
+    var igual = Math.hypot(r[0] - q[0], r[1] - q[1]) < 1e-4;
+    $('out').innerHTML = '<span><b>' + c.ord.split('').join(' · ') + ' · p = (' + es(r[0]) + '; ' + es(r[1]) + '; 0)</b>: ' + secuencia + '. El orden inverso, ' + c.inv.split('').join(' · ') + ' · p, da (' + es(q[0]) + '; ' + es(q[1]) + '; 0)' +
+      (igual ? ': en esta combinación el punto cae en el mismo lugar, pero compara la F entera: con otros valores los órdenes se separan.' : ': no es el mismo punto. Con los valores por omisión, T · R · S · p = (3; 2; 0) y S · R · T · p = (0; 8; 0). El producto de matrices no conmuta.') + '</span>';
+    dibujar();
+  }
+  ['ord', 'tx', 'an', 'es'].forEach(function (k) { $(k).addEventListener('input', actualizar); });
+  new ResizeObserver(function () { if (est) dibujar(); }).observe(cv);
+  new MutationObserver(function () { if (est) dibujar(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (est) dibujar(); });
+  actualizar();
+})();
+</script>
+<script>
+(function(){
+  var raiz = document.querySelector('[id="02-lab-2"]');
+  var $ = function (id) { return raiz.querySelector('#c2b-' + id); };
+  var es = function (n, d) { d = d == null ? 3 : d; var s = (Math.abs(n) < 5 * Math.pow(10, -d - 1) ? 0 : n).toFixed(d); return s.replace('.', ','); };
+  var tok = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; };
+
+  // --- Copiado de mat.js (renderizador del curso) ---
+  function rad(g) { return g * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k]; r[c * 4 + f] = s; }
+    return r;
+  }
+  function aplicar(m, p) { var r = [0, 0, 0, 0]; for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3]; return r; }
+  function traslacion(tx, ty, tz) { var m = identidad(); m[12] = tx; m[13] = ty; m[14] = tz; return m; }
+  function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+
+  var L = [2, 1.5, 1], NOM = ['hombro', 'codo', 'muñeca'], JN = ['hombro (base)', 'codo', 'muñeca', 'punta de la mano'], COL = ['--c-tra', '--c-red', '--c-enl'];
+  var relativo = true, ultimo = -1, cv = $('cv'), ctx = cv.getContext('2d');
+  var ang = function () { return [0, 1, 2].map(function (i) { return parseFloat($('a' + i).value); }); };
+
+  // La cadena del grafo de escena: cada segmento hereda la matriz acumulada del anterior.
+  function articulaciones(a) {
+    var pts = [[0, 0]], acum = identidad(), i;
+    if (relativo) {
+      for (i = 0; i < 3; i++) {
+        acum = mul(acum, mul(rotacionZ(rad(a[i])), traslacion(L[i], 0, 0)));
+        var p = aplicar(acum, [0, 0, 0, 1]); pts.push([p[0], p[1]]);
+      }
+    } else {
+      for (i = 0; i < 3; i++) { // sin herencia: el segmento i parte del extremo anterior y apunta a su ángulo absoluto
+        var m = mul(traslacion(pts[i][0], pts[i][1], 0), mul(rotacionZ(rad(a[i])), traslacion(L[i], 0, 0)));
+        var q = aplicar(m, [0, 0, 0, 1]); pts.push([q[0], q[1]]);
+      }
+    }
+    return pts;
+  }
+  function absolutos(a) { var s = 0; return relativo ? a.map(function (v) { s += v; return s; }) : a.slice(); }
+
+  function dibujar(pts) {
+    var w = cv.clientWidth; if (!w) return;
+    var h = Math.round(w * 0.8), d = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d); cv.style.height = h + 'px'; ctx.setTransform(d, 0, 0, d, 0, 0);
+    var R = 4.9, K = Math.min(w, h) / (2 * R * 1.0), ox = w / 2, oy = h / 2;
+    var X = function (x) { return ox + K * x; }, Y = function (y) { return oy - K * y; };
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1; ctx.strokeStyle = tok('--grid');
+    for (var g = -4; g <= 4; g++) { ctx.beginPath(); ctx.moveTo(X(g), 0); ctx.lineTo(X(g), h); ctx.moveTo(0, Y(g)); ctx.lineTo(w, Y(g)); ctx.stroke(); }
+    ctx.strokeStyle = tok('--muted'); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(w, Y(0)); ctx.moveTo(X(0), 0); ctx.lineTo(X(0), h); ctx.stroke();
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = tok('--muted'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(X(0), Y(0), K * 4.5, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '11px ' + tok('--f-mono'); ctx.fillStyle = tok('--muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (var t = -4; t <= 4; t += 2) if (t) { ctx.fillText(String(t), X(t), Y(0) + 3); }
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; for (var u = -4; u <= 4; u += 2) if (u) ctx.fillText(String(u), X(0) - 4, Y(u));
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 3; i++) {
+      ctx.strokeStyle = tok(COL[i]); ctx.lineWidth = 9 - i;
+      ctx.beginPath(); ctx.moveTo(X(pts[i][0]), Y(pts[i][1])); ctx.lineTo(X(pts[i + 1][0]), Y(pts[i + 1][1])); ctx.stroke();
+    }
+    for (var j = 0; j < 4; j++) {
+      ctx.beginPath(); ctx.arc(X(pts[j][0]), Y(pts[j][1]), 7, 0, 6.2832); ctx.fillStyle = tok('--card'); ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = tok('--c-apl'); ctx.stroke();
+    }
+    ctx.font = '700 12px ' + tok('--f-display'); ctx.fillStyle = tok('--ink'); ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('(' + es(pts[3][0]) + '; ' + es(pts[3][1]) + ')', Math.min(X(pts[3][0]) + 10, w - 110), Y(pts[3][1]) - 8);
+  }
+  function actualizar() {
+    var a = ang(), pts = articulaciones(a), abs = absolutos(a);
+    [0, 1, 2].forEach(function (i) { $('a' + i + '-o').textContent = a[i].toString().replace('-', '−') + '°'; });
+    $('m-rel').setAttribute('aria-pressed', relativo ? 'true' : 'false'); $('m-abs').setAttribute('aria-pressed', relativo ? 'false' : 'true');
+    var movidos = ultimo < 0 ? [] : [1, 2, 3].filter(function (k) { return k > ultimo; });
+    var h = '<tr><th>Articulación</th><th>x</th><th>y</th><th>ángulo absoluto</th></tr>';
+    for (var k = 0; k < 4; k++) h += '<tr' + (movidos.indexOf(k) >= 0 ? ' class="c2b-mov"' : '') + '><td>' + JN[k] + '</td><td>' + es(pts[k][0]) + '</td><td>' + es(pts[k][1]) + '</td><td>' + (k === 0 ? '—' : abs[k - 1] + '°') + '</td></tr>';
+    $('t').innerHTML = h;
+    var msg;
+    if (ultimo < 0) msg = (relativo ? 'Con la jerarquía, cada ángulo es relativo al segmento anterior: 30°, 45° y −60° suman un ángulo absoluto de 15° para la mano. ' : 'Sin jerarquía, cada segmento apunta a su ángulo absoluto y solo arrastra los que cuelgan de él por su extremo. ') + 'Mueve un control y mira qué filas de la tabla cambian (se marcan en naranja). ';
+    else if (relativo) msg = 'Moviste la articulación ' + (ultimo + 1) + ' (' + NOM[ultimo] + '): se movieron ' + (3 - ultimo) + ' punto' + (3 - ultimo === 1 ? '' : 's') + ' de la cadena (' + movidos.map(function (k) { return JN[k]; }).join(', ') + '), porque cada segmento hereda la matriz acumulada del anterior. ';
+    else msg = 'Moviste el segmento ' + (ultimo + 1) + ': su extremo cambia y los segmentos que cuelgan de él se trasladan, pero siguen apuntando en la misma dirección absoluta: no giran con él. En la jerarquía sí lo harían. ';
+    msg += 'La punta de la mano está en (' + es(pts[3][0]) + '; ' + es(pts[3][1]) + ') y su ángulo absoluto es ' + abs[2] + '°.';
+    $('out').innerHTML = '<span>' + msg + '</span>';
+    dibujar(pts);
+  }
+  [0, 1, 2].forEach(function (i) { $('a' + i).addEventListener('input', function () { ultimo = i; actualizar(); }); });
+  $('m-rel').addEventListener('click', function () { relativo = true; ultimo = -1; actualizar(); });
+  $('m-abs').addEventListener('click', function () { relativo = false; ultimo = -1; actualizar(); });
+  $('rs').addEventListener('click', function () { $('a0').value = 30; $('a1').value = 45; $('a2').value = -60; ultimo = -1; actualizar(); });
+  new ResizeObserver(function () { dibujar(articulaciones(ang())); }).observe(cv);
+  new MutationObserver(function () { dibujar(articulaciones(ang())); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { dibujar(articulaciones(ang())); });
+  actualizar();
+})();
+</script>
+<script>
+(function(){
+  var raiz = document.querySelector('[id="02-lab-3"]');
+  var $ = function (id) { return raiz.querySelector('#c2c-' + id); };
+  var es = function (n, d) { d = d == null ? 2 : d; var s = (Math.abs(n) < 5 * Math.pow(10, -d - 1) ? 0 : n).toFixed(d); return s.replace('.', ','); };
+  var tok = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; };
+
+  // --- Copiado de mat.js (renderizador del curso) ---
+  function rad(g) { return g * Math.PI / 180; }
+  function identidad() { var m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+  function mul(a, b) {
+    var r = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var f = 0; f < 4; f++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + f] * b[c * 4 + k]; r[c * 4 + f] = s; }
+    return r;
+  }
+  function aplicar(m, p) { var r = [0, 0, 0, 0]; for (var f = 0; f < 4; f++) r[f] = m[f] * p[0] + m[4 + f] * p[1] + m[8 + f] * p[2] + m[12 + f] * p[3]; return r; }
+  function rotacionX(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+  function rotacionY(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+  function rotacionZ(a) { var m = identidad(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+
+  // Orden del curso: R = Ry(guiñada) · Rx(cabeceo) · Rz(alabeo)
+  function euler(y, x, z) { return mul(rotacionY(rad(y)), mul(rotacionX(rad(x)), rotacionZ(rad(z)))); }
+  // Cuaterniones (w, x, y, z): q = (cos θ/2; sen θ/2 · eje)
+  function qmul(a, b) {
+    return [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+  }
+  function qeje(ang, u) { var h = rad(ang) / 2, s = Math.sin(h); return [Math.cos(h), s * u[0], s * u[1], s * u[2]]; }
+  function qeuler(y, x, z) { return qmul(qeje(y, [0, 1, 0]), qmul(qeje(x, [1, 0, 0]), qeje(z, [0, 0, 1]))); }
+  function qamat(q) {
+    var w = q[0], x = q[1], y = q[2], z = q[3], m = identidad();
+    m[0] = 1 - 2 * (y * y + z * z); m[1] = 2 * (x * y + w * z); m[2] = 2 * (x * z - w * y);
+    m[4] = 2 * (x * y - w * z); m[5] = 1 - 2 * (x * x + z * z); m[6] = 2 * (y * z + w * x);
+    m[8] = 2 * (x * z + w * y); m[9] = 2 * (y * z - w * x); m[10] = 1 - 2 * (x * x + y * y);
+    return m;
+  }
+  function slerp(a, b, t) {
+    var d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    if (d < 0) { b = b.map(function (v) { return -v; }); d = -d; }
+    if (d > 0.9995) { var r = a.map(function (v, i) { return v + t * (b[i] - v); }), l = Math.hypot(r[0], r[1], r[2], r[3]); return r.map(function (v) { return v / l; }); }
+    var th = Math.acos(d), s = Math.sin(th), wa = Math.sin((1 - t) * th) / s, wb = Math.sin(t * th) / s;
+    return a.map(function (v, i) { return wa * v + wb * b[i]; });
+  }
+  function diff(a, b) { var d = 0; for (var i = 0; i < 16; i++) d = Math.max(d, Math.abs(a[i] - b[i])); return d; }
+  function angulo(Ra, Rb) { // ángulo de la rotación Raᵀ·Rb
+    var tr = 0; for (var i = 0; i < 3; i++) for (var k = 0; k < 3; k++) tr += Ra[i * 4 + k] * Rb[i * 4 + k];
+    return Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180 / Math.PI;
+  }
+
+  // Un avión sencillo: la nariz mira hacia -z, las alas a lo largo de x y la cola hacia +z
+  var AVION = [
+    { p: [[0, 0, -1.6], [0.18, 0, 0.3], [-0.18, 0, 0.3]], c: '--c-red' },                 // fuselaje (vista de arriba)
+    { p: [[0, 0.01, -0.5], [-1.6, 0.01, 0.5], [-0.15, 0.01, 0.5]], c: '--c-enl' },       // ala izquierda
+    { p: [[0, 0.01, -0.5], [1.6, 0.01, 0.5], [0.15, 0.01, 0.5]], c: '--c-enl' },         // ala derecha
+    { p: [[0, 0, 0.5], [0, 0.8, 1.2], [0, 0, 1.2]], c: '--c-fis' },                      // deriva
+    { p: [[0, 0, 0.85], [-0.7, 0, 1.2], [0, 0, 1.2]], c: '--c-tra' },                    // estabilizador izquierdo
+    { p: [[0, 0, 0.85], [0.7, 0, 1.2], [0, 0, 1.2]], c: '--c-tra' }                      // estabilizador derecho
+  ];
+  var VISTA = mul(rotacionX(rad(-24)), rotacionY(rad(-38)));
+  function dibujarAvion(cv, R) {
+    var w = cv.clientWidth; if (!w) return;
+    var h = Math.round(w * 0.8), d = window.devicePixelRatio || 1, ctx = cv.getContext('2d');
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d); cv.style.height = h + 'px'; ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var K = Math.min(w, h) / 4.6, ox = w / 2, oy = h / 2;
+    var pr = function (p) { var q = aplicar(VISTA, [p[0], p[1], p[2], 1]); return [ox + K * q[0], oy - K * q[1]]; };
+    var cc = pr([0, 0, 0]);
+    [[[1.9, 0, 0], 'x', '--c-apl'], [[0, 1.9, 0], 'y', '--c-enl'], [[0, 0, 1.9], 'z', '--c-red']].forEach(function (e) {
+      var q = pr(e[0]); ctx.strokeStyle = tok(e[2]); ctx.globalAlpha = 0.5; ctx.lineWidth = 1.3; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(cc[0], cc[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1; ctx.fillStyle = tok(e[2]); ctx.font = '700 11px ' + tok('--f-display'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e[1], q[0], q[1]);
+    });
+    AVION.forEach(function (pl) {
+      var pts = pl.p.map(function (p) { var q = aplicar(R, [p[0], p[1], p[2], 1]); return pr(q); });
+      ctx.beginPath(); pts.forEach(function (q, i) { i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+      ctx.globalAlpha = 0.35; ctx.fillStyle = tok(pl.c); ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 1.8; ctx.strokeStyle = tok(pl.c); ctx.lineJoin = 'round'; ctx.stroke();
+    });
+    var nariz = pr(aplicar(R, [0, 0, -1.6, 1])); ctx.beginPath(); ctx.arc(nariz[0], nariz[1], 4.5, 0, 6.2832); ctx.fillStyle = tok('--warm'); ctx.fill();
+  }
+
+  var est = null;
+  function vals() { return [parseFloat($('y').value), parseFloat($('p').value), parseFloat($('r').value)]; }
+  function tabla(R3, id, filas) {
+    var h = ''; for (var i = 0; i < filas.length; i++) { h += '<tr>'; for (var k = 0; k < filas[i].length; k++) h += '<td>' + es(filas[i][k], 3) + '</td>'; h += '</tr>'; } $(id).innerHTML = h;
+  }
+  function actualizar() {
+    var v = vals(), y = v[0], p = v[1], r = v[2], t = parseFloat($('t').value);
+    $('y-o').textContent = y + '°'; $('p-o').textContent = p + '°'; $('r-o').textContent = String(r).replace('-', '−') + '°'; $('t-o').textContent = es(t, 2);
+    var R = euler(y, p, r), q = qeuler(y, p, r);
+    var Re = euler(y * t, p * t, r * t), qs = slerp([1, 0, 0, 0], q, t), Rs = qamat(qs);
+    est = { R: R, Re: Re, Rs: Rs };
+    var filas = []; for (var i = 0; i < 3; i++) filas.push([R[i], R[4 + i], R[8 + i]]);
+    tabla(null, 'm', filas); tabla(null, 'q', [[q[0], q[1], q[2], q[3]]]);
+    // bloqueo: con |cabeceo| = 90° la guiñada y el alabeo se funden en un solo giro
+    var bloq = Math.abs(p) === 90, eq = p === 90 ? euler(y - r, 90, 0) : euler(y + r, -90, 0);
+    var dY = diff(p === -90 ? euler(y + 10, p, r - 10) : euler(y + 10, p, r + 10), R);
+    var txt;
+    if (bloq) txt = '<b>Bloqueo del cardán.</b> Con cabeceo ' + p + '° la guiñada y el alabeo giran alrededor del mismo eje: (' + y + '°; ' + p + '°; ' + r + '°) da la misma matriz que (' + (p === 90 ? y - r : y + r) + '°; ' + p + '°; 0°) (diferencia máxima ' + es(diff(R, eq), 3) + '). Subir la guiñada y el alabeo 10° a la vez cambia la matriz en ' + es(dY, 3) + ': nada' + (p === 90 ? '' : ' si lo haces con signos opuestos (guiñada +10°, alabeo −10°)') + '. Solo importa ' + (p === 90 ? 'guiñada − alabeo = ' + (y - r) : 'guiñada + alabeo = ' + (y + r)) + '°; perdiste un grado de libertad. ';
+    else txt = '<b>Fuera del bloqueo.</b> Los tres ángulos son independientes: subir la guiñada y el alabeo 10° a la vez cambia la matriz en ' + es(dY, 3) + '. Lleva el cabeceo a 90° con el botón y mira cómo esa cifra cae a 0. ';
+    txt += 'La orientación neutra a la elegida es una rotación de ' + es(angulo(identidad(), R), 2) + '°. ';
+    // recorrido de la interpolación
+    var N = 200, pe = identidad(), ps = identidad(), se = 0, ss = 0;
+    for (var k = 1; k <= N; k++) { var tt = k / N, Ra = euler(y * tt, p * tt, r * tt), Rb = qamat(slerp([1, 0, 0, 0], q, tt)); se += angulo(pe, Ra); ss += angulo(ps, Rb); pe = Ra; ps = Rb; }
+    txt += 'Al interpolar hasta t = 1, el avión de Euler recorre ' + es(se, 1) + '° en total y el del cuaternión, ' + es(ss, 1) + '°' + (se - ss > 0.5 ? ': Euler da un rodeo de ' + es(se - ss, 1) + '° que el slerp no da.' : ': aquí los dos caminos casi coinciden; prueba (90°; 90°; 90°).');
+    $('out').innerHTML = '<span>' + txt + '</span>';
+    pintar();
+  }
+  function pintar() { if (!est) return; dibujarAvion($('ca'), est.R); dibujarAvion($('cb'), est.Re); dibujarAvion($('cc'), est.Rs); }
+  function poner(y, p, r) { $('y').value = y; $('p').value = p; $('r').value = r; actualizar(); }
+  ['y', 'p', 'r', 't'].forEach(function (k) { $(k).addEventListener('input', actualizar); });
+  $('b1').addEventListener('click', function () { poner(30, 90, 0); });
+  $('b2').addEventListener('click', function () { poner(0, 90, -30); });
+  $('b3').addEventListener('click', function () { $('p').value = 90; actualizar(); });
+  $('b4').addEventListener('click', function () { poner(90, 90, 90); });
+  $('b0').addEventListener('click', function () { poner(0, 0, 0); });
+  var ro = new ResizeObserver(pintar); ['ca', 'cb', 'cc'].forEach(function (k) { ro.observe($(k)); });
+  new MutationObserver(pintar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintar);
+  actualizar();
+})();
+</script>
+</body>
+</html>

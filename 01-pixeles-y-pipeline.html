@@ -1,0 +1,1345 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Píxeles y el pipeline · Computación gráfica · Computación gráfica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="pixeles-y-pipeline">
+<header class="topbar"><a class="brand" href="index.html">Computación <b>gráfica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 13</span><h1>Píxeles, imágenes y el *pipeline* gráfico</h1><p class="lede">Una imagen en la pantalla es una cuadrícula de números, y dibujar una escena en tres dimensiones es decidir cuál escribir en cada casilla. Este capítulo abre el curso con tres preguntas: qué es una imagen en memoria, de qué manera una computadora puede decidir qué se ve en cada píxel, y por qué etapas pasa un triángulo hasta convertirse en píxeles. Al final tendrás el primer pedazo del renderizador del curso, un lienzo de 320 × 240 píxeles donde tu código escribe cada color, y el mapa del viaje que seguirá la tetera de Utah durante los doce capítulos que faltan.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Historia: Sketchpad, la tetera de Utah, las películas y las GPU</h2><div class="analogia"><b>Imagínalo así</b><p>Imagina que una pantalla es un tablero de bombillas de colores, miles de filas por miles de columnas. Dibujar es decidir, sesenta veces por segundo, cuánto brilla cada una. Todo lo que verás en este curso, de una tetera iluminada a una película, es una receta para llenar ese tablero con los números correctos.</p></div><div class="prose"><p>La <b>computación gráfica</b> (<i>computer graphics</i>) es la disciplina que fabrica imágenes con un computador. Sus ideas tienen pocas décadas, y conviene verlas en orden porque cada capítulo de este curso corresponde a un hito de la historia.</p><p>En <b>1963</b>, Ivan Sutherland presentó en el MIT (<i>Massachusetts Institute of Technology</i>) su tesis doctoral, <b>Sketchpad</b>, un programa para una computadora experimental, la TX-2, del Laboratorio Lincoln. Con una pluma óptica (<i>light pen</i>) el usuario dibujaba líneas y arcos directamente sobre la pantalla; podía definir un dibujo una vez y reutilizarlo muchas veces, y fijar restricciones, como «estos dos lados son paralelos». Se le considera el origen de los gráficos interactivos y de las interfaces gráficas, y Sutherland recibió el Premio Turing en 1988 por ese trabajo pionero. La pantalla de Sketchpad era <b>vectorial</b> (<i>vector display</i>): el haz del tubo de rayos catódicos (CRT, <i>cathode-ray tube</i>) recorría las líneas una por una, sin cuadrícula.</p><p>A comienzos de los años setenta la memoria se abarató lo bastante para guardar una imagen entera, casilla por casilla, y aparecieron las pantallas de <b>trama</b> (<i>raster display</i>) con su <i>framebuffer</i>, que es el tema de la segunda sección. Casi enseguida, la Universidad de Utah se volvió el centro de la disciplina. Allí Edwin Catmull propuso en 1974 el <b>z-buffer</b> (<i>depth buffer</i>, la memoria de profundidad que resuelve qué está delante, capítulo 4) y el mapeo de texturas (<i>texture mapping</i>, capítulo 7); Bui Tuong Phong describió en 1975 su modelo de sombreado (capítulo 6); y ese mismo año Martin Newell modeló la <b>tetera de Utah</b>: tomó una tetera Melitta de su casa, dibujó su perfil y escribió los puntos de control de 32 parches de Bézier (<i>Bézier patches</i>, superficies curvas definidas por puntos de control) que la describen. La tetera se volvió el «Hola, mundo» de los gráficos. Está en casi todas las bibliotecas, y es la protagonista de este curso: sus datos originales tienen 306 puntos de control, y el renderizador del curso usa la versión de 290 puntos únicos.</p></div><figure class="fig fig-esquema" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 880 330" style="min-width:700px" role="img" aria-label="Línea de tiempo de la computación gráfica de 1963 a 2023. 1963: Sketchpad de Ivan Sutherland en el MIT. 1974: Edwin Catmull propone el z-buffer y el mapeo de texturas. 1975: la tetera de Martin Newell en la Universidad de Utah y el sombreado de Phong. 1992: OpenGL 1.0. 1995: Toy Story, el primer largometraje hecho por completo por computadora. 1999: GeForce 256, la primera tarjeta vendida como GPU. 2001: GeForce 3 con sombreadores programables. 2011: WebGL en el navegador. 2018: trazado de rayos en hardware de consumo. 2023: WebGPU activado por omisión en Chrome." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d1-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d1-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d1-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">CÓMO LLEGAMOS AQUÍ: 60 AÑOS DE GRÁFICOS POR COMPUTADORA</text>
+<path d="M30 170L850 170" class="ln" style="stroke-width:3"/>
+<path d="M40 165L40 175" class="ln"/>
+<path d="M156.92 165L156.92 175" class="ln"/>
+<path d="M273.85 165L273.85 175" class="ln"/>
+<path d="M390.77 165L390.77 175" class="ln"/>
+<path d="M507.69 165L507.69 175" class="ln"/>
+<path d="M624.62 165L624.62 175" class="ln"/>
+<path d="M741.54 165L741.54 175" class="ln"/>
+<path d="M75.08 170L75.08 132" class="ln s-enl" style="stroke-width:1.5"/>
+<text x="24" y="110" class="t t-b" text-anchor="start">1963 · Sketchpad</text>
+<text x="24" y="125" class="t t-s t-m" text-anchor="start">Sutherland, tesis del MIT</text>
+<circle cx="75.08" cy="170" r="6" class="c-enl" style="stroke-width:2"/>
+<path d="M203.69 170L203.69 82" class="ln s-red" style="stroke-width:1.5"/>
+<text x="203.69" y="60" class="t t-b" text-anchor="middle">1974 · z-buffer y texturas</text>
+<text x="203.69" y="75" class="t t-s t-m" text-anchor="middle">Catmull, Universidad de Utah</text>
+<circle cx="203.69" cy="170" r="6" class="c-red" style="stroke-width:2"/>
+<path d="M215.38 170L215.38 208" class="ln s-red" style="stroke-width:1.5"/>
+<text x="215.38" y="225" class="t t-b" text-anchor="middle">1975 · La tetera y Phong</text>
+<text x="215.38" y="240" class="t t-s t-m" text-anchor="middle">Newell, Universidad de Utah</text>
+<circle cx="215.38" cy="170" r="6" class="c-red" style="stroke-width:2"/>
+<path d="M414.15 170L414.15 132" class="ln s-tra" style="stroke-width:1.5"/>
+<text x="414.15" y="110" class="t t-b" text-anchor="middle">1992 · OpenGL 1.0</text>
+<text x="414.15" y="125" class="t t-s t-m" text-anchor="middle">una API común para gráficos 3D</text>
+<circle cx="414.15" cy="170" r="6" class="c-tra" style="stroke-width:2"/>
+<path d="M449.23 170L449.23 208" class="ln s-apl" style="stroke-width:1.5"/>
+<text x="449.23" y="225" class="t t-b" text-anchor="middle">1995 · Toy Story</text>
+<text x="449.23" y="240" class="t t-s t-m" text-anchor="middle">primer largometraje 100 % digital</text>
+<circle cx="449.23" cy="170" r="6" class="c-apl" style="stroke-width:2"/>
+<path d="M496 170L496 82" class="ln s-fis" style="stroke-width:1.5"/>
+<text x="496" y="60" class="t t-b" text-anchor="middle">1999 · GeForce 256</text>
+<text x="496" y="75" class="t t-s t-m" text-anchor="middle">la primera «GPU» comercial</text>
+<circle cx="496" cy="170" r="6" class="c-fis" style="stroke-width:2"/>
+<path d="M519.38 170L519.38 258" class="ln s-fis" style="stroke-width:1.5"/>
+<text x="519.38" y="275" class="t t-b" text-anchor="middle">2001 · Sombreadores</text>
+<text x="519.38" y="290" class="t t-s t-m" text-anchor="middle">GPU programables (GeForce 3)</text>
+<circle cx="519.38" cy="170" r="6" class="c-fis" style="stroke-width:2"/>
+<path d="M636.31 170L636.31 132" class="ln s-tra" style="stroke-width:1.5"/>
+<text x="636.31" y="110" class="t t-b" text-anchor="middle">2011 · WebGL</text>
+<text x="636.31" y="125" class="t t-s t-m" text-anchor="middle">gráficos 3D en el navegador</text>
+<circle cx="636.31" cy="170" r="6" class="c-tra" style="stroke-width:2"/>
+<path d="M718.15 170L718.15 208" class="ln s-fis" style="stroke-width:1.5"/>
+<text x="718.15" y="225" class="t t-b" text-anchor="middle">2018 · Rayos en hardware</text>
+<text x="718.15" y="240" class="t t-s t-m" text-anchor="middle">RTX: trazado de rayos en GPU</text>
+<circle cx="718.15" cy="170" r="6" class="c-fis" style="stroke-width:2"/>
+<path d="M776.62 170L776.62 82" class="ln s-tra" style="stroke-width:1.5"/>
+<text x="862" y="60" class="t t-b" text-anchor="end">2023 · WebGPU</text>
+<text x="862" y="75" class="t t-s t-m" text-anchor="end">activado por omisión en Chrome</text>
+<circle cx="776.62" cy="170" r="6" class="c-tra" style="stroke-width:2"/>
+<text x="40" y="318" class="t t-s t-m" text-anchor="start">Cada punto es un hito que este curso usa: matrices y cámaras, rasterizado y z-buffer, sombreado, texturas, GPU con sombreadores y trazado de rayos.</text>
+</svg></div><figcaption><b>Línea de tiempo.</b> Una línea del tiempo de 1960 a 2025 con diez hitos, cada uno con su año. 1963: Sketchpad (Sutherland, MIT). 1974: z-buffer y texturas (Catmull). 1975: la tetera de Newell y el sombreado de Phong. 1992: OpenGL 1.0 (<i>Open Graphics Library</i>, una interfaz común para gráficos 3D). 1995: Toy Story. 1999: GeForce 256, la primera «GPU» (<i>Graphics Processing Unit</i>, procesador gráfico) comercial. 2001: sombreadores (<i>shaders</i>) programables (GeForce 3). 2011: WebGL (<i>Web Graphics Library</i>, gráficos 3D en el navegador). 2018: trazado de rayos en la GPU (la línea RTX de NVIDIA). 2023: WebGPU (la interfaz gráfica moderna de los navegadores) activado por omisión en Chrome.</figcaption></figure><div class="prose"><p>Después vinieron las películas y el hardware. En <b>1995</b>, Pixar estrenó <i>Toy Story</i>, el primer largometraje hecho por completo por computadora; Pixar nació de la división de gráficos de Lucasfilm, que dirigía el propio Catmull. En esos años el dibujo de triángulos pasó de la CPU (<i>Central Processing Unit</i>, procesador central) a tarjetas dedicadas, y OpenGL, nacida en <b>1992</b>, les puso un lenguaje compartido. En <b>1999</b>, NVIDIA vendió la GeForce 256 como la primera <b>GPU</b>, porque ya hacía en hardware la transformación y la iluminación de los vértices. En 2001, la GeForce 3 permitió que el programador escribiera sus propios <b>sombreadores</b>, y desde entonces la GPU dejó de ser una tarjeta de dibujo para ser un procesador paralelo programable, el tema de los capítulos 8 y 9. Los hitos recientes son WebGL (2011), que llevó la GPU al navegador; el trazado de rayos en hardware (2018) y WebGPU, activado por omisión en Chrome en 2023.</p></div></section>
+<section><h2>La imagen como arreglo de píxeles: el <i>framebuffer</i></h2><div class="analogia"><b>Imagínalo así</b><p>Una hoja de cuaderno cuadriculado, en la que cada casilla se rellena con un solo color, es una imagen. Para describirla por teléfono, bastaría leer las casillas de arriba abajo y de izquierda a derecha, una por una: «naranja, naranja, blanco…». Una imagen digital es exactamente esa lista.</p></div><div class="prose"><p>Un <b>píxel</b> (<i>pixel</i>, de <i>picture element</i>, elemento de imagen) es una casilla de la cuadrícula con un color. Una imagen es un <b>arreglo</b> (<i>array</i>) de píxeles, y la memoria donde vive la imagen que se está dibujando para la pantalla se llama <b><i>framebuffer</b></i> (memoria de cuadro). La pantalla lo lee una y otra vez, unas 60 veces por segundo, y muestra lo que haya adentro: dibujar es escribir en esa memoria.</p><p>Cada píxel guarda cuatro números: <b>rojo, verde, azul y alfa</b> (RGBA, <i>red, green, blue, alpha</i>). Con 8 bits por canal cada uno va de 0 a 255, lo que da <span class="math">256^3 = 16.777.216</span> colores; el <b>alfa</b> es la opacidad (255, totalmente opaco; 0, transparente; capítulo 5). La imagen del renderizador del curso mide <b>320 × 240 píxeles</b> (una proporción de 4:3, la de las pantallas de antes) y tiene <span class="math">320 \cdot 240 = 76.800</span> píxeles de 4 bytes: <b>307.200 bytes, 300 KiB</b>.</p><p>Los píxeles se guardan <b>por filas</b>: primero toda la fila 0, luego la fila 1, y así. El píxel <span class="math">(x, y)</span> de una imagen de ancho <span class="math">w</span> empieza en el byte</p><div class="math-display">i = (y \cdot w + x) \cdot 4,</div><p>y los cuatro bytes siguientes son su R, G, B y A. Para la punta del pico de la tetera, que más adelante cae en el píxel (247, 82), eso da <span class="math">i = (82 \cdot 320 + 247) \cdot 4 = 105.948</span>. Fíjate en el sistema de coordenadas: en la pantalla el <b>origen está arriba a la izquierda</b> y la <b>y crece hacia abajo</b>, al revés del plano cartesiano que dibujas en el cuaderno. Y el <b>centro</b> del píxel <span class="math">(i, j)</span> está en <span class="math">(i + 0{,}5;\ j + 0{,}5)</span>: las coordenadas enteras son las esquinas entre píxeles.</p></div><figure class="fig fig-esquema" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 880 470" style="min-width:780px" role="img" aria-label="La imagen como arreglo de píxeles. A la izquierda, la esquina superior izquierda de una imagen de 320 por 240 píxeles con el origen arriba a la izquierda, x hacia la derecha e y hacia abajo; el píxel (247, 82) está marcado. En el centro, su lugar en la memoria: el índice es (y por 320 más x) por 4, es decir 105.948, y ahí hay cuatro bytes: rojo, verde, azul y alfa. A la derecha, los tamaños de tres imágenes con 4 bytes por píxel: 320 por 240, 76.800 píxeles y 300 KiB; Full HD 1.920 por 1.080 con 7,91 MiB; 4K 3.840 por 2.160 con 31,64 MiB, dibujados con área proporcional." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d2-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d2-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL FRAMEBUFFER: UNA IMAGEN ES UN ARREGLO DE NÚMEROS</text>
+<text x="20" y="52" class="t t-s t-b" text-anchor="start">320 × 240 píxeles</text>
+<text x="20" y="68" class="t t-s t-m" text-anchor="start">(se muestra la esquina superior izquierda)</text>
+<rect x="50" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="100" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="130" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="160" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="190" width="30" height="30" rx="0" class="c-apl"/>
+<rect x="260" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="190" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="220" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="250" width="30" height="30" rx="0" class="caja"/>
+<rect x="50" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="80" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="110" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="140" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="170" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="200" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="230" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="260" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="290" y="280" width="30" height="30" rx="0" class="caja"/>
+<rect x="320" y="280" width="30" height="30" rx="0" class="caja"/>
+<text x="245" y="209" class="t t-s t-b" text-anchor="middle">x, y</text>
+<text x="65" y="94" class="t t-xs t-m" text-anchor="middle">0</text>
+<text x="155" y="94" class="t t-xs t-m" text-anchor="middle">3</text>
+<text x="245" y="94" class="t t-xs t-m" text-anchor="middle">6</text>
+<text x="335" y="94" class="t t-xs t-m" text-anchor="middle">9</text>
+<text x="42" y="119" class="t t-xs t-m" text-anchor="end">0</text>
+<text x="42" y="209" class="t t-xs t-m" text-anchor="end">3</text>
+<text x="42" y="299" class="t t-xs t-m" text-anchor="end">6</text>
+<text x="356" y="94" class="t t-s t-b" text-anchor="start">x →</text>
+<text x="42" y="326" class="t t-s t-b" text-anchor="end">y ↓</text>
+<text x="20" y="350" class="t t-s" text-anchor="start">origen (0, 0) arriba a la izquierda;</text>
+<text x="20" y="366" class="t t-s" text-anchor="start">y crece hacia abajo, como las filas de un cuaderno.</text>
+<text x="20" y="394" class="t t-s t-b" text-anchor="start">Ejemplo: el píxel (247, 82), la punta del pico</text>
+<text x="20" y="410" class="t t-s t-b" text-anchor="start">de la tetera, en la imagen de 320 × 240.</text>
+<text x="385" y="52" class="t t-s t-b" text-anchor="start">Memoria: fila tras fila,</text>
+<text x="385" y="68" class="t t-s t-m" text-anchor="start">4 bytes por píxel</text>
+<rect x="385" y="82" width="150" height="40" rx="6" class="caja"/>
+<text x="460" y="99" class="t t-s" text-anchor="middle">fila 0: 320 píxeles</text>
+<text x="460" y="114" class="t t-xs t-m" text-anchor="middle">índices 0 a 1.279</text>
+<rect x="385" y="122" width="150" height="40" rx="6" class="caja"/>
+<text x="460" y="139" class="t t-s" text-anchor="middle">fila 1</text>
+<text x="460" y="154" class="t t-xs t-m" text-anchor="middle">1.280 a 2.559</text>
+<text x="460" y="180" class="t t-b" text-anchor="middle">⋮</text>
+<rect x="385" y="190" width="150" height="40" rx="6" class="c-apl"/>
+<text x="460" y="207" class="t t-s t-b" text-anchor="middle">fila 82</text>
+<text x="460" y="222" class="t t-xs t-m" text-anchor="middle">empieza en el índice 104.960</text>
+<text x="460" y="252" class="t t-b" text-anchor="middle">⋮</text>
+<rect x="385" y="262" width="150" height="30" rx="6" class="caja"/>
+<text x="460" y="281" class="t t-s" text-anchor="middle">fila 239 (la última)</text>
+<text x="385" y="322" class="t t-b t-mono" text-anchor="start">índice = (y · 320 + x) · 4</text>
+<text x="385" y="340" class="t t-s t-mono" text-anchor="start">= (82 · 320 + 247) · 4 = 105.948</text>
+<rect x="385" y="352" width="46" height="30" rx="3" class="c-apl"/>
+<text x="408" y="372" class="t t-b" text-anchor="middle">R</text>
+<text x="408" y="396" class="t t-xs t-m" text-anchor="middle">105.948</text>
+<rect x="431" y="352" width="46" height="30" rx="3" class="c-enl"/>
+<text x="454" y="372" class="t t-b" text-anchor="middle">G</text>
+<text x="454" y="396" class="t t-xs t-m" text-anchor="middle">105.949</text>
+<rect x="477" y="352" width="46" height="30" rx="3" class="c-red"/>
+<text x="500" y="372" class="t t-b" text-anchor="middle">B</text>
+<text x="500" y="396" class="t t-xs t-m" text-anchor="middle">105.950</text>
+<rect x="523" y="352" width="46" height="30" rx="3" class="c-fis"/>
+<text x="546" y="372" class="t t-b" text-anchor="middle">A</text>
+<text x="546" y="396" class="t t-xs t-m" text-anchor="middle">105.951</text>
+<text x="385" y="418" class="t t-s" text-anchor="start">rojo, verde, azul y opacidad (alfa):</text>
+<text x="385" y="434" class="t t-s t-m" text-anchor="start">un byte cada uno, de 0 a 255</text>
+<text x="620" y="52" class="t t-s t-b" text-anchor="start">Tamaño en memoria</text>
+<text x="620" y="68" class="t t-s t-m" text-anchor="start">(área proporcional)</text>
+<rect x="620" y="82" width="240" height="135" rx="2" class="c-tra"/>
+<text x="628" y="102" class="t t-s t-b" text-anchor="start">4K 3.840 × 2.160</text>
+<text x="628" y="118" class="t t-s" text-anchor="start">8.294.400 píxeles · 31,64 MiB</text>
+<rect x="620" y="231" width="120" height="67.5" rx="2" class="c-red"/>
+<text x="748" y="249" class="t t-s t-b" text-anchor="start">Full HD</text>
+<text x="748" y="265" class="t t-s" text-anchor="start">2.073.600 px</text>
+<text x="748" y="281" class="t t-s" text-anchor="start">7,91 MiB</text>
+<rect x="620" y="313" width="20" height="15" rx="1" class="c-apl"/>
+<text x="648" y="322" class="t t-s t-b" text-anchor="start">320 × 240 (el curso)</text>
+<text x="648" y="338" class="t t-s" text-anchor="start">76.800 px · 300 KiB</text>
+<text x="620" y="440" class="t t-xs t-m" text-anchor="start">Todos con RGBA de 8 bits: 4 bytes por píxel.</text>
+</svg></div><figcaption><b>El <i>framebuffer</i>.</b> A la izquierda, la esquina superior izquierda de la imagen de 320 × 240 con el origen (0, 0) arriba a la izquierda, la x hacia la derecha y la y hacia abajo, y marcado un píxel. En el centro, la memoria: filas de 320 píxeles una tras otra, 1.280 bytes por fila; la fila 82 empieza en el byte 104.960, y el píxel (247, 82) en el 105.948 con sus cuatro bytes R, G, B y A. A la derecha, el tamaño de tres imágenes con área proporcional: 320 × 240, con 76.800 píxeles y 300 KiB; Full HD (1.920 × 1.080), con 7,91 MiB; y 4K (3.840 × 2.160), con 31,64 MiB.</figcaption></figure><div class="prose"><p>Las cuentas importan porque el trabajo crece con los píxeles. Una imagen <b>Full HD</b> (1.920 × 1.080) tiene 2.073.600 píxeles, 27 veces más que la del curso, y ocupa 7,91 MiB; una <b>4K</b> (3.840 × 2.160), 8.294.400 píxeles y 31,64 MiB. A 60 cuadros por segundo, Full HD exige decidir <b>124,4 millones de píxeles por segundo</b>. Una CPU con un solo hilo, haciendo esto en JavaScript, no llegaría; la GPU, con miles de unidades trabajando en paralelo, sí. Por eso el curso trabaja a 320 × 240: es lo bastante pequeño para que tu navegador dibuje cada imagen en una fracción de segundo con código simple, y es lo bastante grande para ver una tetera reconocible.</p><p>Dos detalles prácticos. El primero: el arreglo de bytes de un lienzo (<i>canvas</i>) en JavaScript es un <code>Uint8ClampedArray</code>, un arreglo de enteros de 8 bits que <b>satura</b>: si le escribes 300 guarda 255, y si escribes −5 guarda 0; los decimales se redondean. El segundo: los números 0 a 255 no son cantidades proporcionales de luz, sino una codificación pensada para la pantalla (sRGB, <i>standard RGB</i>, RGB estándar); el capítulo 5 explica por qué importa y cuándo se debe calcular en otra escala.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mira los bytes de una imagen en la consola de tu navegador</h3></div><p>No necesita instalar nada. Vas a crear una imagen de 320 × 240 con un degradado, leer cuántos bytes ocupa y ver los cuatro bytes del píxel (247, 82). Solo lee y escribe memoria de tu propia pestaña.</p><ol class="steps"><li><span>Abre una pestaña en blanco (escribe <code>about:blank</code> en la barra de direcciones) y abre la consola de las herramientas de desarrollo con la tecla F12 o con Ctrl+Mayús+J (en macOS, Cmd+Opción+J).</span></li><li><span>Pega este programa y pulsa Intro:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const img = new ImageData(320, 240);</span>
+<span class="ln">for (let y = 0; y &lt; 240; y++) {</span>
+<span class="ln">  for (let x = 0; x &lt; 320; x++) {</span>
+<span class="ln">    const i = (y * 320 + x) * 4;</span>
+<span class="ln">    img.data[i] = x * 255 / 319;</span>
+<span class="ln">    img.data[i + 1] = y * 255 / 239;</span>
+<span class="ln">    img.data[i + 2] = 128;</span>
+<span class="ln">    img.data[i + 3] = 255;</span>
+<span class="ln">  }</span>
+<span class="ln">}</span>
+<span class="ln">const k = (82 * 320 + 247) * 4;</span>
+<span class="ln">console.log(img.data.length, k, Array.from(img.data.slice(k, k + 4)));</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>128</code> por <code>300</code> en la línea del azul (<code>img.data[i + 2]</code>), vuelve a ejecutar y mira el valor del píxel. Después prueba con <code>-5</code>.</span></li></ol><p><b>Qué observar:</b> el primer número es 307.200, los bytes de la imagen (320 × 240 × 4); el segundo, 105.948, el índice de la fórmula de la sección; y el arreglo es <code>[197, 87, 128, 255]</code>, el color del píxel (247, 82) del degradado. Con 300 el azul queda en 255 y con −5 en 0: el arreglo satura en vez de dar la vuelta, que es lo que se espera de un lienzo.</p></div></section>
+<section><h2>Gráficos vectoriales y de trama</h2><div class="analogia"><b>Imagínalo así</b><p>Para pasarle un dibujo a un amigo hay dos maneras. Puedes darle <b>instrucciones</b> («un círculo de 80 de radio en el centro, naranja») o enviarle una <b>fotografía del cuaderno cuadriculado</b>, casilla por casilla. Con las instrucciones, él puede dibujar el círculo del tamaño que quiera; con la foto, si la amplía, verá los cuadritos.</p></div><div class="prose"><p>Los <b>gráficos vectoriales</b> (<i>vector graphics</i>) guardan <b>instrucciones</b>: figuras definidas por números, como un círculo con su centro y su radio, un trazo con sus puntos de control, un relleno. Los <b>gráficos de trama</b> (<i>raster graphics</i>, o de mapa de bits) guardan <b>píxeles</b>. El círculo del laboratorio se escribiría en SVG (<i>Scalable Vector Graphics</i>, gráficos vectoriales escalables) con una línea:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">&lt;svg width="320" height="240"&gt;&lt;circle cx="160" cy="120" r="80" fill="#D9773B"/&gt;&lt;/svg&gt;</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Esa línea pesa menos de 100 bytes, y se ve igual de nítida en una pantalla de teléfono que en un cartel. La versión de trama del mismo círculo, de 320 × 240, ocupa 300 KiB sin comprimir y al ampliarla muestra escalones.</p></div><figure class="fig fig-comparacion" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 880 480" style="min-width:760px" role="img" aria-label="Comparación entre gráficos vectoriales y de trama. A la izquierda, un círculo vectorial descrito por su centro y su radio, que se ve nítido a cualquier tamaño. A la derecha, el mismo círculo como cuadrícula de píxeles, que al ampliarse muestra los escalones. Abajo, una tabla: lo que se guarda son instrucciones frente a píxeles; al ampliar, nítido frente a escalones; el tamaño crece con la complejidad frente a la resolución; ejemplos SVG, PDF y tipografías frente a PNG, JPEG y la pantalla." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d3-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d3-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d3-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d3-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">VECTORIAL: SE GUARDAN INSTRUCCIONES · DE TRAMA: SE GUARDAN PÍXELES</text>
+<rect x="20" y="40" width="410" height="230" rx="8" class="caja"/>
+<rect x="450" y="40" width="410" height="230" rx="8" class="caja"/>
+<text x="36" y="62" class="t t-b" text-anchor="start">Vectorial: «un círculo de radio 5»</text>
+<text x="466" y="62" class="t t-b" text-anchor="start">De trama: una cuadrícula de colores</text>
+<circle cx="90" cy="130" r="28" class="c-apl" style="stroke-width:2"/>
+<text x="90" y="178" class="t t-xs t-m" text-anchor="middle">tamaño 1×</text>
+<circle cx="290" cy="150" r="84" class="c-apl" style="stroke-width:2"/>
+<text x="290" y="252" class="t t-xs t-m" text-anchor="middle">ampliado 3×: igual de nítido</text>
+<text x="36" y="200" class="t t-s t-mono" text-anchor="start">círculo(centro, r)</text>
+<text x="36" y="216" class="t t-s t-mono" text-anchor="start">relleno(color)</text>
+<rect x="510" y="105" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="105" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="110" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="115" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="120" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="125" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="485" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="540" y="130" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="485" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="540" y="135" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="140" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="490" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="535" y="145" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="495" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="530" y="150" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="500" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="505" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="520" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="525" y="155" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="510" y="160" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<rect x="515" y="160" width="5" height="5" rx="0" class="c-apl" style="stroke-width:.3"/>
+<text x="515" y="188" class="t t-xs t-m" text-anchor="middle">tamaño 1×</text>
+<rect x="640" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="700" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="712" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="724" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="736" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="748" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="760" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="70" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="700" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="712" y="82" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="82" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="748" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="760" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="82" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="94" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="94" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="106" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="106" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="118" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="118" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="118" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="118" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="118" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="130" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="130" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="130" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="130" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="130" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="142" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="664" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="142" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="796" y="142" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="154" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="664" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="154" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="796" y="154" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="166" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="166" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="166" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="166" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="166" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="178" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="178" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="676" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="178" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="784" y="178" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="178" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="688" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="190" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="772" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="190" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="700" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="712" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="748" y="202" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="760" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="202" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="700" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="712" y="214" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="724" y="214" width="12" height="12" rx="0" class="c-apl" style="stroke-width:.6"/>
+<rect x="736" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="748" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="760" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="214" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="640" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="652" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="664" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="676" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="688" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="700" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="712" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="724" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="736" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="748" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="760" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="772" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="784" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<rect x="796" y="226" width="12" height="12" rx="0" class="caja" style="stroke-width:.4"/>
+<text x="724" y="252" class="t t-xs t-m" text-anchor="middle">ampliado 2,4×: se ven los escalones</text>
+<rect x="20" y="296" width="190" height="30" rx="4" class="caja"/>
+<rect x="210" y="296" width="325" height="30" rx="4" class="caja"/>
+<rect x="535" y="296" width="325" height="30" rx="4" class="caja"/>
+<text x="30" y="316" class="t t-s t-b" text-anchor="start">Qué se guarda</text>
+<text x="222" y="316" class="t t-s" text-anchor="start">las instrucciones para dibujar</text>
+<text x="547" y="316" class="t t-s" text-anchor="start">el color de cada píxel</text>
+<rect x="20" y="330" width="190" height="30" rx="4" class="caja"/>
+<rect x="210" y="330" width="325" height="30" rx="4" class="caja"/>
+<rect x="535" y="330" width="325" height="30" rx="4" class="caja"/>
+<text x="30" y="350" class="t t-s t-b" text-anchor="start">Al ampliar</text>
+<text x="222" y="350" class="t t-s" text-anchor="start">sigue nítido</text>
+<text x="547" y="350" class="t t-s" text-anchor="start">se ven los píxeles</text>
+<rect x="20" y="364" width="190" height="30" rx="4" class="caja"/>
+<rect x="210" y="364" width="325" height="30" rx="4" class="caja"/>
+<rect x="535" y="364" width="325" height="30" rx="4" class="caja"/>
+<text x="30" y="384" class="t t-s t-b" text-anchor="start">El tamaño crece con</text>
+<text x="222" y="384" class="t t-s" text-anchor="start">la complejidad del dibujo</text>
+<text x="547" y="384" class="t t-s" text-anchor="start">la resolución</text>
+<rect x="20" y="398" width="190" height="30" rx="4" class="caja"/>
+<rect x="210" y="398" width="325" height="30" rx="4" class="caja"/>
+<rect x="535" y="398" width="325" height="30" rx="4" class="caja"/>
+<text x="30" y="418" class="t t-s t-b" text-anchor="start">Ejemplos</text>
+<text x="222" y="418" class="t t-s" text-anchor="start">SVG, PDF, tipografías</text>
+<text x="547" y="418" class="t t-s" text-anchor="start">PNG, JPEG, la pantalla</text>
+<text x="222" y="290" class="t t-xs t-b t-m" text-anchor="start">Vectorial</text>
+<text x="547" y="290" class="t t-xs t-b t-m" text-anchor="start">De trama</text>
+<text x="20" y="468" class="t t-s t-m" text-anchor="start">Para mostrarse, lo vectorial también termina en píxeles: la pantalla es de trama. Convertirlo es rasterizar.</text>
+</svg></div><figcaption><b>Vectorial frente a trama.</b> Dos recuadros con el mismo círculo. A la izquierda, el círculo vectorial a tamaño 1× y a 3×, nítido en ambos. A la derecha, el círculo de trama como casillas de color a 1× y a 2,4×, donde se ven los escalones. Debajo, una tabla de cuatro filas: lo que se guarda (instrucciones frente a color de cada píxel), qué pasa al ampliar (sigue nítido frente a se ven los píxeles), de qué depende el tamaño (de la complejidad frente a la resolución) y ejemplos (SVG, PDF y tipografías frente a PNG, JPEG y la pantalla).</figcaption></figure><div class="prose"><p>Cada formato sirve para lo suyo. Lo vectorial gana en logotipos, mapas, diagramas, planos y tipografías, donde importan las formas limpias a cualquier tamaño. Lo de trama gana en fotografías y en cualquier cosa con detalle continuo, que sería absurdo describir con figuras. Un formato como PNG (<i>Portable Network Graphics</i>) o JPEG (<i>Joint Photographic Experts Group</i>) comprime la trama; SVG y PDF (<i>Portable Document Format</i>, formato de documento portátil) guardan instrucciones.</p><p>Pero hay un punto central para este curso: <b>la pantalla es de trama</b>. Aun lo vectorial, para verse, tiene que convertirse en píxeles: cuando tu navegador muestra el SVG de arriba, calcula cuáles píxeles quedan dentro del círculo y los pinta. Esa conversión se llama <b>rasterizado</b> (<i>rasterization</i>). El curso trata de cómo se hace con triángulos, que son «figuras vectoriales» de tres vértices: la tetera, el piso y casi todo lo que verás son triángulos que alguien tiene que convertir en píxeles.</p></div></section>
+<section><h2>Escenas, mallas de triángulos y por qué triángulos</h2><div class="analogia"><b>Imagínalo así</b><p>Una escultura hecha de piezas planas de cartulina, pegadas por las aristas, parece curva si las piezas son pequeñas. La computadora no tiene arcilla ni pinceles: modela el mundo con un puzzle de piezas planas, y cuantas más piezas, más lisa se ve la superficie.</p></div><div class="prose"><p>Una <b>escena</b> (<i>scene</i>) es la descripción de lo que se va a fotografiar: los <b>objetos</b> con su forma, sus <b>materiales</b>, las <b>luces</b> y la <b>cámara</b>. La escena de este curso, que usarán los capítulos 1 a 9, es corta: una tetera apoyada en un piso de ajedrez de 20 × 20 unidades, una luz puntual blanca en (5; 8; 6) y una cámara en (0; 4; 9) que mira hacia (0; 1,5; 0).</p><p>La forma de cada objeto se describe con una <b>malla</b> (<i>mesh</i>) de triángulos: una lista de <b>vértices</b> (<i>vertices</i>), los puntos con sus datos, y una lista de <b>índices</b> que agrupa los vértices de tres en tres. Cada vértice guarda, como mínimo, su posición <span class="math">(x, y, z)</span> y, según el capítulo, su normal, sus coordenadas de textura y su color. Compartir vértices ahorra memoria: la tetera del curso, con la resolución que usaremos (6 subdivisiones por lado de cada parche), tiene <b>1.568 vértices y 2.256 triángulos</b>, o sea 6.768 índices. Con tres <code>float</code> de 4 bytes por posición y otros tres por normal, y un <code>Uint32</code> por índice, son unos 64.704 bytes, alrededor de 63 KiB. Y la resolución es una decisión: con 1 subdivisión salen 128 vértices y 52 triángulos (una tetera «de cartón»), y con 12, 5.408 vértices y 9.120 triángulos.</p><p>Hay varias razones para que el triángulo sea la pieza universal:</p><ul><li><b>Siempre es plano.</b> Tres puntos definen un único plano. Con cuatro, no: un cuadrilátero con sus vértices fuera de un plano es una superficie torcida y ambigua.</li><li><b>Siempre es convexo.</b> Todo punto del interior se alcanza en línea recta desde cualquier otro; no hay entrantes ni agujeros que tratar aparte.</li><li><b>Es la pieza mínima.</b> Cualquier polígono se parte en triángulos, y ninguna figura de menos lados es una superficie.</li><li><b>Se interpola con facilidad.</b> Dentro de un triángulo, cualquier dato de sus tres vértices (color, normal, coordenada de textura) se reparte con una fórmula sencilla, las coordenadas baricéntricas (<i>barycentric coordinates</i>) del capítulo 4.</li><li><b>El hardware está hecho para ellos.</b> Las GPU rasterizan triángulos; todo lo demás se les convierte antes.</li></ul><p>Los artistas modelan a menudo con cuadriláteros, y los ingenieros con superficies curvas, como los parches de Bézier de la tetera (capítulo 12), pero antes de dibujar todo se <b>tesela</b> (<i>tessellate</i>, se parte en triángulos). Existen otras maneras de representar una forma: nubes de puntos (<i>point clouds</i>), volúmenes de vóxeles (<i>voxels</i>, píxeles en 3D), funciones de distancia con signo (<i>signed distance functions</i>) o los campos neuronales de radiancia (<i>neural radiance fields</i>, NeRF), pero este curso se queda con triángulos, y vuelve a lo demás cuando haga falta.</p></div></section>
+<section><h2>Rasterizar o trazar rayos: dos maneras de responder qué se ve en cada píxel</h2><div class="analogia"><b>Imagínalo así</b><p>Para pintar un mosaico de una ciudad hay dos maneras de organizar el trabajo. Puedes ir <b>edificio por edificio</b>, y para cada uno marcar los azulejos que cubre. O puedes ir <b>azulejo por azulejo</b>, y para cada uno preguntar qué edificio se ve ahí. Obtienes el mismo mosaico, pero con otro orden y con otro costo.</p></div><div class="prose"><p>Dibujar una escena es responder, para cada píxel, a una pregunta: <b>¿qué se ve ahí?</b> Hay dos grandes familias de respuestas.</p><p><b>Rasterizar</b> (<i>rasterization</i>) recorre los <b>objetos</b>. Para cada triángulo, calcula en qué píxeles de la imagen cae y los pinta, y se queda con el más cercano al ojo cuando varios triángulos caen en el mismo píxel. Es el orden «objeto por objeto» de los gráficos de tiempo real: videojuegos, aplicaciones 3D, el navegador, y la vía de los capítulos 4 a 9.</p><p><b>Trazar rayos</b> (<i>ray tracing</i>) recorre los <b>píxeles</b>. Para cada píxel lanza un rayo desde el ojo, a través de ese píxel, hacia la escena; averigua con qué triángulo choca primero, y de ahí puede seguir: un rayo hacia la luz para saber si hay sombra, otro en la dirección del reflejo, otro a través del vidrio. Es el orden «píxel por píxel», que modela la luz de manera física y es la vía de los capítulos 10 y 11.</p></div><figure class="fig fig-comparacion" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 880 470" style="min-width:760px" role="img" aria-label="Dos maneras de responder qué se ve en cada píxel. A la izquierda, rasterizar: se toma cada triángulo y se averigua qué píxeles cubre; en una cuadrícula de 16 por 12 un triángulo cubre 53 píxeles. A la derecha, trazar rayos: se toma cada píxel, se lanza un rayo desde el ojo por su centro y se averigua qué triángulo golpea primero. Abajo, los dos bucles anidados, con el orden invertido, y la cuenta de la fuerza bruta: 2.256 triángulos por 76.800 píxeles son 173.260.800 pruebas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d4-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d4-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">DOS MANERAS DE RESPONDER «¿QUÉ SE VE EN CADA PÍXEL?»</text>
+<rect x="20" y="40" width="410" height="300" rx="8" class="caja"/>
+<rect x="450" y="40" width="410" height="300" rx="8" class="caja"/>
+<text x="36" y="62" class="t t-b" text-anchor="start">Rasterizar: por cada triángulo…</text>
+<text x="36" y="78" class="t t-s t-m" text-anchor="start">¿qué píxeles cubre?</text>
+<rect x="60" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="155" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="174" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="193" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="96" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="115" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="98" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="155" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="174" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="193" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="115" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="134" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="117" y="134" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="136" y="134" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="134" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="134" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="134" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="117" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="136" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="231" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="250" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="269" y="153" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="288" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="153" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="136" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="231" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="250" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="269" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="288" y="172" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="307" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="172" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="136" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="231" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="250" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="269" y="191" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="288" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="191" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="231" y="210" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="250" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="210" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="229" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="229" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="229" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="229" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="229" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="231" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="229" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="248" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="155" y="248" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="248" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="248" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="212" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="248" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="155" y="267" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="267" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="193" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="267" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="155" y="286" width="19" height="19" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="174" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="193" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="286" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="60" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="79" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="98" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="117" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="136" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="155" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="174" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="193" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="212" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="231" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="250" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="269" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="288" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="307" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="326" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<rect x="345" y="305" width="19" height="19" rx="0" class="caja" style="stroke-width:.5"/>
+<path d="M82.8 122.6L318.4 168.2L162.6 297.4L82.8 122.6" class="ln s-apl" style="stroke-width:2"/>
+<text x="36" y="332" class="t t-s" text-anchor="start">53 píxeles de 192 quedan dentro</text>
+<text x="466" y="62" class="t t-b" text-anchor="start">Trazar rayos: por cada píxel…</text>
+<text x="466" y="78" class="t t-s t-m" text-anchor="start">¿qué triángulo toca el rayo?</text>
+<circle cx="480" cy="200" r="9" class="c-fis"/>
+<text x="480" y="228" class="t t-xs t-m" text-anchor="middle">ojo</text>
+<rect x="560" y="104" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="128" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="152" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="176" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="200" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="224" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="248" width="12" height="24" rx="0" class="caja"/>
+<rect x="560" y="272" width="12" height="24" rx="0" class="caja"/>
+<path d="M770 112L810 270L730 230z" class="c-apl" style="stroke-width:2"/>
+<text x="770" y="292" class="t t-xs t-m" text-anchor="middle">triángulo</text>
+<path d="M480 200L586.48 96" class="ln ln-d" style="opacity:.6"/>
+<path d="M480 200L629.07 96" class="ln ln-d" style="opacity:.6"/>
+<path d="M480 200L728.44 96" class="ln ln-d" style="opacity:.6"/>
+<path d="M480 200L770 159.53" class="ln" style="stroke-width:1.4;stroke:var(--warm)" marker-end="url(#a01d4-w)"/>
+<path d="M480 200L770 240.47" class="ln" style="stroke-width:1.4;stroke:var(--warm)" marker-end="url(#a01d4-w)"/>
+<path d="M480 200L770 321.4" class="ln ln-d" style="opacity:.6"/>
+<path d="M480 200L666.33 330" class="ln ln-d" style="opacity:.6"/>
+<path d="M480 200L613.1 330" class="ln ln-d" style="opacity:.6"/>
+<text x="566" y="304" class="t t-xs t-m" text-anchor="middle">píxeles</text>
+<text x="466" y="332" class="t t-s" text-anchor="start">los rayos que golpean están resaltados</text>
+<rect x="20" y="356" width="410" height="66" rx="6" class="caja"/>
+<text x="34" y="376" class="t t-s t-mono" text-anchor="start">para cada triángulo:</text>
+<text x="54" y="392" class="t t-s t-mono" text-anchor="start">para cada píxel que cubre:</text>
+<text x="74" y="408" class="t t-s t-mono" text-anchor="start">guarda el color más cercano</text>
+<rect x="450" y="356" width="410" height="66" rx="6" class="caja"/>
+<text x="464" y="376" class="t t-s t-mono" text-anchor="start">para cada píxel:</text>
+<text x="484" y="392" class="t t-s t-mono" text-anchor="start">para cada triángulo:</text>
+<text x="504" y="408" class="t t-s t-mono" text-anchor="start">¿lo toca el rayo? guarda el más cercano</text>
+<text x="20" y="446" class="t t-s" text-anchor="start">Fuerza bruta del trazado: 2.256 triángulos × 76.800 píxeles = 173.260.800 pruebas. Por eso se usan estructuras de aceleración (capítulo 10).</text>
+<text x="20" y="462" class="t t-s t-m" text-anchor="start">El rasterizado solo toca los píxeles que cada triángulo cubre, y por eso es el camino de la mayoría de los gráficos en tiempo real.</text>
+</svg></div><figcaption><b>Dos órdenes de los mismos dos bucles.</b> A la izquierda, rasterizar: una cuadrícula de 16 × 12 píxeles con un triángulo, donde 53 píxeles tienen el centro dentro; debajo, el bucle «para cada triángulo, para cada píxel que cubre, guarda el color más cercano». A la derecha, trazar rayos: un ojo, una columna de píxeles, rayos que salen por el centro de cada uno y los que golpean un triángulo resaltados; debajo, el bucle «para cada píxel, para cada triángulo, ¿lo toca el rayo?». Al pie, la fuerza bruta del trazado: 2.256 triángulos por 76.800 píxeles son 173.260.800 pruebas.</figcaption></figure><div class="prose"><p>La diferencia de costo explica por qué la mayoría de los gráficos interactivos siguen rasterizando. Rasterizar solo toca los píxeles que cada triángulo cubre. Trazar rayos, sin ayuda, prueba cada rayo contra cada triángulo: en la imagen del curso serían <span class="math">76.800 \times 2.256 = 173.260.800</span> pruebas solo para los rayos primarios. Se resuelve con <b>estructuras de aceleración</b> (<i>acceleration structures</i>) que descartan grupos enteros de triángulos (capítulo 10), y con GPU modernas que las traen en hardware.</p><p>La separación no es rígida. Los videojuegos actuales rasterizan la imagen principal y trazan rayos solo para reflejos, sombras y luz indirecta; y los estudios de cine usan el trazado de caminos (<i>path tracing</i>, capítulo 11) para toda la imagen, con minutos u horas por cuadro. En este curso verás las dos, y entenderás qué hace cada una bien. Rasterizado y trazado de rayos tampoco se reparten el curso a mitades por casualidad: son las dos preguntas que cualquier renderizador, en cualquier época, ha tenido que responder.</p></div></section>
+<section><h2>Las etapas del <i>pipeline</i>: vértices, ensamblado, rasterizado, fragmentos y salida</h2><div class="analogia"><b>Imagínalo así</b><p>Una línea de ensamblaje de una fábrica: cada estación hace una tarea sencilla y pasa la pieza a la siguiente. Mientras una estación trabaja en la pieza 5, la anterior ya trabaja en la 6. Se produce mucho más que si una sola persona hiciera el producto entero.</p></div><div class="prose"><p>El camino de un triángulo desde la malla hasta la imagen se llama <b><i>pipeline</i> gráfico</b> (<i>graphics pipeline</i>, tubería o línea de producción de gráficos), y tiene cinco etapas, las mismas en OpenGL, WebGL, Direct3D, Vulkan o Metal.</p><ol class="steps"><li><span><b>Vértices</b> (<i>vertex processing</i>). Cada vértice de la malla pasa por una función que lo coloca: lo mueve a su lugar en la escena, lo ve desde la cámara y lo proyecta sobre la imagen. Son multiplicaciones por matrices (capítulos 2 y 3).</span></li><li><span><b>Ensamblado</b> (<i>primitive assembly</i>). Los índices agrupan los vértices ya transformados de tres en tres y forman <b>triángulos</b>. Aquí también se descarta lo que cae fuera de la vista (recorte, <i>clipping</i>, capítulo 4).</span></li><li><span><b>Rasterizado</b> (<i>rasterization</i>). Cada triángulo se convierte en el conjunto de píxeles que cubre. Cada píxel cubierto es un <b>fragmento</b> (<i>fragment</i>): un candidato a pintar, con sus datos interpolados desde los vértices (capítulo 4).</span></li><li><span><b>Fragmentos</b> (<i>fragment processing</i>). Se calcula el color de cada fragmento: la luz, el material, la textura (capítulos 5 a 7).</span></li><li><span><b>Salida</b> (<i>output merging</i>). Se decide si el fragmento gana: la <b>prueba de profundidad</b> (<i>depth test</i>) lo compara con lo que ya hay en el píxel, y si está más cerca, se escribe su color en el <i>framebuffer</i> (capítulo 4). Aquí también se mezclan transparencias.</span></li></ol></div><figure class="fig fig-flujo" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 880 396" style="min-width:800px" role="img" aria-label="Las cinco etapas del pipeline gráfico, de izquierda a derecha. Vértices: 1.568 vértices de la tetera pasan por las matrices. Ensamblado: 6.768 índices se agrupan en 2.256 triángulos. Rasterizado: cada triángulo se convierte en los píxeles que cubre. Fragmentos: se calcula el color de cada píxel candidato. Salida: la prueba de profundidad decide y se escribe en el framebuffer de 320 por 240. Debajo, una imagen del dato en cada etapa y, abajo, qué etapas son programables en la GPU." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d5-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d5-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d5-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d5-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d5-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL PIPELINE GRÁFICO: DE LOS VÉRTICES A LOS PÍXELES</text>
+<rect x="20" y="44" width="150" height="56" rx="8" class="c-tra"/>
+<text x="95" y="78" class="t t-b" text-anchor="middle">1 · Vértices</text>
+<path d="M171 72L186 72" class="ln" style="stroke-width:1.6" marker-end="url(#a01d5-m)"/>
+<text x="95" y="120" class="t t-s" text-anchor="middle">cada vértice pasa por</text>
+<text x="95" y="134" class="t t-s" text-anchor="middle">las matrices (caps. 2 y 3)</text>
+<text x="95" y="154" class="t t-xs t-b t-m" text-anchor="middle">entran 1.568 vértices</text>
+<rect x="40" y="165" width="110" height="100" rx="6" class="caja"/>
+<circle cx="60" cy="250" r="4" class="c-tra" style="stroke-width:2"/>
+<circle cx="135" cy="235" r="4" class="c-tra" style="stroke-width:2"/>
+<circle cx="90" cy="178" r="4" class="c-tra" style="stroke-width:2"/>
+<text x="100" y="282" class="t t-xs t-m" text-anchor="middle">puntos</text>
+<rect x="187" y="44" width="150" height="56" rx="8" class="c-red"/>
+<text x="262" y="78" class="t t-b" text-anchor="middle">2 · Ensamblado</text>
+<path d="M338 72L353 72" class="ln" style="stroke-width:1.6" marker-end="url(#a01d5-m)"/>
+<text x="262" y="120" class="t t-s" text-anchor="middle">los índices forman</text>
+<text x="262" y="134" class="t t-s" text-anchor="middle">triángulos</text>
+<text x="262" y="154" class="t t-xs t-b t-m" text-anchor="middle">6.768 índices → 2.256 triángulos</text>
+<rect x="207" y="165" width="110" height="100" rx="6" class="caja"/>
+<path d="M227 250L302 235L257 178z" class="caja" style="stroke:var(--c-red);stroke-width:2;fill:none"/>
+<circle cx="227" cy="250" r="3.5" class="c-red"/>
+<circle cx="302" cy="235" r="3.5" class="c-red"/>
+<circle cx="257" cy="178" r="3.5" class="c-red"/>
+<text x="267" y="282" class="t t-xs t-m" text-anchor="middle">un triángulo</text>
+<rect x="354" y="44" width="150" height="56" rx="8" class="c-enl"/>
+<text x="429" y="78" class="t t-b" text-anchor="middle">3 · Rasterizado</text>
+<path d="M505 72L520 72" class="ln" style="stroke-width:1.6" marker-end="url(#a01d5-m)"/>
+<text x="429" y="120" class="t t-s" text-anchor="middle">cada triángulo se</text>
+<text x="429" y="134" class="t t-s" text-anchor="middle">convierte en píxeles (cap. 4)</text>
+<text x="429" y="154" class="t t-xs t-b t-m" text-anchor="middle">salen fragmentos</text>
+<rect x="374" y="165" width="110" height="100" rx="6" class="caja"/>
+<rect x="424" y="183.23" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="192.32" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="192.32" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="201.41" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="201.41" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="434" y="201.41" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="404" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="434" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="444" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="404" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="434" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="444" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="454" y="219.59" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="404" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="434" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="444" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="454" y="228.68" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="394" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="404" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="414" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="424" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<text x="434" y="282" class="t t-xs t-m" text-anchor="middle">fragmentos</text>
+<rect x="521" y="44" width="150" height="56" rx="8" class="c-fis"/>
+<text x="596" y="78" class="t t-b" text-anchor="middle">4 · Fragmentos</text>
+<path d="M672 72L687 72" class="ln" style="stroke-width:1.6" marker-end="url(#a01d5-m)"/>
+<text x="596" y="120" class="t t-s" text-anchor="middle">se calcula el color</text>
+<text x="596" y="134" class="t t-s" text-anchor="middle">de cada uno (caps. 5 a 7)</text>
+<text x="596" y="154" class="t t-xs t-b t-m" text-anchor="middle">color + profundidad</text>
+<rect x="541" y="165" width="110" height="100" rx="6" class="caja"/>
+<rect x="591" y="183.23" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="581" y="192.32" width="10" height="9" rx="0" class="c-tra" style="stroke-width:.5"/>
+<rect x="591" y="192.32" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="581" y="201.41" width="10" height="9" rx="0" class="c-red" style="stroke-width:.5"/>
+<rect x="591" y="201.41" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="601" y="201.41" width="10" height="9" rx="0" class="c-red" style="stroke-width:.5"/>
+<rect x="571" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="581" y="210.5" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="591" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="601" y="210.5" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="611" y="210.5" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="571" y="219.59" width="10" height="9" rx="0" class="c-tra" style="stroke-width:.5"/>
+<rect x="581" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="591" y="219.59" width="10" height="9" rx="0" class="c-tra" style="stroke-width:.5"/>
+<rect x="601" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="611" y="219.59" width="10" height="9" rx="0" class="c-tra" style="stroke-width:.5"/>
+<rect x="621" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="571" y="228.68" width="10" height="9" rx="0" class="c-red" style="stroke-width:.5"/>
+<rect x="581" y="228.68" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="591" y="228.68" width="10" height="9" rx="0" class="c-red" style="stroke-width:.5"/>
+<rect x="601" y="228.68" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="611" y="228.68" width="10" height="9" rx="0" class="c-red" style="stroke-width:.5"/>
+<rect x="621" y="228.68" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="561" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="571" y="237.77" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<rect x="581" y="237.77" width="10" height="9" rx="0" class="c-enl" style="stroke-width:.5"/>
+<rect x="591" y="237.77" width="10" height="9" rx="0" class="c-fis" style="stroke-width:.5"/>
+<text x="601" y="282" class="t t-xs t-m" text-anchor="middle">con color</text>
+<rect x="688" y="44" width="150" height="56" rx="8" class="c-apl"/>
+<text x="763" y="78" class="t t-b" text-anchor="middle">5 · Salida</text>
+<text x="763" y="120" class="t t-s" text-anchor="middle">prueba de profundidad</text>
+<text x="763" y="134" class="t t-s" text-anchor="middle">y escritura</text>
+<text x="763" y="154" class="t t-xs t-b t-m" text-anchor="middle">framebuffer 320 × 240</text>
+<rect x="708" y="165" width="110" height="100" rx="6" class="caja"/>
+<rect x="758" y="183.23" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="192.32" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="192.32" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="201.41" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="201.41" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="768" y="201.41" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="738" y="210.5" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="210.5" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="210.5" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="768" y="210.5" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="778" y="210.5" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="738" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="768" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="778" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="788" y="219.59" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="738" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="768" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="778" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="788" y="228.68" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="728" y="237.77" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="738" y="237.77" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="748" y="237.77" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<rect x="758" y="237.77" width="10" height="9" rx="0" class="c-apl" style="stroke-width:.5"/>
+<text x="768" y="282" class="t t-xs t-m" text-anchor="middle">imagen final</text>
+<rect x="20" y="304" width="842" height="46" rx="8" class="caja"/>
+<text x="36" y="324" class="t t-s" text-anchor="start">En una GPU, las etapas 1 y 4 son programas que escribes (los sombreadores, capítulo 8); las demás son hardware fijo con opciones.</text>
+<text x="36" y="340" class="t t-s t-m" text-anchor="start">En el renderizador del curso, las cinco son funciones de JavaScript.</text>
+<text x="20" y="376" class="t t-s t-m" text-anchor="start">El mismo triángulo, dibujado en cada etapa; en la última, los píxeles que sobreviven a la prueba de profundidad se escriben en la imagen.</text>
+</svg></div><figcaption><b>El <i>pipeline</i> de cinco etapas.</b> De izquierda a derecha: 1 · Vértices (entran 1.568 vértices y pasan por las matrices), 2 · Ensamblado (6.768 índices forman 2.256 triángulos), 3 · Rasterizado (cada triángulo se convierte en fragmentos), 4 · Fragmentos (se calcula color y profundidad de cada uno) y 5 · Salida (prueba de profundidad y escritura en el <i>framebuffer</i> de 320 × 240). Debajo de cada caja, el mismo triángulo en su forma en esa etapa: tres puntos, un triángulo, píxeles cubiertos, píxeles con color y la imagen final. Al pie, una nota: en una GPU, las etapas 1 y 4 son programas del usuario.</figcaption></figure><div class="prose"><p>Los cuerpos de las etapas 1 y 4 son funciones escritas por el programador: en la GPU se llaman <b>sombreadores</b> (<i>shaders</i>: de vértices y de fragmentos) y son los programas de los capítulos 8 y 9. Las demás etapas son hardware fijo, que se configura pero no se programa. En el renderizador del curso, escrito en JavaScript, las cinco son código tuyo, y cabe en pocas líneas. Este es el esqueleto que irá llenándose, con cada capítulo escribiendo una pieza:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// esquema del renderizador: cada capítulo aporta una de estas piezas</span>
+<span class="ln">var pos = malla.posiciones, c = [];                       // x, y, z de cada vértice, seguidos</span>
+<span class="ln">for (var i = 0; i &lt; pos.length; i += 3)                   // 1. vértices (caps. 2 y 3)</span>
+<span class="ln">  c.push(transformarVertice(pvm, [pos[i], pos[i + 1], pos[i + 2]]));   // [x, y, z, w] en el espacio de recorte</span>
+<span class="ln">for (var t = 0; t &lt; malla.indices.length; t += 3) {       // 2. ensamblado</span>
+<span class="ln">  var i0 = malla.indices[t], i1 = malla.indices[t + 1], i2 = malla.indices[t + 2];</span>
+<span class="ln">  dibujarTrianguloClip(img, zbuf, c[i0], c[i1], c[i2], sombreador);    // recorte, 3, 4 y 5 (cap. 4)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para ver el viaje completo, sigue <b>un solo vértice</b>: la punta del pico de la tetera. En la malla tiene las coordenadas (3,525; 2,494; 0,250), en el sistema de la propia tetera. La matriz de modelo, que gira la tetera 30° y la deja en su pose, lo lleva a (3,178; 2,494; −1,546) en la escena. La matriz de vista lo expresa desde el punto de vista de la cámara: (3,178; 1,371; −10,564), unas 10,6 unidades delante del ojo. La de proyección lo envía al espacio de recorte, (5,754; 3,311; 9,768; 10,564), donde aparece un cuarto número, <span class="math">w</span>. Al dividir entre <span class="math">w = 10{,}564</span> salen las coordenadas normalizadas (0,5446; 0,3134; 0,9246), dentro de un cubo de −1 a 1. Y un último ajuste de escala las convierte en <b>píxeles</b> de la imagen de 320 × 240: x = 247,14 e y = 82,40, es decir, el <b>píxel (247, 82)</b>. Como comprobación, el punto al que mira la cámara, (0; 1,5; 0), cae en el centro, (160; 120).</p></div><figure class="fig fig-flujo" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 880 470" style="min-width:780px" role="img" aria-label="El viaje de la punta del pico de la tetera hasta el píxel (247, 82). Espacio de modelo: (3,525; 2,494; 0,250). Se multiplica por la matriz de modelo, rotacionY de 30 grados, y queda en el espacio de mundo: (3,178; 2,494; −1,546). La matriz de vista lo pasa al espacio de vista: (3,178; 1,371; −10,564). La matriz de proyección lo lleva al espacio de recorte: (5,754; 3,311; 9,768; 10,564). La división entre w da coordenadas normalizadas: (0,5446; 0,3134; 0,9246). El viewport lo convierte al píxel (247, 82) de la imagen de 320 por 240. A la derecha, la imagen con el píxel marcado y el centro (160, 120)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d6-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-tra)"/></marker><marker id="a01d6-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker><marker id="a01d6-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-enl)"/></marker><marker id="a01d6-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-fis)"/></marker><marker id="a01d6-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-apl)"/></marker><marker id="a01d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="a01d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL VIAJE DE UN VÉRTICE: LA PUNTA DEL PICO, DEL MODELO AL PÍXEL</text>
+<rect x="20" y="46" width="190" height="48" rx="8" class="c-tra"/>
+<text x="115" y="75" class="t t-b" text-anchor="middle">Modelo</text>
+<rect x="215" y="46" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="68" class="t t-b t-mono" text-anchor="start">(3,525; 2,494; 0,250)</text>
+<text x="228" y="85" class="t t-xs t-m" text-anchor="start">coordenadas del objeto, tal como las define la malla</text>
+<path d="M115 95L115 113" class="ln" style="stroke-width:1.6" marker-end="url(#a01d6-m)"/>
+<text x="130" y="108" class="t t-s t-b" text-anchor="start">× matriz de modelo (rotacionY 30°)</text>
+<rect x="20" y="114" width="190" height="48" rx="8" class="c-red"/>
+<text x="115" y="143" class="t t-b" text-anchor="middle">Mundo</text>
+<rect x="215" y="114" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="136" class="t t-b t-mono" text-anchor="start">(3,178; 2,494; −1,546)</text>
+<text x="228" y="153" class="t t-xs t-m" text-anchor="start">la tetera ya está colocada en la escena</text>
+<path d="M115 163L115 181" class="ln" style="stroke-width:1.6" marker-end="url(#a01d6-m)"/>
+<text x="130" y="176" class="t t-s t-b" text-anchor="start">× matriz de vista (la cámara)</text>
+<rect x="20" y="182" width="190" height="48" rx="8" class="c-enl"/>
+<text x="115" y="211" class="t t-b" text-anchor="middle">Vista</text>
+<rect x="215" y="182" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="204" class="t t-b t-mono" text-anchor="start">(3,178; 1,371; −10,564)</text>
+<text x="228" y="221" class="t t-xs t-m" text-anchor="start">el ojo en el origen, mirando hacia −z</text>
+<path d="M115 231L115 249" class="ln" style="stroke-width:1.6" marker-end="url(#a01d6-m)"/>
+<text x="130" y="244" class="t t-s t-b" text-anchor="start">× matriz de proyección</text>
+<rect x="20" y="250" width="190" height="48" rx="8" class="c-fis"/>
+<text x="115" y="279" class="t t-b" text-anchor="middle">Recorte</text>
+<rect x="215" y="250" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="272" class="t t-b t-mono" text-anchor="start">(5,754; 3,311; 9,768; 10,564)</text>
+<text x="228" y="289" class="t t-xs t-m" text-anchor="start">cuatro componentes: x, y, z y w</text>
+<path d="M115 299L115 317" class="ln" style="stroke-width:1.6" marker-end="url(#a01d6-m)"/>
+<text x="130" y="312" class="t t-s t-b" text-anchor="start">÷ w = 10,564</text>
+<rect x="20" y="318" width="190" height="48" rx="8" class="c-apl"/>
+<text x="115" y="347" class="t t-b" text-anchor="middle">Normalizado (NDC)</text>
+<rect x="215" y="318" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="340" class="t t-b t-mono" text-anchor="start">(0,5446; 0,3134; 0,9246)</text>
+<text x="228" y="357" class="t t-xs t-m" text-anchor="start">normalizadas de dispositivo: cubo de −1 a 1</text>
+<path d="M115 367L115 385" class="ln" style="stroke-width:1.6" marker-end="url(#a01d6-m)"/>
+<text x="130" y="380" class="t t-s t-b" text-anchor="start">viewport (ventana de visión) 320 × 240</text>
+<rect x="20" y="386" width="190" height="48" rx="8" class="c-tra"/>
+<text x="115" y="415" class="t t-b" text-anchor="middle">Pantalla</text>
+<rect x="215" y="386" width="290" height="48" rx="8" class="caja"/>
+<text x="228" y="408" class="t t-b t-mono" text-anchor="start">píxel (247, 82)</text>
+<text x="228" y="425" class="t t-xs t-m" text-anchor="start">x = 247,14 · y = 82,40; origen arriba a la izquierda</text>
+<rect x="560" y="60" width="280" height="210" rx="2" class="caja"/>
+<text x="700" y="52" class="t t-s t-m" text-anchor="middle">la imagen de 320 × 240</text>
+<path d="M694 165L706 165" class="ln"/>
+<path d="M700 159L700 171" class="ln"/>
+<text x="700" y="185" class="t t-xs t-m" text-anchor="middle">(160, 120)</text>
+<text x="700" y="199" class="t t-xs t-m" text-anchor="middle">el objetivo de la cámara</text>
+<circle cx="776.25" cy="132.1" r="6" class="c-apl" style="stroke-width:2"/>
+<text x="766.25" y="120.1" class="t t-b" text-anchor="end">(247, 82)</text>
+<text x="766.25" y="154.1" class="t t-s" text-anchor="end">la punta del pico</text>
+<path d="M560 284L840 284" class="ln"/>
+<text x="560" y="302" class="t t-xs t-m" text-anchor="start">0</text>
+<text x="840" y="302" class="t t-xs t-m" text-anchor="end">320</text>
+<text x="848" y="70" class="t t-xs t-m" text-anchor="start">0</text>
+<text x="848" y="270" class="t t-xs t-m" text-anchor="start">240</text>
+<rect x="560" y="316" width="300" height="100" rx="8" class="caja"/>
+<text x="574" y="338" class="t t-s t-b" text-anchor="start">Las tres primeras flechas son matrices de</text>
+<text x="574" y="354" class="t t-s t-b" text-anchor="start">4 × 4; las otras dos, una división y un ajuste.</text>
+<text x="574" y="376" class="t t-s" text-anchor="start">En el capítulo 2 se construyen las de</text>
+<text x="574" y="392" class="t t-s" text-anchor="start">modelo; en el 3, las de vista y proyección.</text>
+</svg></div><figcaption><b>El viaje de la punta del pico.</b> Seis cajas de arriba abajo, una por espacio de coordenadas, con las coordenadas del vértice: modelo (3,525; 2,494; 0,250), mundo (3,178; 2,494; −1,546), vista (3,178; 1,371; −10,564), recorte (5,754; 3,311; 9,768; 10,564), normalizado (0,5446; 0,3134; 0,9246) y pantalla, el píxel (247, 82). Entre cada par, la operación: matriz de modelo, matriz de vista, matriz de proyección, división entre w y ajuste a 320 × 240. A la derecha, la imagen con el píxel (247, 82) y el centro (160, 120) marcados.</figcaption></figure><div class="prose"><p>El detalle de cómo se arma cada matriz es del capítulo 2 (modelo) y del <a href="03-camaras-y-proyecciones.html">capítulo 3</a> (vista, proyección y la división). Por ahora basta quedarse con la forma: un punto entra en un extremo con tres números y sale en el otro con dos coordenadas de píxel y un número de profundidad, y en el medio solo hay multiplicaciones.</p></div><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El <i>pipeline</i> animado: sigue un triángulo de etapa en etapa hasta que se convierte en píxeles</h3></div><p class="hint">Pulsa «Siguiente» (o «Reproducir») y mira el mismo triángulo en las cinco etapas: tres puntos, un triángulo, 53 píxeles con el centro dentro, los mismos píxeles con color y la imagen final. Elige un píxel con los números o tocándolo para ver sus coordenadas baricéntricas y su color. Arrastra los controles del vértice C y mira cómo cambia la cantidad de fragmentos.</p><style>
+[id="01-lab-2"] .c1b-etapas{display:flex;flex-wrap:wrap;gap:6px}
+[id="01-lab-2"] .c1b-etapas button{flex:1 1 120px}
+[id="01-lab-2"] .c1b-svg{width:100%;max-width:560px;height:auto;display:block;margin:0 auto;background:var(--paper);border-radius:8px;border:1px solid var(--line)}
+[id="01-lab-2"] .c1b-svg text{font-family:var(--f-display);fill:var(--ink)}
+[id="01-lab-2"] .c1b-svg .m{fill:var(--muted)}
+[id="01-lab-2"] .c1b-svg .cel{stroke:var(--grid);stroke-width:1}
+[id="01-lab-2"] .c1b-svg .sel{fill:none;stroke:var(--warm);stroke-width:2.5}
+[id="01-lab-2"] .c1b-px{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:8px;font:600 .8rem var(--f-display);color:var(--muted)}
+[id="01-lab-2"] .c1b-px input[type=number]{width:4em;font:500 .9rem var(--f-mono);padding:3px 5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+</style>
+<div class="c1b-etapas btns" role="group" aria-label="Etapas del pipeline">
+  <button type="button" id="c1b-e0" aria-pressed="true">1 · Vértices</button>
+  <button type="button" id="c1b-e1" aria-pressed="false">2 · Ensamblado</button>
+  <button type="button" id="c1b-e2" aria-pressed="false">3 · Rasterizado</button>
+  <button type="button" id="c1b-e3" aria-pressed="false">4 · Fragmentos</button>
+  <button type="button" id="c1b-e4" aria-pressed="false">5 · Salida</button>
+</div>
+<div class="btns">
+  <button type="button" id="c1b-ant">Anterior</button>
+  <button type="button" class="primary" id="c1b-sig">Siguiente</button>
+  <button type="button" id="c1b-play" aria-pressed="false">Reproducir</button>
+</div>
+<div class="ctls">
+  <label class="ctl">Vértice C, x <output id="c1b-cx-o">5,4</output><input id="c1b-cx" type="range" min="0" max="15.9" step="0.1" value="5.4"></label>
+  <label class="ctl">Vértice C, y <output id="c1b-cy-o">10,6</output><input id="c1b-cy" type="range" min="0" max="11.9" step="0.1" value="10.6"></label>
+</div>
+<svg class="c1b-svg" id="c1b-svg" viewBox="0 0 384 288" role="img" aria-label="Cuadrícula de 16 por 12 píxeles con un triángulo que avanza por las etapas del pipeline"></svg>
+<div class="c1b-px">
+  <span>Píxel a inspeccionar:</span>
+  <label>x <input id="c1b-px" type="number" min="0" max="15" step="1" value="6"></label>
+  <label>y <input id="c1b-py" type="number" min="0" max="11" step="1" value="5"></label>
+  <span>(también puedes tocar un píxel de la cuadrícula)</span>
+</div>
+<div class="readout texto" id="c1b-out" aria-live="polite"></div></div></section>
+<section><h2>El renderizador del curso: un lienzo de JavaScript donde escribimos cada píxel</h2><div class="analogia"><b>Imagínalo así</b><p>Para aprender a cocinar conviene empezar con una sartén, no con una cocina industrial. El renderizador del curso es esa sartén: pequeño, hecho a mano, y cada pieza se entiende porque la escribiste tú. Los motores profesionales hacen lo mismo con más potencia y menos transparencia.</p></div><div class="prose"><p>El <b>renderizador del curso</b> es un programa en JavaScript, sin bibliotecas, que parte de dos funciones y crece capítulo a capítulo. Las dos primeras son la imagen y el píxel:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">function crearImagen(ancho, alto) {</span>
+<span class="ln">  return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) };</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">function ponerPixel(img, x, y, r, g, b) {</span>
+<span class="ln">  x = Math.floor(x); y = Math.floor(y);</span>
+<span class="ln">  if (x &lt; 0 || y &lt; 0 || x &gt;= img.ancho || y &gt;= img.alto) return;   // fuera de la imagen: se ignora</span>
+<span class="ln">  var i = (y * img.ancho + x) * 4;                                 // la fórmula de la sección 2</span>
+<span class="ln">  img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>crearImagen</code> reserva los 307.200 bytes, todos en cero (negro transparente), y <code>ponerPixel</code> escribe un color opaco donde se le pide. Con eso ya se puede dibujar cualquier cosa. Un degradado es un doble bucle:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var img = crearImagen(320, 240);</span>
+<span class="ln">for (var y = 0; y &lt; img.alto; y++) {</span>
+<span class="ln">  for (var x = 0; x &lt; img.ancho; x++) {</span>
+<span class="ln">    ponerPixel(img, x, y, x * 255 / 319, y * 255 / 239, 128);</span>
+<span class="ln">  }</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para mostrar el resultado en la página, se le entregan los bytes a un lienzo de HTML:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var lienzo = document.getElementById("lienzo");            // &lt;canvas width="320" height="240"&gt;</span>
+<span class="ln">lienzo.getContext("2d").putImageData(new ImageData(img.datos, img.ancho, img.alto), 0, 0);</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El lienzo (<code>canvas</code>) no hace nada más: no dibuja líneas ni rellena figuras. Solo recibe los píxeles. El resto, todo lo que hace una GPU, se escribe en el curso. Y el estilo <code>image-rendering: pixelated</code> le dice al navegador que, al ampliar la imagen, no suavice: así los laboratorios muestran los píxeles como cuadrados.</p><p>Cada capítulo agrega a este núcleo una pieza, con nombres que se mantienen de principio a fin:</p><div class="tbl"><table><thead><tr><th>Capítulo</th><th>Pieza nueva</th></tr></thead><tbody><tr><td>1</td><td><code>crearImagen</code>, <code>ponerPixel</code></td></tr><tr><td>2</td><td><code>transformarVertice(m, p)</code> y las matrices de <code>mat.js</code>: <code>traslacion</code>, <code>rotacionY</code></td></tr><tr><td>3</td><td><code>lookAt</code>, <code>perspectiva</code>, <code>aPantalla</code>, <code>dibujarLinea</code> (versión simple, de pasos de un píxel) y <code>dibujarAlambre</code></td></tr><tr><td>4</td><td><code>dibujarLinea</code> (versión de Bresenham, que reemplaza a la simple), <code>funcionArista</code>, <code>dibujarTriangulo</code> y <code>dibujarTrianguloClip</code>, con <i>z-buffer</i></td></tr><tr><td>5 y 6</td><td>el color en espacio lineal y <code>sombrearBlinnPhong</code></td></tr><tr><td>7</td><td><code>muestrear</code> (texturas y <i>mipmaps</i>)</td></tr><tr><td>8 y 9</td><td>el mismo <i>pipeline</i> en WebGL 2 y WebGPU</td></tr><tr><td>10 y 11</td><td><code>trazar</code>, <code>intersecarEsfera</code>, <code>intersecarTriangulo</code></td></tr></tbody></table></div></div><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Escribe píxeles en un lienzo con código: un degradado, un círculo y un patrón de ajedrez, con el resultado en vivo</h3></div><p class="hint">Elige un ejemplo y pulsa «Ejecutar». Edita el código y vuelve a ejecutar: cambia el radio del círculo, el tamaño de las casillas del ajedrez o la fórmula del degradado. Pasa el mouse por la imagen, o escribe x e y, para leer los cuatro bytes de cualquier píxel en la lupa. Con el degradado, el píxel (247, 82) vale (197, 87, 128, 255). Si el código tiene un error, el laboratorio lo muestra en vez de romperse.</p><style>
+[id="01-lab-1"] .c1a-fila{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:760px){[id="01-lab-1"] .c1a-fila{grid-template-columns:minmax(0,1fr)}}
+[id="01-lab-1"] .c1a-ed{width:100%;box-sizing:border-box;min-height:250px;font:500 .82rem/1.45 var(--f-mono);padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);resize:vertical;tab-size:2;white-space:pre}
+[id="01-lab-1"] .c1a-lienzo{width:100%;max-width:640px;aspect-ratio:4/3;display:block;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:crosshair}
+[id="01-lab-1"] .c1a-lupa{width:192px;max-width:100%;height:auto;display:block;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+[id="01-lab-1"] .c1a-info{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:8px;font:500 .85rem var(--f-mono)}
+[id="01-lab-1"] .c1a-info label{display:inline-flex;gap:6px;align-items:center;font:600 .8rem var(--f-display);color:var(--muted)}
+[id="01-lab-1"] .c1a-info input{width:4.2em;font:500 .9rem var(--f-mono);padding:3px 5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+[id="01-lab-1"] .c1a-chip{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);vertical-align:middle}
+</style>
+<div class="btns" role="group" aria-label="Ejemplos">
+  <button type="button" id="c1a-b-deg" aria-pressed="true">Degradado</button>
+  <button type="button" id="c1a-b-cir" aria-pressed="false">Círculo</button>
+  <button type="button" id="c1a-b-aje" aria-pressed="false">Ajedrez</button>
+  <button type="button" class="primary" id="c1a-run">Ejecutar</button>
+</div>
+<div class="c1a-fila">
+  <div>
+    <textarea class="c1a-ed" id="c1a-cod" spellcheck="false" aria-label="Código JavaScript que escribe píxeles en la imagen"></textarea>
+    <p class="hint">El código recibe <code>img</code> (la imagen de 320 × 240) y <code>ponerPixel(img, x, y, r, g, b)</code>. Los colores van de 0 a 255. Tu código corre en tu navegador; si tiene un error, se muestra abajo y no se rompe la página. Cuidado: un bucle que nunca termina, como <code>for (;;) {}</code>, congela la pestaña y hay que cerrarla.</p>
+  </div>
+  <div>
+    <canvas class="c1a-lienzo" id="c1a-cv" width="320" height="240" role="img" aria-label="Imagen de 320 por 240 píxeles producida por el código"></canvas>
+    <div class="c1a-info">
+      <label>Mirar el píxel x<input id="c1a-px" type="number" min="0" max="319" step="1" value="247"></label>
+      <label>y<input id="c1a-py" type="number" min="0" max="239" step="1" value="82"></label>
+      <span class="c1a-chip" id="c1a-chip"></span>
+    </div>
+    <canvas class="c1a-lupa" id="c1a-lupa" width="192" height="144" role="img" aria-label="Lupa de 16 por 12 píxeles alrededor del píxel elegido"></canvas>
+  </div>
+</div>
+<div class="readout texto" id="c1a-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Escribe una imagen a un archivo PNG con Node</h3></div><p>Necesitas Node.js (la versión 18 o posterior; <code>node --version</code> te lo dice y la descarga está en <a href="https://nodejs.org/en/download" target="_blank" rel="noopener">nodejs.org</a>). El programa usa las dos funciones del renderizador y un escritor de PNG de unas 20 líneas, sin instalar nada. Crea una carpeta nueva y trabaja ahí.</p><ol class="steps"><li><span>Crea la carpeta y entra en ella:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>mkdir grafica</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd grafica</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Guarda este programa con el nombre <code>imagen.js</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const fs = require("fs");</span>
+<span class="ln">const zlib = require("zlib");</span>
+<span class="ln"></span>
+<span class="ln">function crearImagen(ancho, alto) {</span>
+<span class="ln">  return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) };</span>
+<span class="ln">}</span>
+<span class="ln">function ponerPixel(img, x, y, r, g, b) {</span>
+<span class="ln">  x = Math.floor(x); y = Math.floor(y);</span>
+<span class="ln">  if (x &lt; 0 || y &lt; 0 || x &gt;= img.ancho || y &gt;= img.alto) return;</span>
+<span class="ln">  const i = (y * img.ancho + x) * 4;</span>
+<span class="ln">  img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// Guarda la imagen como PNG (un formato de trama comprimido).</span>
+<span class="ln">function crc32(buf) {</span>
+<span class="ln">  let c, crc = 0xffffffff;</span>
+<span class="ln">  for (let n = 0; n &lt; buf.length; n++) {</span>
+<span class="ln">    c = (crc ^ buf[n]) &amp; 0xff;</span>
+<span class="ln">    for (let k = 0; k &lt; 8; k++) c = c &amp; 1 ? 0xedb88320 ^ (c &gt;&gt;&gt; 1) : c &gt;&gt;&gt; 1;</span>
+<span class="ln">    crc = (crc &gt;&gt;&gt; 8) ^ c;</span>
+<span class="ln">  }</span>
+<span class="ln">  return (crc ^ 0xffffffff) &gt;&gt;&gt; 0;</span>
+<span class="ln">}</span>
+<span class="ln">function trozo(tipo, datos) {</span>
+<span class="ln">  const largo = Buffer.alloc(4); largo.writeUInt32BE(datos.length);</span>
+<span class="ln">  const cuerpo = Buffer.concat([Buffer.from(tipo), datos]);</span>
+<span class="ln">  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(cuerpo));</span>
+<span class="ln">  return Buffer.concat([largo, cuerpo, crc]);</span>
+<span class="ln">}</span>
+<span class="ln">function guardarPNG(img, ruta) {</span>
+<span class="ln">  const cab = Buffer.alloc(13);</span>
+<span class="ln">  cab.writeUInt32BE(img.ancho, 0); cab.writeUInt32BE(img.alto, 4);</span>
+<span class="ln">  cab[8] = 8; cab[9] = 6; // 8 bits por canal, RGBA</span>
+<span class="ln">  const filas = Buffer.alloc((img.ancho * 4 + 1) * img.alto);</span>
+<span class="ln">  for (let y = 0; y &lt; img.alto; y++) {</span>
+<span class="ln">    filas[y * (img.ancho * 4 + 1)] = 0; // sin filtro</span>
+<span class="ln">    Buffer.from(img.datos.buffer, y * img.ancho * 4, img.ancho * 4).copy(filas, y * (img.ancho * 4 + 1) + 1);</span>
+<span class="ln">  }</span>
+<span class="ln">  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), trozo("IHDR", cab), trozo("IDAT", zlib.deflateSync(filas)), trozo("IEND", Buffer.alloc(0))]);</span>
+<span class="ln">  fs.writeFileSync(ruta, png);</span>
+<span class="ln">  return png.length;</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">const img = crearImagen(320, 240);</span>
+<span class="ln">for (let y = 0; y &lt; img.alto; y++) {</span>
+<span class="ln">  for (let x = 0; x &lt; img.ancho; x++) ponerPixel(img, x, y, x * 255 / 319, y * 255 / 239, 128);</span>
+<span class="ln">}</span>
+<span class="ln">console.log("bytes en memoria:", img.datos.length);</span>
+<span class="ln">const i = (82 * 320 + 247) * 4;</span>
+<span class="ln">console.log("pixel (247, 82):", Array.from(img.datos.slice(i, i + 4)));</span>
+<span class="ln">console.log("bytes del PNG:", guardarPNG(img, "imagen.png"));</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 51 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Ejecútalo y abre la imagen:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>node imagen.js</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>start imagen.png</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>node imagen.js</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>open imagen.png</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>node imagen.js</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>xdg-open imagen.png</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="4" style="counter-reset:st 3"><li><span>Cambia el degradado por un círculo o un ajedrez (puedes copiar el código del laboratorio anterior) y vuelve a ejecutarlo.</span></li></ol><p><b>Qué observar:</b> el programa imprime 307.200 bytes en memoria y el píxel (247, 82) como <code>[ 197, 87, 128, 255 ]</code>; el archivo PNG pesa menos (unos 150.000 bytes con este degradado, porque el PNG comprime), pero la imagen en memoria es la misma. Lo que acabas de hacer es lo que hacen todos los capítulos del curso: escribir bytes en un arreglo; llevarlos a la pantalla es solo un último paso.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Cada vez que tu navegador, un videojuego o una película muestra algo, termina en un <i>framebuffer</i>. Los motores de juegos (Unreal, Unity, Godot) y las bibliotecas 3D de la web (three.js, Babylon.js) rasterizan triángulos por GPU con el <i>pipeline</i> de este capítulo; las API (<i>Application Programming Interfaces</i>, interfaces de programación) de bajo nivel son Vulkan, Direct3D 12, Metal y WebGPU, y por debajo de cada navegador moderno corre WebGL o WebGPU. Los programas de animación y de efectos visuales renderizan con trazado de caminos en la CPU o la GPU. Y el trazado de rayos acelerado por hardware, desde 2018, mezcla las dos familias en un mismo juego. El mismo conjunto de ideas que construyes aquí, a una escala menor, mueve todo eso.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una imagen es un <b>arreglo de números</b>, un <i>framebuffer</i> de píxeles RGBA donde el píxel <span class="math">(x, y)</span> empieza en el byte <span class="math">(y \cdot w + x) \cdot 4</span>, y <b>renderizar es decidir el color de cada uno</b>. Hay dos maneras de decidirlo: <b>rasterizar</b>, que recorre los triángulos y pinta los píxeles que cubren, y <b>trazar rayos</b>, que recorre los píxeles y averigua qué triángulo ve cada uno. El <i>pipeline</i> de rasterizado tiene cinco etapas: <b>vértices, ensamblado, rasterizado, fragmentos y salida</b>, y por ellas pasa, por ejemplo, la punta del pico de la tetera, que sale de (3,525; 2,494; 0,250) y termina en el píxel (247, 82) de una imagen de 320 × 240. El renderizador del curso empieza con <code>crearImagen</code> y <code>ponerPixel</code>, y cada capítulo le agrega una pieza.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuántos bytes ocupa la imagen de 320 × 240 con RGBA de 8 bits, y en qué byte empieza el píxel (247, 82)?</summary><p>320 · 240 · 4 = 307.200 bytes (300 KiB). El píxel empieza en (82 · 320 + 247) · 4 = 105.948; los bytes 105.948 a 105.951 son R, G, B y A.</p></details><details><summary>¿Cuántas veces más píxeles tiene una imagen Full HD que la del curso, y cuántos píxeles por segundo hay que decidir a 60 cuadros por segundo?</summary><p>2.073.600 / 76.800 = 27 veces. Y 2.073.600 · 60 = 124.416.000, unos 124,4 millones de píxeles por segundo.</p></details><details><summary>¿Qué diferencia hay entre una imagen vectorial y una de trama, y qué le pasa a cada una al ampliarla?</summary><p>La vectorial guarda instrucciones (un círculo con centro y radio) y se vuelve a dibujar nítida a cualquier tamaño; la de trama guarda el color de cada píxel y, al ampliarla, se ven los píxeles.</p></details><details><summary>¿Por qué se usan triángulos y no cuadriláteros para describir superficies?</summary><p>Tres puntos siempre son coplanares, el triángulo siempre es convexo, es el polígono mínimo (cualquier otro se parte en triángulos) y sus datos se interpolan con una fórmula simple. Con cuatro vértices no hay garantía de que sean coplanares.</p></details><details><summary>Rasterizar y trazar rayos usan los mismos dos bucles, ¿qué cambia?</summary><p>El orden. Rasterizar va por cada triángulo y busca los píxeles que cubre; trazar rayos va por cada píxel y busca el triángulo que ve. Por eso, sin aceleración, el trazado prueba 76.800 · 2.256 = 173.260.800 pares rayo-triángulo.</p></details><details><summary>Nombra las cinco etapas del <i>pipeline</i> y di cuál produce los fragmentos.</summary><p>Vértices, ensamblado, rasterizado, fragmentos y salida. El rasterizado produce los fragmentos: un fragmento por cada píxel cuyo centro cae dentro de un triángulo.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Por qué los primeros gráficos por computadora eran de líneas y no de áreas rellenas, y qué limitaba cuántas líneas podía dibujar una pantalla vectorial sin parpadear?<small>Pista: busca «vector display» y «calligraphic display».</small></li><li>¿Qué hace un formato como PNG para comprimir una imagen sin perder ningún píxel, y por qué el PNG del degradado pesa alrededor de la mitad de la imagen en memoria?<small>Pista: busca «PNG filtering DEFLATE».</small></li><li>¿Qué es la doble memoria (<i>double buffering</i>) y qué problema visible evita al dibujar un cuadro nuevo?<small>Pista: busca «double buffering tearing».</small></li><li>¿Cómo convierte el navegador un SVG o una letra de una tipografía en píxeles, y qué es el antialiasing de texto con subpíxeles?<small>Pista: busca «font rasterization subpixel rendering».</small></li><li>¿Qué diferencia hay entre una GPU de escritorio y una GPU móvil que dibuja por mosaicos (<i>tile-based rendering</i>)?<small>Pista: busca «tile-based deferred rendering».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-574.pdf" target="_blank" rel="noopener">Sketchpad: A Man-Machine Graphical Communication System <small>la tesis de Ivan Sutherland de 1963, reeditada por la Universidad de Cambridge, en inglés</small></a><a class="vid" href="https://www.computerhistory.org/revolution/computer-graphics-music-and-art/15/206" target="_blank" rel="noopener">Computer Graphics, Music and Art <small>una parte de la historia de los gráficos por computadora, del Museo de Historia de la Computación, en inglés</small></a><a class="vid" href="https://www.scratchapixel.com/" target="_blank" rel="noopener">Scratchapixel <small>lecciones de gráficos desde cero, con el rasterizado y el trazado de rayos explicados en C++, en inglés</small></a><a class="vid" href="https://www.pbr-book.org/" target="_blank" rel="noopener">Physically Based Rendering: From Theory to Implementation <small>el libro de Pharr, Jakob y Humphreys sobre renderizado, completo y gratis en línea, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Graphics_pipeline" target="_blank" rel="noopener">Graphics pipeline <small>una visión general de las etapas del <i>pipeline</i>, en inglés</small></a><a class="vid" href="https://developer.mozilla.org/en-US/docs/Web/API/ImageData" target="_blank" rel="noopener">ImageData <small>la documentación de Mozilla del arreglo de píxeles que usa el lienzo del navegador</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz = document.querySelector('[id="01-lab-2"]');
+  var $ = function (id) { return raiz.querySelector('#c1b-' + id); };
+  var C = 24, NX = 16, NY = 12;
+  var es = function (n, d) { return n.toFixed(d).replace('.', ','); };
+  var A = [1.2, 1.4], B = [13.6, 3.8], Cv = [5.4, 10.6];
+  var COL = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+  var NOM = ['A', 'B', 'C'], etapa = 0, timer = null;
+  var TX = ['rojo', 'verde', 'azul'];
+
+  // función de arista: signo de a qué lado de la arista a->b cae p
+  function funcionArista(a, b, p) { return (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]); }
+  function analizar() {
+    var V = [A, B, Cv], area = funcionArista(A, B, Cv), frag = [];
+    for (var j = 0; j < NY; j++) for (var i = 0; i < NX; i++) {
+      var p = [i + 0.5, j + 0.5];
+      var w0 = funcionArista(B, Cv, p), w1 = funcionArista(Cv, A, p), w2 = funcionArista(A, B, p);
+      var dentro = area !== 0 && ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0));
+      if (dentro) {
+        var l = [w0 / area, w1 / area, w2 / area];
+        frag.push({ i: i, j: j, l: l, c: [0, 1, 2].map(function (k) { return Math.round(l[0] * COL[0][k] + l[1] * COL[1][k] + l[2] * COL[2][k]); }) });
+      }
+    }
+    return { V: V, area: area, frag: frag };
+  }
+  function rgb(c) { return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'; }
+  function pintar() {
+    Cv = [parseFloat($('cx').value), parseFloat($('cy').value)];
+    $('cx-o').textContent = es(Cv[0], 1); $('cy-o').textContent = es(Cv[1], 1);
+    var r = analizar(), V = r.V, s = '';
+    var px = Math.min(NX - 1, Math.max(0, Math.floor(+$('px').value || 0))), py = Math.min(NY - 1, Math.max(0, Math.floor(+$('py').value || 0)));
+    // fondo: píxeles
+    for (var j = 0; j < NY; j++) for (var i = 0; i < NX; i++) s += '<rect class="cel" x="' + i * C + '" y="' + j * C + '" width="' + C + '" height="' + C + '" style="fill:' + (etapa === 4 ? 'var(--card)' : 'transparent') + '" data-i="' + i + '" data-j="' + j + '"/>';
+    if (etapa >= 2) {
+      r.frag.forEach(function (f) {
+        var fill = etapa === 2 ? 'var(--c-enl-s)' : rgb(f.c);
+        var st = etapa === 2 ? 'stroke:var(--c-enl)' : 'stroke:var(--grid)';
+        s += '<rect x="' + f.i * C + '" y="' + f.j * C + '" width="' + C + '" height="' + C + '" style="fill:' + fill + ';' + st + ';stroke-width:1" data-i="' + f.i + '" data-j="' + f.j + '"/>';
+        if (etapa === 2) s += '<circle cx="' + (f.i + .5) * C + '" cy="' + (f.j + .5) * C + '" r="2" style="fill:var(--c-enl)"/>';
+      });
+    }
+    if (etapa >= 1) {
+      s += '<path d="M' + V.map(function (v) { return v[0] * C + ' ' + v[1] * C; }).join('L') + 'z" style="fill:none;stroke:' + (etapa === 4 ? 'transparent' : 'var(--c-apl)') + ';stroke-width:2.5"/>';
+    }
+    if (etapa <= 1) {
+      V.forEach(function (v, k) {
+        s += '<circle cx="' + v[0] * C + '" cy="' + v[1] * C + '" r="7" style="fill:' + rgb(COL[k]) + ';stroke:var(--ink);stroke-width:1.5"/>';
+        s += '<text x="' + (v[0] * C + 11) + '" y="' + (v[1] * C - 9) + '" font-size="13" font-weight="700">' + NOM[k] + '</text>';
+      });
+    }
+    if (etapa >= 2) s += '<rect class="sel" x="' + px * C + '" y="' + py * C + '" width="' + C + '" height="' + C + '"/>';
+    $('svg').innerHTML = s;
+    texto(r, px, py);
+    ['e0', 'e1', 'e2', 'e3', 'e4'].forEach(function (id, k) { $(id).setAttribute('aria-pressed', k === etapa ? 'true' : 'false'); });
+    $('play').setAttribute('aria-pressed', timer ? 'true' : 'false'); $('play').textContent = timer ? 'Pausar' : 'Reproducir';
+  }
+  function texto(r, px, py) {
+    var n = r.frag.length, m;
+    var sel = r.frag.filter(function (f) { return f.i === px && f.j === py; })[0];
+    if (etapa === 0) m = '<b>1 · Vértices.</b> Entran tres vértices, A, B y C, cada uno con una posición en píxeles (A en (1,2; 1,4), B en (13,6; 3,8) y C en (' + es(Cv[0], 1) + '; ' + es(Cv[1], 1) + ')) y un color: rojo, verde y azul. En una tetera serían 1.568 vértices; aquí, tres. Todavía no hay ninguna línea ni ningún píxel: solo puntos con datos.';
+    else if (etapa === 1) m = '<b>2 · Ensamblado.</b> Los índices (0, 1, 2) dicen qué vértices forman un triángulo, y se unen sus aristas A→B→C→A. En la tetera, 6.768 índices forman 2.256 triángulos. El área con signo de este triángulo es ' + es(Math.abs(r.area) / 2, 2) + ' píxeles².';
+    else if (etapa === 2) m = '<b>3 · Rasterizado.</b> Para cada píxel de la cuadrícula se prueba si su centro (i + 0,5; j + 0,5) queda dentro del triángulo, con las tres funciones de arista del capítulo 4. Quedan <b>' + n + ' píxeles</b> de ' + NX * NY + ': cada uno es un <em>fragmento</em>, un candidato a pintar.';
+    else if (etapa === 3) m = '<b>4 · Fragmentos.</b> Cada fragmento recibe su color mezclando los de los vértices con sus coordenadas baricéntricas, que dicen cuánto pesa cada vértice en ese punto. Son los mismos <b>' + n + ' fragmentos</b>, ahora con color.';
+    else m = '<b>5 · Salida.</b> Cada fragmento pasa por la prueba de profundidad y, si gana, se escribe en el <em>framebuffer</em>. Aquí no hay nada delante, así que los ' + n + ' escriben su color y el resto de los píxeles quedan como estaban.';
+    if (etapa >= 2) {
+      if (sel) m += ' <b>Píxel (' + px + ', ' + py + '):</b> baricéntricas (' + sel.l.map(function (x) { return es(x, 4); }).join('; ') + '), suman ' + es(sel.l[0] + sel.l[1] + sel.l[2], 4) + (etapa >= 3 ? '; color interpolado (' + sel.c.join(', ') + ')' : '') + '.';
+      else m += ' El píxel (' + px + ', ' + py + ') queda fuera: su centro no está dentro del triángulo y no genera fragmento.';
+    }
+    $('out').innerHTML = '<span>' + m + '</span>';
+  }
+  function ir(k) { etapa = Math.max(0, Math.min(4, k)); pintar(); }
+  [0, 1, 2, 3, 4].forEach(function (k) { $('e' + k).addEventListener('click', function () { ir(k); }); });
+  $('ant').addEventListener('click', function () { ir(etapa - 1); });
+  $('sig').addEventListener('click', function () { ir(etapa + 1); });
+  function parar() { if (timer) { clearInterval(timer); timer = null; } }
+  $('play').addEventListener('click', function () {
+    if (timer) { parar(); pintar(); return; }
+    if (etapa === 4) etapa = 0;
+    timer = setInterval(function () { if (etapa >= 4) { parar(); } else etapa++; pintar(); }, 1300);
+    pintar();
+  });
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (en) { if (!en[0].isIntersecting && timer) { parar(); pintar(); } }).observe(raiz);
+  ['cx', 'cy', 'px', 'py'].forEach(function (k) { $(k).addEventListener('input', pintar); });
+  $('svg').addEventListener('click', function (e) {
+    var t = e.target, i = t.getAttribute && t.getAttribute('data-i');
+    if (i === null || i === undefined) return;
+    $('px').value = i; $('py').value = t.getAttribute('data-j'); pintar();
+  });
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  var raiz = document.querySelector('[id="01-lab-1"]');
+  var $ = function (id) { return raiz.querySelector('#c1a-' + id); };
+  var W = 320, H = 240;
+  var nf = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+  var tok = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; };
+
+  // --- Piezas del renderizador del curso (capítulo 1) ---
+  function crearImagen(ancho, alto) {
+    return { ancho: ancho, alto: alto, datos: new Uint8ClampedArray(ancho * alto * 4) };
+  }
+  var escritos = 0, LIMITE = 5000000;
+  function ponerPixel(img, x, y, r, g, b) {
+    x = Math.floor(x); y = Math.floor(y);
+    if (x < 0 || y < 0 || x >= img.ancho || y >= img.alto) return;
+    if (++escritos > LIMITE) throw new Error('demasiadas llamadas a ponerPixel (más de 5.000.000): ¿un bucle que no termina?');
+    var i = (y * img.ancho + x) * 4;
+    img.datos[i] = r; img.datos[i + 1] = g; img.datos[i + 2] = b; img.datos[i + 3] = 255;
+  }
+
+  var EJEMPLOS = {
+    deg: '// Degradado: el rojo crece hacia la derecha y el verde hacia abajo.\nfor (var y = 0; y < img.alto; y++) {\n  for (var x = 0; x < img.ancho; x++) {\n    ponerPixel(img, x, y, x * 255 / 319, y * 255 / 239, 128);\n  }\n}\n',
+    cir: '// Círculo: un píxel está dentro si su centro (x + 0,5; y + 0,5)\n// está a menos de "radio" del centro del círculo.\nvar cx = 160, cy = 120, radio = 80;\nfor (var y = 0; y < img.alto; y++) {\n  for (var x = 0; x < img.ancho; x++) {\n    var dx = x + 0.5 - cx, dy = y + 0.5 - cy;\n    if (dx * dx + dy * dy <= radio * radio) {\n      ponerPixel(img, x, y, 217, 119, 59);\n    }\n  }\n}\n',
+    aje: '// Ajedrez: casillas de 40 × 40 píxeles que alternan claro y oscuro.\nfor (var y = 0; y < img.alto; y++) {\n  for (var x = 0; x < img.ancho; x++) {\n    var par = (Math.floor(x / 40) + Math.floor(y / 40)) % 2 === 0;\n    var v = par ? 230 : 40;\n    ponerPixel(img, x, y, v, v, v);\n  }\n}\n'
+  };
+  var NOMBRE = { deg: 'Degradado', cir: 'Círculo', aje: 'Ajedrez' };
+  var actual = 'deg', img = crearImagen(W, H), mensaje = '';
+  var cv = $('cv'), ctx = cv.getContext('2d'), lupa = $('lupa'), lx = lupa.getContext('2d');
+
+  function pintar() {
+    ctx.putImageData(new ImageData(img.datos, W, H), 0, 0);
+    mirar();
+  }
+  function px() { return Math.min(W - 1, Math.max(0, Math.floor(+$('px').value || 0))); }
+  function py() { return Math.min(H - 1, Math.max(0, Math.floor(+$('py').value || 0))); }
+  function mirar() {
+    var x = px(), y = py(), i = (y * W + x) * 4, d = img.datos;
+    lx.clearRect(0, 0, 192, 144);
+    var x0 = Math.min(W - 16, Math.max(0, x - 8)), y0 = Math.min(H - 12, Math.max(0, y - 6));
+    for (var j = 0; j < 12; j++) for (var k = 0; k < 16; k++) {
+      var o = ((y0 + j) * W + x0 + k) * 4;
+      lx.fillStyle = d[o + 3] ? 'rgb(' + d[o] + ',' + d[o + 1] + ',' + d[o + 2] + ')' : 'transparent';
+      lx.fillRect(k * 12, j * 12, 12, 12);
+    }
+    lx.strokeStyle = tok('--grid'); lx.lineWidth = 1;
+    for (var a = 0; a <= 16; a++) { lx.beginPath(); lx.moveTo(a * 12 + .5, 0); lx.lineTo(a * 12 + .5, 144); lx.stroke(); }
+    for (var b = 0; b <= 12; b++) { lx.beginPath(); lx.moveTo(0, b * 12 + .5); lx.lineTo(192, b * 12 + .5); lx.stroke(); }
+    lx.strokeStyle = tok('--warm'); lx.lineWidth = 2;
+    lx.strokeRect((x - x0) * 12 + 1, (y - y0) * 12 + 1, 10, 10);
+    $('chip').style.background = d[i + 3] ? 'rgb(' + d[i] + ',' + d[i + 1] + ',' + d[i + 2] + ')' : 'transparent';
+    salida(x, y, i);
+  }
+  function salida(x, y, i) {
+    var d = img.datos;
+    var pix = d[i + 3] ? 'R ' + d[i] + ', G ' + d[i + 1] + ', B ' + d[i + 2] + ', A ' + d[i + 3] : 'R 0, G 0, B 0, A 0 (transparente: nadie escribió ahí)';
+    var msg = mensaje + ' El píxel (' + x + ', ' + y + ') está en los bytes ' + nf(i) + ' a ' + nf(i + 3) + ' del arreglo: ' + pix + '.';
+    $('out').innerHTML = '<span>' + msg + '</span>';
+  }
+  function ejecutar() {
+    var codigo = $('cod').value, t0 = performance.now();
+    var nuevo = crearImagen(W, H);
+    escritos = 0;
+    try {
+      var f = new Function('img', 'ponerPixel', 'crearImagen', 'Math', '"use strict";\n' + codigo);
+      f(nuevo, ponerPixel, crearImagen, Math);
+      img = nuevo;
+      var ms = performance.now() - t0;
+      var total = 0, d = img.datos;
+      for (var i = 3; i < d.length; i += 4) if (d[i]) total++;
+      mensaje = 'Tu código dejó ' + nf(total) + ' píxeles escritos de ' + nf(W * H) + ' (' + W + ' × ' + H + ') en ' + (ms < 1 ? 'menos de 1' : Math.round(ms)) + ' ms. Cada uno ocupa 4 bytes, así que la imagen entera mide ' + nf(W * H * 4) + ' bytes (300 KiB).';
+    } catch (e) {
+      img = nuevo;
+      mensaje = 'Error en tu código: ' + String(e && e.message ? e.message : e).replace(/</g, '&lt;') + '. La imagen muestra lo que alcanzó a escribir (' + nf(escritos) + ' píxeles).';
+    }
+    pintar();
+  }
+  function elegir(k) {
+    actual = k; $('cod').value = EJEMPLOS[k];
+    ['deg', 'cir', 'aje'].forEach(function (n) { $('b-' + n).setAttribute('aria-pressed', n === k ? 'true' : 'false'); });
+    ejecutar();
+  }
+  ['deg', 'cir', 'aje'].forEach(function (n) { $('b-' + n).addEventListener('click', function () { elegir(n); }); });
+  $('run').addEventListener('click', ejecutar);
+  $('px').addEventListener('input', mirar); $('py').addEventListener('input', mirar);
+  $('cod').addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); ejecutar(); }
+  });
+  function desdeEvento(e) {
+    var r = cv.getBoundingClientRect();
+    $('px').value = Math.min(W - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * W)));
+    $('py').value = Math.min(H - 1, Math.max(0, Math.floor((e.clientY - r.top) / r.height * H)));
+    mirar();
+  }
+  cv.addEventListener('pointermove', desdeEvento);
+  cv.addEventListener('click', desdeEvento);
+  new MutationObserver(mirar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  elegir('deg');
+})();
+</script>
+</body>
+</html>
