@@ -1,0 +1,39 @@
+# Computación gráfica
+
+> Cómo una computadora convierte triángulos en imágenes: transformaciones, cámaras, rasterizado, color, sombreado, texturas, shaders en WebGL y WebGPU, trazado de rayos, curvas y animación, con un renderizador que se escribe desde cero en la página.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/computacion-grafica/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/computacion-grafica/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/computacion-grafica/temario.md)
+
+## Parte 1 · De la escena a la pantalla
+
+- [01. Píxeles y el pipeline](https://aaramirez.github.io/computacion-grafica/01-pixeles-y-pipeline.md)
+- [02. Transformaciones](https://aaramirez.github.io/computacion-grafica/02-transformaciones.md)
+- [03. Cámaras y proyecciones](https://aaramirez.github.io/computacion-grafica/03-camaras-y-proyecciones.md)
+
+## Parte 2 · Rasterizar e iluminar
+
+- [04. Rasterizado](https://aaramirez.github.io/computacion-grafica/04-rasterizado.md)
+- [05. Color y luz](https://aaramirez.github.io/computacion-grafica/05-color-y-luz.md)
+- [06. Sombreado](https://aaramirez.github.io/computacion-grafica/06-sombreado.md)
+- [07. Texturas](https://aaramirez.github.io/computacion-grafica/07-texturas.md)
+
+## Parte 3 · La GPU
+
+- [08. Shaders en WebGL](https://aaramirez.github.io/computacion-grafica/08-shaders-webgl.md)
+- [09. WebGPU](https://aaramirez.github.io/computacion-grafica/09-webgpu.md)
+
+## Parte 4 · Luz realista
+
+- [10. Trazado de rayos](https://aaramirez.github.io/computacion-grafica/10-trazado-de-rayos.md)
+- [11. Iluminación global](https://aaramirez.github.io/computacion-grafica/11-iluminacion-global.md)
+
+## Parte 5 · Forma y movimiento
+
+- [12. Curvas y superficies](https://aaramirez.github.io/computacion-grafica/12-curvas-y-superficies.md)
+- [13. Animación y física](https://aaramirez.github.io/computacion-grafica/13-animacion-y-fisica.md)
